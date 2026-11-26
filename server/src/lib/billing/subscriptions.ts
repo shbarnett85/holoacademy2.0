@@ -99,6 +99,15 @@ export async function assertCanCreate(req: Request): Promise<void> {
   if (!s.canCreate) throw new AppError(402, BILLING_TEXT.errNeedsPlan)
 }
 
+/* לפני שליחה של שיעור לתלמידים: עותק של שיעור מהספרייה הציבורית נשלח רק בתקופת הניסיון או עם מנוי (לבקשת המשתמש:
+   להעתיק מותר תמיד, לשתף עם תלמידים לא). עותק = שיעור שהיוצר המקורי שלו אינו בעל השיעור. שיעור שהמורה יצר בעצמו לא נבדק כאן */
+export async function assertCanShareCopy(req: Request, quest: { created_by?: string | null; original_author_id?: string | null }): Promise<void> {
+  if (!req.staff || !billingEnforced()) return
+  if (!quest.original_author_id || quest.original_author_id === quest.created_by) return
+  const s = await billingStatus(req)
+  if (!s.canCreate) throw new AppError(402, BILLING_TEXT.errShareCopy)
+}
+
 /* תשלום שהתקבל (מספק הסליקה): המנוי פעיל לתקופה חדשה, שמתחילה עכשיו או בסוף התקופה הקודמת אם היא עוד בתוקף */
 export async function activate(userId: string, plan: BillingPlan, opts: { now: number; provider: string; providerRef?: string | null; amount: number }): Promise<void> {
   const row = await loadSubscription(userId, opts.now)

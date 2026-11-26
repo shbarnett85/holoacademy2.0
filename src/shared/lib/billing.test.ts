@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { accessOf, BILLING, BILLING_TEXT, monthsPassed, periodEndOf, trialEnd, yearlyRefund, type Subscription } from './billing'
+import { accessOf, BILLING, BILLING_TEXT, monthsUsed, periodEndOf, trialEnd, yearlyRefund, type Subscription } from './billing'
 
 const T = (iso: string) => Date.parse(iso)
 const sub = (o: Partial<Subscription>): Subscription => ({ status: 'trial', plan: null, trialEndsAt: '2027-01-15T10:00:00.000Z', periodStart: null, periodEnd: null, ...o })
@@ -52,31 +52,35 @@ describe('תקופות', () => {
     expect(periodEndOf('monthly', T('2027-01-31T12:00:00Z'))).toBe('2027-02-28T12:00:00.000Z')
     expect(periodEndOf('yearly', T('2028-02-29T12:00:00Z'))).toBe('2029-02-28T12:00:00.000Z')
   })
-  it('חודשים שעברו: רק חודשים שלמים', () => {
+  it('חודשים שעברו: גם חלק מחודש נחשב חודש', () => {
     const s = T('2027-01-10T12:00:00Z')
-    expect(monthsPassed(s, T('2027-01-10T12:00:00Z'))).toBe(0)
-    expect(monthsPassed(s, T('2027-02-10T11:59:00Z'))).toBe(0)
-    expect(monthsPassed(s, T('2027-02-10T12:00:00Z'))).toBe(1)
-    expect(monthsPassed(s, T('2027-06-25T00:00:00Z'))).toBe(5)
-    expect(monthsPassed(s, T('2028-01-10T12:00:00Z'))).toBe(12)
-    expect(monthsPassed(T('2027-01-31T00:00:00Z'), T('2027-02-28T00:00:00Z'))).toBe(1)
+    expect(monthsUsed(s, T('2027-01-10T12:00:00Z'))).toBe(0)
+    expect(monthsUsed(s, T('2027-01-10T12:00:01Z'))).toBe(1)
+    expect(monthsUsed(s, T('2027-01-31T00:00:00Z'))).toBe(1)
+    expect(monthsUsed(s, T('2027-02-10T12:00:00Z'))).toBe(1)
+    expect(monthsUsed(s, T('2027-02-10T12:00:01Z'))).toBe(2)
+    expect(monthsUsed(s, T('2027-06-25T00:00:00Z'))).toBe(6)
+    expect(monthsUsed(s, T('2028-01-10T12:00:00Z'))).toBe(12)
+    expect(monthsUsed(T('2027-01-31T00:00:00Z'), T('2027-02-28T00:00:00Z'))).toBe(1)
+    expect(monthsUsed(T('2027-01-31T00:00:00Z'), T('2027-03-01T00:00:00Z'))).toBe(2)
   })
 })
 
 describe('yearlyRefund — החזר יחסי במנוי שנתי', () => {
   const s = T('2027-01-10T12:00:00Z')
   it('כל חודש שעבר מחושב לפי 39, ויורד ממה ששולם (348)', () => {
-    expect(yearlyRefund(s, T('2027-01-20T00:00:00Z'))).toEqual({ paid: 348, months: 0, charged: 0, refund: 348 })
-    expect(yearlyRefund(s, T('2027-02-15T00:00:00Z'))).toEqual({ paid: 348, months: 1, charged: 39, refund: 309 })
-    expect(yearlyRefund(s, T('2027-06-25T00:00:00Z'))).toEqual({ paid: 348, months: 5, charged: 195, refund: 153 })
+    expect(yearlyRefund(s, T('2027-01-20T00:00:00Z'))).toEqual({ paid: 348, months: 1, charged: 39, refund: 309 })
+    expect(yearlyRefund(s, T('2027-02-15T00:00:00Z'))).toEqual({ paid: 348, months: 2, charged: 78, refund: 270 })
+    expect(yearlyRefund(s, T('2027-06-10T12:00:00Z'))).toEqual({ paid: 348, months: 5, charged: 195, refund: 153 })
+    expect(yearlyRefund(s, T('2027-06-25T00:00:00Z'))).toEqual({ paid: 348, months: 6, charged: 234, refund: 114 })
     expect(yearlyRefund(s, T('2027-09-10T12:00:00Z'))).toEqual({ paid: 348, months: 8, charged: 312, refund: 36 })
   })
   it('מהחודש התשיעי אין החזר (9 × 39 = 351 > 348), ולא יוצא סכום שלילי', () => {
-    expect(yearlyRefund(s, T('2027-10-10T12:00:00Z'))).toEqual({ paid: 348, months: 9, charged: 351, refund: 0 })
+    expect(yearlyRefund(s, T('2027-09-11T00:00:00Z'))).toEqual({ paid: 348, months: 9, charged: 351, refund: 0 })
     expect(yearlyRefund(s, T('2029-01-01T00:00:00Z')).refund).toBe(0)
   })
   it('המשפט למורה מסביר את החישוב', () => {
-    expect(BILLING_TEXT.refundYearly(yearlyRefund(s, T('2027-06-25T00:00:00Z')))).toBe('שילמתם 348 ₪ לשנה. עברו 5 חודשים, שמחושבים לפי המחיר החודשי (195 ₪), ולכן ההחזר הוא 153 ₪. המנוי יסתיים מיד.')
-    expect(BILLING_TEXT.refundYearly(yearlyRefund(s, T('2027-01-20T00:00:00Z')))).toContain('עוד לא עבר חודש שלם')
+    expect(BILLING_TEXT.refundYearly(yearlyRefund(s, T('2027-06-25T00:00:00Z')))).toBe('שילמתם 348 ₪ לשנה. עברו 6 חודשים (גם חלק מחודש נחשב חודש), שמחושבים לפי המחיר החודשי (234 ₪), ולכן ההחזר הוא 114 ₪. המנוי יסתיים מיד.')
+    expect(BILLING_TEXT.refundYearly(yearlyRefund(s, T('2027-01-20T00:00:00Z')))).toContain('עבר חודש אחד')
   })
 })

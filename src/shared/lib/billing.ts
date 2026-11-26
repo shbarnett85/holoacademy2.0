@@ -6,6 +6,8 @@
    · מי שאין לו ניסיון או מנוי בתוקף לא יכול ליצור שיעורים חדשים. כל השאר נשאר פתוח: השיעורים הקיימים, הכיתות והתוצאות,
      והתלמידים ממשיכים לשחק.
    · ביטול של מנוי שנתי: החזר יחסי. כל חודש שכבר עבר מחושב מחדש לפי המחיר החודשי (39 ₪), והסכום הזה יורד מההחזר.
+     גם חלק מחודש נחשב חודש: מי שמבטל אחרי שלושה שבועות מחויב על חודש אחד.
+   · מי שאין לו ניסיון או מנוי בתוקף יכול להעתיק שיעור מהספרייה הציבורית, אבל לא לשלוח את העותק לתלמידים.
    · ביטול של מנוי חודשי: בלי החזר; המנוי נשאר בתוקף עד סוף החודש ששולם.
    בשלב הראשון המנוי הוא של מורה פרטי בלבד. בתי ספר אינם לקוחות עד שיתקבלו האישורים. */
 
@@ -72,22 +74,28 @@ export function periodEndOf(plan: BillingPlan, startMs: number): string {
   return out.toISOString()
 }
 
-/* חודשים שלמים שעברו מתחילת התקופה ועד רגע הביטול. חודש שהתחיל ולא הסתיים אינו "חודש שכבר עבר" */
-export function monthsPassed(startMs: number, atMs: number): number {
-  if (atMs <= startMs) return 0
-  const a = new Date(startMs), b = new Date(atMs)
-  let months = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + (b.getUTCMonth() - a.getUTCMonth())
-  const anchor = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + months, 1, a.getUTCHours(), a.getUTCMinutes(), a.getUTCSeconds()))
+/* התאריך שבו מסתיימים n חודשים מתחילת התקופה (אותו יום בחודש; 31 בינואר ועוד חודש: סוף פברואר) */
+function monthMark(startMs: number, n: number): number {
+  const a = new Date(startMs)
+  const anchor = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + n, 1, a.getUTCHours(), a.getUTCMinutes(), a.getUTCSeconds()))
   const last = new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth() + 1, 0)).getUTCDate()
   anchor.setUTCDate(Math.min(a.getUTCDate(), last))
-  if (anchor.getTime() > atMs) months--
-  return Math.max(0, months)
+  return anchor.getTime()
+}
+/* חודשים שעברו מתחילת התקופה ועד רגע הביטול. גם חלק מחודש נחשב חודש (לבקשת המשתמש): שלושה שבועות הם חודש אחד,
+   חמישה חודשים ויום הם שישה. בדיוק חמישה חודשים הם חמישה */
+export function monthsUsed(startMs: number, atMs: number): number {
+  if (atMs <= startMs) return 0
+  const a = new Date(startMs), b = new Date(atMs)
+  let months = Math.max(0, (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + (b.getUTCMonth() - a.getUTCMonth()) - 1)
+  while (monthMark(startMs, months) < atMs) months++
+  return months
 }
 
 /* ההחזר בביטול של מנוי שנתי: מה ששולם, פחות החודשים שעברו לפי המחיר החודשי. לא יורד מתחת לאפס */
 export interface YearlyRefund { paid: number; months: number; charged: number; refund: number }
 export function yearlyRefund(periodStartMs: number, cancelAtMs: number, paid: number = BILLING.yearly): YearlyRefund {
-  const months = Math.min(12, monthsPassed(periodStartMs, cancelAtMs))
+  const months = Math.min(12, monthsUsed(periodStartMs, cancelAtMs))
   const charged = months * BILLING.monthly
   return { paid, months, charged, refund: Math.max(0, paid - charged) }
 }
@@ -116,11 +124,12 @@ export const BILLING_TEXT = {
   paymentsSoon: 'התשלום באתר עוד לא נפתח. נעדכן כאן כשאפשר יהיה לבחור מנוי.',
   refundYearly: (r: YearlyRefund): string =>
     r.refund > 0
-      ? `שילמתם ${money(r.paid)} לשנה. ${r.months === 0 ? 'עוד לא עבר חודש שלם' : `עברו ${r.months === 1 ? 'חודש אחד' : `${r.months} חודשים`}, שמחושבים לפי המחיר החודשי (${money(r.charged)})`}, ולכן ההחזר הוא ${money(r.refund)}. המנוי יסתיים מיד.`
-      : `שילמתם ${money(r.paid)} לשנה. עברו ${r.months} חודשים, שמחושבים לפי המחיר החודשי (${money(r.charged)}), ולכן אין החזר. המנוי יסתיים מיד.`,
+      ? `שילמתם ${money(r.paid)} לשנה. ${r.months === 1 ? 'עבר חודש אחד' : `עברו ${r.months} חודשים`} (גם חלק מחודש נחשב חודש), שמחושבים לפי המחיר החודשי (${money(r.charged)}), ולכן ההחזר הוא ${money(r.refund)}. המנוי יסתיים מיד.`
+      : `שילמתם ${money(r.paid)} לשנה. עברו ${r.months} חודשים (גם חלק מחודש נחשב חודש), שמחושבים לפי המחיר החודשי (${money(r.charged)}), ולכן אין החזר. המנוי יסתיים מיד.`,
   refundMonthly: (dateText: string): string => `במנוי חודשי אין החזר. המנוי יישאר בתוקף עד ${dateText}, ולא יחודש.`,
   canceledMonthly: (dateText: string): string => `המנוי בוטל ולא יחודש. הוא בתוקף עד ${dateText}.`,
   errNeedsPlan: 'תקופת הניסיון הסתיימה, ולכן אי אפשר ליצור שיעור חדש. השיעורים הקיימים נשארים פתוחים. אפשר לבחור מנוי במסך "המנוי שלי".',
+  errShareCopy: 'שיעור שהועתק מהספרייה הציבורית אפשר לשלוח לתלמידים רק בתקופת הניסיון או עם מנוי. אפשר לבחור מנוי במסך "המנוי שלי".',
   errNoPayments: 'התשלום באתר עוד לא נפתח.',
   errBadPlan: 'סוג המנוי אינו תקין.',
   errNothingToCancel: 'אין מנוי פעיל לבטל.',

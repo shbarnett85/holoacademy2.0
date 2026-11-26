@@ -1,4 +1,6 @@
 import { useNavigate } from 'react-router-dom'
+import { BILLING_TEXT } from '../../shared/lib/billing'
+import { useShowBillingLink } from '../../shared/lib/billingStatus'
 import { leaveWith } from '../../shared/lib/leave'
 import { useStaffAuth } from '../../shared/hooks/useStaffAuth'
 import BrandIcon from '../../shared/ui/BrandIcon'
@@ -47,7 +49,9 @@ function BarButton({ icon, label, onClick, pressed }: { icon: React.ReactNode; l
    הלשוניות הן כפתורים בתכלת, והפעילה ברקע דיו עם טקסט לבן; שם המורה והאווטאר באפרסק; כפתורי הפעולה בתכלת. */
 export default function StudioTopBar({ active }: { active: TabId }) {
   const navigate = useNavigate()
-  const { logout, user, isStaff } = useStaffAuth()
+  const { logout, user, isStaff, isGuest } = useStaffAuth()
+  /* "המנוי שלי": רק למורה שחייב במנוי, כשהחיוב פעיל באתר. מורה אורח לא נשאל בכלל; תלמידים לא רואים את הסרגל הזה */
+  const showBilling = useShowBillingLink(isStaff && !isGuest ? user?.userId ?? null : null)
   const { muted, toggleMuted } = useSoundSettings()
 
   /* "סיכום שיעור" לכל הצוות המחובר: מורה — הרשימה; מנהל בית ספר/רשות — טבלה כללית אחת (שכבה × מקצוע), בלי תוצאות ברמת תלמיד. האנונימי לא מחובר */
@@ -114,6 +118,7 @@ export default function StudioTopBar({ active }: { active: TabId }) {
             <button type="button" onClick={() => navigate('/staff/login')} className="holo-button holo-button--staff" style={{ minHeight: TARGET, padding: '0 18px', fontFamily: 'var(--font-display)', fontSize: 16, whiteSpace: 'nowrap' }}>התחברות / הרשמה</button>
           </div>
         )}
+        {showBilling && <BarButton onClick={() => { void navTab('/billing') }} label={BILLING_TEXT.myPlanLink} icon={<BrandIcon name="brief" size={16} />} />}
         <BarButton onClick={toggleMuted} pressed={muted} label={muted ? 'הפעל סאונד' : 'השתק סאונד'} icon={<BrandIcon name={muted ? 'speakerOff' : 'speaker'} size={16} />} />
         {isStaff && (
           <BarButton onClick={() => leaveWith(() => { logout(); navigate('/') })} label="יציאה"

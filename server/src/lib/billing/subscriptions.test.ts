@@ -5,7 +5,7 @@ import { createFakeSupabase, seedSchool, seedStaff } from '../../test-utils/fake
 const h = vi.hoisted(() => ({ fake: null as unknown as ReturnType<typeof import('../../test-utils/fakeSupabase.js').createFakeSupabase> }))
 vi.mock('../supabase.js', () => ({ get supabaseAdmin() { return h.fake.supabaseAdmin }, get supabaseAnon() { return h.fake.supabaseAnon } }))
 
-import { activate, assertCanCreate, billingStatus, cancel, resetBillingState } from './subscriptions.js'
+import { activate, assertCanCreate, assertCanShareCopy, billingStatus, cancel, resetBillingState } from './subscriptions.js'
 
 const DAY = 86_400_000
 const T0 = Date.parse('2027-01-10T12:00:00Z')
@@ -68,21 +68,39 @@ describe('החיוב פעיל', () => {
   })
 })
 
+describe('שיעור שהועתק מהספרייה הציבורית: מותר להעתיק, אבל לשלוח לתלמידים רק בניסיון או עם מנוי', () => {
+  const copy = () => ({ created_by: teacher, original_author_id: 'someone-else' })
+  it('בתקופת הניסיון ועם מנוי: אפשר לשלוח', async () => {
+    await expect(assertCanShareCopy(req({ userId: teacher }), copy())).resolves.toBeUndefined()
+  })
+  it('הניסיון נגמר ואין מנוי: שליחה של עותק נעצרת ב-402; שיעור שהמורה יצר בעצמו לא נבדק כאן', async () => {
+    await billingStatus(req({ userId: teacher }), Date.now() - 20 * DAY)
+    await expect(assertCanShareCopy(req({ userId: teacher }), copy())).rejects.toMatchObject({ status: 402 })
+    await expect(assertCanShareCopy(req({ userId: teacher }), { created_by: teacher, original_author_id: teacher })).resolves.toBeUndefined()
+    await expect(assertCanShareCopy(req({ userId: teacher }), { created_by: teacher, original_author_id: null })).resolves.toBeUndefined()
+  })
+  it('כשהחיוב כבוי שום דבר לא נחסם', async () => {
+    await billingStatus(req({ userId: teacher }), Date.now() - 20 * DAY)
+    delete process.env.BILLING_ENFORCE
+    await expect(assertCanShareCopy(req({ userId: teacher }), copy())).resolves.toBeUndefined()
+  })
+})
+
 describe('ביטול', () => {
-  it('מנוי שנתי אחרי 5 חודשים: החזר של 153 ₪ (348 פחות 5 × 39), והמנוי מסתיים מיד', async () => {
+  it('מנוי שנתי אחרי חמישה חודשים וחצי (שישה חודשים, כי גם חלק מחודש נחשב): החזר של 114 ₪, והמנוי מסתיים מיד', async () => {
     await activate(teacher, 'yearly', { now: T0, provider: 'mock', amount: 348 })
     const at = Date.parse('2027-06-25T00:00:00Z')
     const done = await cancel(teacher, at)
-    expect(done).toEqual({ plan: 'yearly', refund: { paid: 348, months: 5, charged: 195, refund: 153 } })
-    expect(rows()[0]).toMatchObject({ status: 'canceled', period_end: '2027-06-25T00:00:00.000Z', refund_amount: 153 })
+    expect(done).toEqual({ plan: 'yearly', refund: { paid: 348, months: 6, charged: 234, refund: 114 } })
+    expect(rows()[0]).toMatchObject({ status: 'canceled', period_end: '2027-06-25T00:00:00.000Z', refund_amount: 114 })
     expect(await billingStatus(req({ userId: teacher }), at + 1000)).toMatchObject({ state: 'ended', canCreate: false })
     await flush()
-    expect(events()).toEqual(['trial_started', 'paid:348', 'canceled', 'refund:153'])
+    expect(events()).toEqual(['trial_started', 'paid:348', 'canceled', 'refund:114'])
   })
-  it('מנוי שנתי אחרי 9 חודשים: אין החזר', async () => {
+  it('מנוי שנתי אחרי יותר מתשעה חודשים: אין החזר', async () => {
     await activate(teacher, 'yearly', { now: T0, provider: 'mock', amount: 348 })
     const done = await cancel(teacher, Date.parse('2027-10-15T00:00:00Z'))
-    expect(done).toMatchObject({ plan: 'yearly', refund: { months: 9, refund: 0 } })
+    expect(done).toMatchObject({ plan: 'yearly', refund: { months: 10, refund: 0 } })
     await flush()
     expect(events()).not.toContain('refund:0')
   })

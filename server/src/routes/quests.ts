@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { supabaseAdmin } from '../lib/supabase.js'
 import { AppError } from '../middleware/errors.js'
-import { assertCanCreate } from '../lib/billing/subscriptions.js'
+import { assertCanCreate, assertCanShareCopy, billingEnforced } from '../lib/billing/subscriptions.js'
 import {
   buildQuestPrompt,
   buildRetryMessage,
@@ -593,9 +593,14 @@ questsRouter.post('/:id/assign', requireStaff, requireCanShare, async (req, res,
     if (classIds.length > MAX_ASSIGN_CLASSES) throw new AppError(400, 'יותר מדי כיתות בבקשה אחת')
     if (!classIds.every((id) => ASSIGN_UUID_RE.test(id))) throw new AppError(400, 'מזהה כיתה לא תקין')
 
-    const { data: quest, error } = await supabaseAdmin.from('quests').select('id, created_by, anon_id').eq('id', req.params.id).single()
+    /* היוצר המקורי נדרש רק לבדיקת המנוי, ולכן נשלף רק כשהחיוב פעיל */
+    const withOrigin = billingEnforced() && (await hasPublicQuests())
+    const { data: questRow, error } = await supabaseAdmin.from('quests').select(withOrigin ? 'id, created_by, anon_id, original_author_id' : 'id, created_by, anon_id').eq('id', req.params.id).single()
+    const quest = questRow as unknown as { id: string; created_by?: string | null; anon_id?: string | null; original_author_id?: string | null } | null
     if (error || !quest) throw new AppError(404, 'שיעור לא נמצא')
     await ensureQuestAccess(req, quest as { created_by?: string | null; anon_id?: string | null })
+    /* מנוי: עותק של שיעור מהספרייה הציבורית נשלח לתלמידים רק בניסיון או עם מנוי */
+    await assertCanShareCopy(req, quest)
 
     /* הרשאה פר-כיתה (לפני כל כתיבה): כיתה לא קיימת או בלי גישה — דוחים את הכול */
     const viewer = await loadViewer(req)
