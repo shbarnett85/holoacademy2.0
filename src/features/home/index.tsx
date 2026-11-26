@@ -4,6 +4,7 @@ import { trackFunnel } from '../../shared/lib/funnel'
 import BrandIcon from '../../shared/ui/BrandIcon'
 import BrandLogo from '../../shared/ui/BrandLogo'
 import WhereAmI from './WhereAmI'
+import Pricing from './Pricing'
 import WelcomeBurst from '../../shared/ui/WelcomeBurst'
 import { legacySubjectToCode } from '../../shared/lib/subjects'
 import { fieldStyle, infoChip, modalBackdrop, panelStudent } from '../../styles/ui'
@@ -68,6 +69,7 @@ export default function Home() {
   const navigate = useNavigate()
   const { leaving, loading, dive, onDiveEnd } = usePortalDive()
   const [guestWelcome, setGuestWelcome] = useState(false)
+  const [showPricing, setShowPricing] = useState(false)
   const [showCodeModal, setShowCodeModal] = useState(false)
   const [classCode, setClassCode] = useState('')
   const [showWhere, setShowWhere] = useState(false)
@@ -122,7 +124,7 @@ export default function Home() {
   return (
     <div dir="rtl" className="home4 home4-fit" data-home-fit>
 
-      {/* ── פס עליון דק: היתרונות, והתקציר לרשויות ולבתי ספר (במסך צר: בסוף העמוד) ── */}
+      {/* ── פס עליון דק: היתרונות, והקישור למחירים למורים (במסך צר: בסוף העמוד) ── */}
       <div className="home4-strip" data-home-strip>
         <span className="home4-strip-brand" dir="ltr">© 2026 HoloAcademy</span>
         <ul className="home4-strip-chips">
@@ -130,9 +132,9 @@ export default function Home() {
             <li key={c} style={infoChip} className="home4-strip-chip"><BrandIcon name="check" size={11} /> {c}</li>
           ))}
         </ul>
-        <a href="/files/holoacademy-brief.pdf" target="_blank" rel="noopener" className="holo-link home4-strip-link">
-          <BrandIcon name="brief" size={14} style={{ marginLeft: 5 }} />תקציר לרשויות ובתי ספר
-        </a>
+        <button type="button" className="holo-link home4-strip-link" onClick={() => setShowPricing(true)} data-home-pricing aria-haspopup="dialog">
+          <BrandIcon name="brief" size={14} style={{ marginLeft: 5 }} />מחירים למורים
+        </button>
       </div>
 
       {/* ── הבמה: הספרייה, הפורטל, ד"ר הולו והכניסות ── */}
@@ -224,6 +226,7 @@ export default function Home() {
       </section>
 
       {showWhere && <WhereAmI onClose={() => setShowWhere(false)} />}
+      {showPricing && <Pricing onClose={() => setShowPricing(false)} />}
 
       {/* כניסת אורחים: אותה אנימציית "ברוכים הבאים" של כניסת הצוות (לבקשת המשתמש), ואז הבית של התלמיד */}
       {guestWelcome && (

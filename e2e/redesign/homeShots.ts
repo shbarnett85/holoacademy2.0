@@ -156,14 +156,14 @@ async function home(browser: Browser): Promise<void> {
         const steps = [...document.querySelectorAll('[data-home-band] .home3-step-card')].map((e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom } })
         return {
           scroll: Math.max(document.body.scrollHeight - document.body.clientHeight, document.documentElement.scrollHeight - innerHeight), strip: r('[data-home-strip]'), stage: r('.home4-stage'), band: r('[data-home-band]'),
-          title: document.querySelector('[data-home-band] h2')?.textContent?.trim() ?? '', steps, chips: document.querySelectorAll('[data-home-strip] li').length, brief: r('[data-home-strip] a'),
+          title: document.querySelector('[data-home-band] h2')?.textContent?.trim() ?? '', steps, chips: document.querySelectorAll('[data-home-strip] li').length, brief: r('[data-home-pricing]'),
           panelCut: p.scrollHeight - p.clientHeight, lastIn: shown.length ? shown[shown.length - 1].getBoundingClientRect().bottom <= p.getBoundingClientRect().bottom - 4 : false,
           howShown: !!document.querySelector('.home4-how-link') && getComputedStyle(document.querySelector('.home4-how-link')!).display !== 'none',
         }
       })
       check(f.scroll <= 0, `${w}×${h}: העמוד כולו במסך אחד, בלי גלילה (${f.scroll})`)
       check(!!f.strip && !!f.stage && !!f.band && f.strip.t === 0 && f.strip.b <= f.stage.t + 1 && f.stage.b <= f.band.t + 4 && f.band.b <= g.vh + 0.5, `${w}×${h}: פס עליון, הבמה, ומתחתיה באנר השלבים`)
-      check(f.chips === 4 && inside(f.brief) && !!f.strip && !!f.brief && f.brief.b <= f.strip.b, `${w}×${h}: בפס העליון ארבעת היתרונות והתקציר לרשויות ולבתי ספר`)
+      check(f.chips === 4 && inside(f.brief) && !!f.strip && !!f.brief && f.brief.b <= f.strip.b, `${w}×${h}: בפס העליון ארבעת היתרונות והקישור למחירים למורים`)
       check(f.title === 'שיעורי הרפתקה אינטראקטיביים — בכל מקצוע, שכבה ורמה', `${w}×${h}: כותרת הבאנר (${f.title})`)
       check(f.steps.length === 3 && f.steps.every((b) => inside(b)) && f.steps.every((b) => Math.abs(b.t - f.steps[0].t) <= 1), `${w}×${h}: שלושת השלבים בשורה אחת, כולם במסך`)
       check(f.panelCut <= 0 && f.lastIn, `${w}×${h}: שום דבר בחלון הכניסות לא נחתך (${f.panelCut})`)

@@ -224,6 +224,22 @@
 .where-part-text { margin: 0; font-size: 16px; line-height: 1.5; }
 .where-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 12px; margin-top: 4px; }
 .where-actions .holo-button { min-height: 46px; padding: 8px 22px; font-family: var(--font-display); font-size: 17px; font-weight: 800; }
+/* ── מחירים למורים (features/home/Pricing.tsx): שני מנויים זה לצד זה, ומתחתיהם מה שהם כוללים ── */
+.pricing-panel { width: min(640px, 100%); }
+.pricing-trial { margin: 0; display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 12px; background: var(--color-machine-tint); border: 2px solid var(--color-ink); font-size: 17px; font-weight: 700; line-height: 1.4; }
+.pricing-plans { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 14px; }
+.pricing-plan { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px 16px; border-radius: 16px; background: var(--color-surface); border: var(--border-student); }
+.pricing-plan[data-best] { background: var(--color-human-soft); box-shadow: var(--shadow-student); }
+.pricing-plan-name { margin: 0; font-family: var(--font-display); font-size: 19px; font-weight: 800; line-height: 1.25; }
+.pricing-price { margin: 0; display: flex; align-items: baseline; gap: 8px; }
+.pricing-amount { font-family: var(--font-display); font-size: clamp(34px, 4vw, 44px); font-weight: 900; line-height: 1.1; }
+.pricing-per { font-size: 17px; font-weight: 700; }
+.pricing-note { margin: 0; font-size: 16px; line-height: 1.4; }
+.pricing-badge { margin: 4px 0 0; align-self: flex-start; padding: 2px 12px; border-radius: 999px; background: var(--color-surface); border: 2px solid var(--color-ink); font-size: 15px; font-weight: 800; line-height: 1.5; }
+.pricing-included-title { margin: 0 0 6px; font-family: var(--font-display); font-size: 17px; font-weight: 800; }
+.pricing-included { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.pricing-included li { display: flex; align-items: flex-start; gap: 8px; font-size: 16px; line-height: 1.45; }
+.pricing-included li svg { flex: none; margin-top: 4px; }
 
 /* הקונסולה שלפני הפורטל (player/lab/PortalConsole: שם השיעור, מקשי הדפדוף והכפתור "שגר אותי!"), ממורכזת על הפורטל.
    נקודות הייחוס (--portal-x, --under-top, --stage-h) נמדדות ב-PortalHero, בקואורדינטות של תמונת הספרייה: הקצה העליון של
@@ -282,7 +298,7 @@
 .home4-strip-brand { flex: 0 0 auto; font-family: var(--font-mono); font-size: var(--fs-foot); letter-spacing: .18em; text-transform: uppercase; color: var(--color-muted); white-space: nowrap; }
 .home4-strip-chips { list-style: none; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 8px; }
 .home4-strip-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 12px; border-radius: 9px; font-size: var(--fs-chip); font-weight: 600; white-space: nowrap; }
-.home4-strip-link { flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 28px; font-size: var(--fs-chip); font-weight: 600; white-space: nowrap; }
+.home4-strip-link { flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 28px; padding: 0; border: 0; background: none; cursor: pointer; font-family: inherit; font-size: var(--fs-chip); font-weight: 600; white-space: nowrap; }
 /* הבאנר התחתון: כותרת ושלושת השלבים */
 .home4-band { flex: 0 0 auto; box-sizing: border-box; width: 100%; padding: clamp(6px, 1.2vh, 14px) clamp(18px, 6vw, 110px) clamp(10px, 1.8vh, 20px); display: flex; flex-direction: column; align-items: stretch; gap: clamp(5px, 1vh, 12px); }
 .home4-band-title { margin: 0; text-align: center; font-size: clamp(17px, 1.5vw, 25px); font-weight: 800; color: var(--color-machine-deep); line-height: 1.25; text-wrap: balance; }
