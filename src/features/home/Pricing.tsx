@@ -1,23 +1,18 @@
 /* מחירים לחשבון אישי של מורה — חלון שנפתח מהפס העליון של עמוד הפתיחה (לבקשת המשתמש, במקום "תקציר לרשויות ובתי ספר",
    שאינו רלוונטי עד שיתקבלו האישורים ממשרד החינוך).
-   שני מנויים: שנתי וחודשי, וניסיון חינם לפני התשלום. המחירים ואורך הניסיון נקבעו על ידי המשתמש, והם כאן במקום אחד (PLANS).
+   שני מנויים: שנתי וחודשי, וניסיון חינם לפני התשלום. המחירים ואורך הניסיון נקבעו על ידי המשתמש (shared/lib/billing).
    אין עדיין מערכת תשלום באתר: הכפתור מוביל להרשמת מורים הקיימת. כשהתשלום ייבנה, הכפתור של כל מנוי יפתח אותו.
    Escape, "סגירה" ולחיצה מחוץ לחלון סוגרים, והפוקוס נשאר בתוך החלון וחוזר בסגירה לקישור שפתח אותו. */
 import { useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import BrandIcon from '../../shared/ui/BrandIcon'
+import { BILLING, BILLING_TEXT } from '../../shared/lib/billing'
 import { modalBackdrop, panelStudent } from '../../styles/ui'
 
-/* המחירים בשקלים. השנתי משולם בתשלום אחד לשנה ומוצג גם כמחיר לחודש */
-export const TRIAL_DAYS = 14
-export const MONTHLY_PRICE = 39
-export const YEARLY_PER_MONTH = 29
-export const YEARLY_PRICE = YEARLY_PER_MONTH * 12
-export const YEARLY_SAVING = MONTHLY_PRICE * 12 - YEARLY_PRICE
-
+/* המחירים בשקלים, ממקור אחד (shared/lib/billing). השנתי משולם בתשלום אחד לשנה ומוצג גם כמחיר לחודש */
 const PLANS = [
-  { id: 'yearly', name: 'מנוי שנתי', price: YEARLY_PER_MONTH, note: `₪${YEARLY_PRICE} בתשלום אחד לשנה`, badge: `חיסכון של ₪${YEARLY_SAVING} בשנה` },
-  { id: 'monthly', name: 'מנוי חודשי', price: MONTHLY_PRICE, note: 'תשלום בכל חודש', badge: null },
+  { id: 'yearly', name: BILLING_TEXT.planName('yearly'), price: BILLING.yearlyPerMonth, note: BILLING_TEXT.planNote('yearly'), badge: BILLING_TEXT.yearlySaving },
+  { id: 'monthly', name: BILLING_TEXT.planName('monthly'), price: BILLING.monthly, note: BILLING_TEXT.planNote('monthly'), badge: null },
 ] as const
 
 /* מה שכל חשבון מורה כולל כבר היום */
@@ -56,7 +51,7 @@ export default function Pricing({ onClose }: { onClose: () => void }) {
         <p className="where-lead">חשבון אישי למורה: שיעורים אינטראקטיביים בהדמיה, על החומר שלכם.</p>
         <p className="pricing-trial" data-pricing-trial>
           <BrandIcon name="check" size={18} />
-          <span>ניסיון חינם של {TRIAL_DAYS} יום, לפני התשלום הראשון</span>
+          <span>{BILLING_TEXT.trialLine}</span>
         </p>
 
         <ul className="pricing-plans">

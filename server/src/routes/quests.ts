@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { supabaseAdmin } from '../lib/supabase.js'
 import { AppError } from '../middleware/errors.js'
+import { assertCanCreate } from '../lib/billing/subscriptions.js'
 import {
   buildQuestPrompt,
   buildRetryMessage,
@@ -417,6 +418,8 @@ questsRouter.post('/:id/review-quest', requireStaff, async (req, res, next) => {
   try {
     const parsed = reviewQuestSchema.safeParse(req.body)
     if (!parsed.success) throw new AppError(400, 'assignmentId נדרש')
+    /* מנוי: שיעור חזרה הוא שיעור חדש */
+    await assertCanCreate(req)
 
     const basis = await loadReviewBasis(req, parsed.data.assignmentId, String(req.params.id))
     const asg = { id: parsed.data.assignmentId, class_id: basis.classId }
@@ -1301,6 +1304,8 @@ questsRouter.post('/generate', requireCreator, async (req, res, next) => {
     if (!parsed.success) {
       throw new AppError(400, 'בקשה לא תקינה: ' + parsed.error.message)
     }
+    /* מנוי: מי שהניסיון שלו נגמר ואין לו מנוי לא יוצר שיעורים חדשים (402). רק כשהחיוב מופעל; מבקר בלי חשבון לא נבדק */
+    await assertCanCreate(req)
     /* ── שומרי-בוטים: אימות אנושי בלתי-נראה + קצב + יצירה-אחת-בכל-רגע.
        שקוף לחלוטין למשתמש רגיל — אין שום שלב גלוי לפני יצירה. ── */
     const ip = clientIp(req)

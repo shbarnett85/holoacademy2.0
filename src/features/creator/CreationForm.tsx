@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { apiFetch } from '../../shared/lib/api'
+import { BILLING_TEXT } from '../../shared/lib/billing'
 import { playSound } from '../../shared/lib/sound'
 import { SUBJECTS, subjectName } from '../../shared/lib/subjects'
 import { ART_STYLES, PUZZLE_TYPES, useCreatorStore } from './creatorStore'
@@ -82,6 +84,7 @@ const ICON = {
 }
 
 function Studio() {
+  const navigate = useNavigate()
   /* טעינה מוקדמת של שש תמונות ההדגמה — כדי שה-hover יהיה מיידי */
   useEffect(() => { preloadStylePreviews(ART_STYLES.map((a) => a.key)) }, [])
   const s = useCreatorStore()
@@ -236,7 +239,10 @@ function Studio() {
           {s.status === 'error' && (
             <div style={{ ...glass, padding: '16px 20px', background: 'var(--color-wrong-tint)', textAlign: 'center' }}>
               <p style={{ color: 'var(--color-ink)' }}>{s.error}</p>
-              <button className="holo-button holo-button--staff" onClick={() => s.generate()} style={{ marginTop: 10, padding: '8px 18px', fontWeight: 600 }}>נסה שוב <BrandIcon name="refresh" size={13} /></button>
+              {s.error === BILLING_TEXT.errNeedsPlan
+                /* הניסיון נגמר ואין מנוי: במקום "נסה שוב", הדרך למסך המנוי */
+                ? <button className="holo-button holo-button--staff" data-billing-link onClick={() => navigate('/billing')} style={{ marginTop: 10, padding: '8px 18px', fontWeight: 600 }}>{BILLING_TEXT.myPlanLink}</button>
+                : <button className="holo-button holo-button--staff" onClick={() => s.generate()} style={{ marginTop: 10, padding: '8px 18px', fontWeight: 600 }}>נסה שוב <BrandIcon name="refresh" size={13} /></button>}
             </div>
           )}
 

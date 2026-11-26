@@ -29,6 +29,7 @@ const Management = lazy(() => import('./features/management'))
 const Students   = lazy(() => import('./features/management/Students'))
 const Analytics  = lazy(() => import('./features/analytics'))
 const Results    = lazy(() => import('./features/results'))
+const Billing    = lazy(() => import('./features/billing'))
 const TeacherUiGallery = import.meta.env.DEV ? lazy(() => import('./features/teacherUi/DevGallery')) : null
 
 /* מסכי מורה (יושבים על טוקני הערכה, ברירת מחדל בהירה) — הטוען שלהם בצבעי הערכה כדי שלא יהבהב כהה לפני מסך בהיר */
@@ -95,6 +96,8 @@ export default function App() {
           <Route path="/results/:submissionId/live" element={<ProtectedRoute><Results /></ProtectedRoute>} />
           <Route path="/results/:submissionId/student/:studentId" element={<ProtectedRoute><Results /></ProtectedRoute>} />
           <Route path="/analytics"       element={<ProtectedRoute><Analytics /></ProtectedRoute>} />
+          {/* המנוי האישי של מורה */}
+          <Route path="/billing"         element={<ProtectedRoute><Billing /></ProtectedRoute>} />
           {/* האנליטיקה החדשה מנתבת פנימית בין כיתה לתלמיד; הכתובות האלה מוכנות עבורה */}
           <Route path="/analytics/class/:classId" element={<ProtectedRoute><Analytics /></ProtectedRoute>} />
           <Route path="/analytics/student/:studentId" element={<ProtectedRoute><Analytics /></ProtectedRoute>} />

@@ -1,0 +1,139 @@
+/* מנוי אישי למורה, צד השרת: מי חייב במנוי, מה המצב שלו, והחסימה של יצירת שיעורים חדשים כשהניסיון נגמר.
+   הכללים והחישובים: src/shared/lib/billing.ts. הטבלאות: migrations/billing_subscriptions.sql.
+
+   מתי החיוב פעיל: רק כש-BILLING_ENFORCE=1 **וגם** הטבלאות קיימות. בכל מצב אחר אף חשבון לא נחסם ולא נוצרת אף שורה.
+   כך הקוד יכול לעלות לפני שיש ספק סליקה: בלי דרך לשלם אסור לחסום אף אחד.
+
+   מי לא חייב במנוי גם כשהחיוב פעיל: מורה אורח (חשבון ההדגמה המשותף), מנהל-על, וארגון הדגמה (demo_data_enabled).
+   בשלב הראשון כל מורה אחר הוא "מורה פרטי" וחייב במנוי; בתי ספר אינם לקוחות עד שיתקבלו האישורים.
+
+   הניסיון מתחיל בפעם הראשונה שהמורה נבדק כשהחיוב פעיל (נוצרת שורה במצב trial). מורה שנרשם לפני שהחיוב הופעל מקבל
+   אפוא ניסיון מלא מהיום שבו הופעל. */
+import type { Request } from 'express'
+import { accessOf, BILLING, BILLING_TEXT, periodEndOf, trialEnd, yearlyRefund, type BillingAccess, type BillingPlan, type Subscription, type SubscriptionStatus, type YearlyRefund } from '../../../../src/shared/lib/billing.js'
+import { AppError } from '../../middleware/errors.js'
+import { isSchemaMissingError } from '../schemaErrors.js'
+import { supabaseAdmin } from '../supabase.js'
+
+interface Row { user_id: string; status: SubscriptionStatus; plan: BillingPlan | null; trial_ends_at: string; period_start: string | null; period_end: string | null; provider?: string | null; provider_ref?: string | null }
+const toSub = (r: Row): Subscription => ({ status: r.status, plan: r.plan, trialEndsAt: r.trial_ends_at, periodStart: r.period_start, periodEnd: r.period_end })
+const COLS = 'user_id, status, plan, trial_ends_at, period_start, period_end, provider, provider_ref'
+
+export const billingEnforced = (): boolean => process.env.BILLING_ENFORCE === '1'
+
+/* האם הטבלאות קיימות. תשובה חיובית נשמרת; שלילית לא, כך שאחרי הרצת המיגרציה השרת מתעדכן בלי הפעלה מחדש */
+let tablesReady = false
+export async function hasSubscriptions(): Promise<boolean> {
+  if (tablesReady) return true
+  const { error } = await supabaseAdmin.from('subscriptions').select('user_id').limit(1)
+  if (!error) { tablesReady = true; return true }
+  if (isSchemaMissingError(error)) return false
+  throw new AppError(503, BILLING_TEXT.errUnavailable)
+}
+
+/* ארגון הדגמה (נתונים פיקטיביים) אינו חייב במנוי. נשמר 10 דקות */
+const demoOrg = new Map<string, { demo: boolean; at: number }>()
+async function isDemoOrg(schoolId: string | null): Promise<boolean> {
+  if (!schoolId) return false
+  const hit = demoOrg.get(schoolId)
+  if (hit && Date.now() - hit.at < 600_000) return hit.demo
+  const { data } = await supabaseAdmin.from('schools').select('demo_data_enabled').eq('id', schoolId).maybeSingle()
+  const demo = (data as { demo_data_enabled?: boolean } | null)?.demo_data_enabled === true
+  demoOrg.set(schoolId, { demo, at: Date.now() })
+  return demo
+}
+
+export async function isBillingExempt(req: Request): Promise<boolean> {
+  const s = req.staff
+  if (!s) return true /* מי שאינו צוות (מבקר) אינו לקוח */
+  if (s.isGuest || s.role === 'super_admin') return true
+  return isDemoOrg(s.schoolId)
+}
+
+async function logEvent(userId: string, type: 'trial_started' | 'paid' | 'canceled' | 'refund', extra: { plan?: BillingPlan | null; amount?: number; provider?: string | null; providerRef?: string | null } = {}): Promise<void> {
+  try {
+    await supabaseAdmin.from('billing_events').insert({ user_id: userId, type, plan: extra.plan ?? null, amount: extra.amount ?? null, provider: extra.provider ?? null, provider_ref: extra.providerRef ?? null })
+  } catch { /* היומן לא מפיל את הפעולה */ }
+}
+
+/* המנוי של המורה. בפעם הראשונה נוצרת שורה והניסיון מתחיל */
+export async function loadSubscription(userId: string, now: number): Promise<Row> {
+  const { data, error } = await supabaseAdmin.from('subscriptions').select(COLS).eq('user_id', userId).maybeSingle()
+  if (error) throw new AppError(503, BILLING_TEXT.errUnavailable)
+  if (data) return data as unknown as Row
+  const fresh = { user_id: userId, status: 'trial' as const, plan: null, trial_ends_at: trialEnd(now), period_start: null, period_end: null }
+  /* שתי בקשות ראשונות במקביל: השנייה נכשלת על המפתח (23505) ולא דורסת את הראשונה; ממשיכים לקרוא את השורה שנוצרה */
+  const { error: insErr } = await supabaseAdmin.from('subscriptions').insert(fresh)
+  if (insErr && (insErr as { code?: string }).code !== '23505') throw new AppError(503, BILLING_TEXT.errUnavailable)
+  const again = await supabaseAdmin.from('subscriptions').select(COLS).eq('user_id', userId).maybeSingle()
+  if (again.error || !again.data) throw new AppError(503, BILLING_TEXT.errUnavailable)
+  void logEvent(userId, 'trial_started')
+  return again.data as unknown as Row
+}
+
+export interface BillingStatus extends BillingAccess {
+  /* החיוב פעיל באתר (BILLING_ENFORCE והטבלאות) */
+  enforced: boolean
+  /* אפשר לשלם באתר: יש ספק סליקה מחובר */
+  paymentsReady: boolean
+  status: SubscriptionStatus | null
+  prices: { monthly: number; yearlyPerMonth: number; yearly: number; trialDays: number }
+}
+const PRICES = { monthly: BILLING.monthly, yearlyPerMonth: BILLING.yearlyPerMonth, yearly: BILLING.yearly, trialDays: BILLING.trialDays }
+
+/* ספק הסליקה. עוד לא נבחר: בלי ספק אי אפשר לשלם. mock קיים לפיתוח בלבד, ולעולם לא בפרודקשן */
+export const paymentProvider = (): 'mock' | null => (process.env.BILLING_PROVIDER === 'mock' && process.env.NODE_ENV !== 'production' ? 'mock' : null)
+
+export async function billingStatus(req: Request, now = Date.now()): Promise<BillingStatus> {
+  const free: BillingStatus = { ...accessOf(null, now), enforced: false, paymentsReady: paymentProvider() !== null, status: null, prices: PRICES }
+  if (!req.staff || !billingEnforced() || !(await hasSubscriptions())) return free
+  if (await isBillingExempt(req)) return { ...free, enforced: true }
+  const row = await loadSubscription(req.staff.userId, now)
+  return { ...accessOf(toSub(row), now), enforced: true, paymentsReady: paymentProvider() !== null, status: row.status, prices: PRICES }
+}
+
+/* לפני יצירה של שיעור חדש: מי שהניסיון שלו נגמר ואין לו מנוי נעצר כאן (402), עם הסבר ומה נשאר פתוח */
+export async function assertCanCreate(req: Request): Promise<void> {
+  if (!req.staff || !billingEnforced()) return
+  const s = await billingStatus(req)
+  if (!s.canCreate) throw new AppError(402, BILLING_TEXT.errNeedsPlan)
+}
+
+/* תשלום שהתקבל (מספק הסליקה): המנוי פעיל לתקופה חדשה, שמתחילה עכשיו או בסוף התקופה הקודמת אם היא עוד בתוקף */
+export async function activate(userId: string, plan: BillingPlan, opts: { now: number; provider: string; providerRef?: string | null; amount: number }): Promise<void> {
+  const row = await loadSubscription(userId, opts.now)
+  const stillPaid = row.status === 'active' && row.period_end && Date.parse(row.period_end) > opts.now && row.plan === plan
+  const start = stillPaid ? Date.parse(row.period_end as string) : opts.now
+  const { error } = await supabaseAdmin.from('subscriptions').update({
+    status: 'active', plan, period_start: stillPaid ? row.period_start : new Date(start).toISOString(), period_end: periodEndOf(plan, start),
+    canceled_at: null, refund_amount: null, provider: opts.provider, provider_ref: opts.providerRef ?? null, updated_at: new Date(opts.now).toISOString(),
+  }).eq('user_id', userId)
+  if (error) throw new AppError(503, BILLING_TEXT.errUnavailable)
+  void logEvent(userId, 'paid', { plan, amount: opts.amount, provider: opts.provider, providerRef: opts.providerRef })
+}
+
+/* מה יקרה בביטול עכשיו, בלי לבטל: שנתי — ההחזר היחסי; חודשי — עד מתי המנוי נשאר */
+export type CancelPreview = { plan: 'yearly'; refund: YearlyRefund } | { plan: 'monthly'; until: string }
+export function cancelPreview(row: Row, now: number): CancelPreview | null {
+  if (row.status !== 'active' || !row.plan || !row.period_start || !row.period_end || Date.parse(row.period_end) <= now) return null
+  return row.plan === 'yearly' ? { plan: 'yearly', refund: yearlyRefund(Date.parse(row.period_start), now) } : { plan: 'monthly', until: row.period_end }
+}
+
+/* ביטול. שנתי: התקופה נסגרת עכשיו וההחזר נרשם (ההחזר עצמו מתבצע אצל ספק הסליקה). חודשי: נשאר עד סוף החודש ששולם, ולא מתחדש */
+export async function cancel(userId: string, now: number): Promise<CancelPreview> {
+  const row = await loadSubscription(userId, now)
+  const preview = cancelPreview(row, now)
+  if (!preview) throw new AppError(409, BILLING_TEXT.errNothingToCancel)
+  const at = new Date(now).toISOString()
+  const patch = preview.plan === 'yearly'
+    ? { status: 'canceled', period_end: at, canceled_at: at, refund_amount: preview.refund.refund, updated_at: at }
+    : { status: 'canceled', canceled_at: at, updated_at: at }
+  const { error } = await supabaseAdmin.from('subscriptions').update(patch).eq('user_id', userId).eq('status', 'active')
+  if (error) throw new AppError(503, BILLING_TEXT.errUnavailable)
+  void logEvent(userId, 'canceled', { plan: row.plan, provider: row.provider, providerRef: row.provider_ref })
+  if (preview.plan === 'yearly' && preview.refund.refund > 0) void logEvent(userId, 'refund', { plan: 'yearly', amount: preview.refund.refund, provider: row.provider, providerRef: row.provider_ref })
+  return preview
+}
+
+/* בדיקות בלבד */
+export function resetBillingState(): void { tablesReady = false; demoOrg.clear() }

@@ -18,6 +18,7 @@ import { sessionsRouter } from './routes/sessions.js'
 import { analyticsRouter } from './routes/analytics.js'
 import { analyticsV2Router, providerFor as analyticsV2ProviderFor } from './routes/analyticsV2.js'
 import { resultsRouter } from './routes/results.js'
+import { billingRouter } from './routes/billing.js'
 import { registerAiSummaryRoutes } from './routes/aiSummary.js'
 import { createAiSummaryDeps } from './lib/aiSummary/deps.js'
 import { libraryRouter } from './routes/library.js'
@@ -68,6 +69,7 @@ app.use('/api/sessions', sessionsRouter)
 app.use('/api/analytics', analyticsRouter)
 app.use('/api/analytics-v2', analyticsV2Router)
 app.use('/api/results', resultsRouter)
+app.use('/api/billing', billingRouter)
 /* סיכום מילולי של ד״ר הולו — ההרשאה והעובדות מגיעות מאותם ספקים כמו המסכים (אנליטיקה v2 / תוצאות), הספק נבחר כמו ב-/api/analytics-v2 */
 app.use('/api/ai-summary', registerAiSummaryRoutes(createAiSummaryDeps({ providerFor: analyticsV2ProviderFor })))
 app.use('/api/library', libraryRouter)
