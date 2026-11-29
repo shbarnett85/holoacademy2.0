@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { panelStudent } from '../../styles/ui'
 import { EntryLogo } from '../../shared/ui/EntryShell'
+import EntryClose from '../../shared/ui/EntryClose'
 
 /* שוליים סביב החלון: מקום לצל הקשיח (6px ימינה ולמטה) בתוך המסגרת הגוללת של EntryShell */
 const PANEL_MARGIN = '2px 8px 8px 2px'
@@ -61,6 +62,8 @@ export default function PinScreen({ student, onBack, onSuccess }: Props) {
           animation: shake ? 'shake .4s ease' : 'none',
         }}
       >
+        {/* האיקס מחזיר לבחירת השם (השלב הקודם), כמו הקישור "חזרה" שהיה כאן */}
+        <EntryClose onClose={onBack} />
         <EntryLogo />
         <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--color-machine-deep)', marginBottom: 6 }}>שלום {student.name}!</div>
         <div style={{ fontSize: 14, color: 'var(--color-muted)', marginBottom: 28, lineHeight: 1.6 }}>מה הקוד הסודי שלכם?</div>
@@ -81,7 +84,7 @@ export default function PinScreen({ student, onBack, onSuccess }: Props) {
         </div>
 
         {/* מקלדת */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 10, maxWidth: 220, margin: '0 auto 20px' }} dir="ltr">
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 10, maxWidth: 220, margin: '0 auto' }} dir="ltr">
           {keys.map((k, i) => (
             <button
               key={i}
@@ -97,14 +100,6 @@ export default function PinScreen({ student, onBack, onSuccess }: Props) {
             </button>
           ))}
         </div>
-
-        <button
-          onClick={onBack}
-          className="holo-link"
-          style={{ fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: 600, padding: '9px 22px' }}
-        >
-          חזרה
-        </button>
       </div>
   )
 }

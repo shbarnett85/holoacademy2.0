@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import { apiJson } from '../../shared/lib/api'
 import EntryShell, { EntryLogo } from '../../shared/ui/EntryShell'
 import BrandLogo from '../../shared/ui/BrandLogo'
+import EntryClose from '../../shared/ui/EntryClose'
 import { fieldStyle } from '../../styles/ui'
 
 interface School { id: string; name: string }
@@ -87,6 +88,7 @@ export default function StaffSignup() {
       <EntryShell onClose={() => navigate('/staff/login')}>
         <div className="flex flex-col items-center justify-center p-2 gap-6">
           <div className="holo-panel holo-panel--staff entry-panel w-full max-w-sm text-center">
+            <EntryClose staff onClose={() => navigate('/staff/login')} />
             <EntryLogo />
             <div style={{ fontSize: '2.4rem' }}>📧</div>
             <h1 className="holo-text-glow font-black mt-2" style={{ fontSize: '1.6rem' }}>בדקו את תיבת המייל</h1>
@@ -117,8 +119,10 @@ export default function StaffSignup() {
     <div className="flex flex-col items-center justify-center p-2 gap-6">
       {/* הכותרת בתוך המשטח הלבן (ולא מעליו, על המסך שמאחורי החלון), כדי שתישאר קריאה */}
       <div className="holo-panel holo-panel--staff entry-panel w-full max-w-sm">
+      <EntryClose staff onClose={() => navigate('/staff/login')} />
       {/* הטופס ארוך, ולכן הלוגו לצד הכותרת ולא מעליה: כך הוא לא מאריך את החלון */}
-      <div className="mb-4" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2, marginTop: -8 }}>
+      {/* הכותרת צמודה לימין, כדי להשאיר את הפינה השמאלית לאיקס הסגירה */}
+      <div className="mb-4" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 2, marginTop: -8 }}>
         <BrandLogo height={56} />
         <div>
           <h1 className="holo-text-glow font-black" style={{ fontSize: '2.2rem' }}>הרשמת צוות</h1>

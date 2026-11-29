@@ -105,6 +105,7 @@ export function ResetPassword() {
   return (
     <EntryShell onClose={() => navigate('/staff/login')}>
       <div className="entry-panel" style={panelStyle}>
+        <EntryClose staff onClose={() => navigate('/staff/login')} />
         <EntryLogo />
         <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--color-machine-deep)', marginBottom: 6 }}>סיסמה חדשה</div>
         {!accessToken ? (

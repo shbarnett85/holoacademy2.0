@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import PinScreen from './PinScreen'
 import EntryShell, { EntryLogo } from '../../shared/ui/EntryShell'
 import WelcomeBurst from '../../shared/ui/WelcomeBurst'
+import EntryClose from '../../shared/ui/EntryClose'
 import { useScreenSwap } from '../player/lab/useScreenSwap'
 import { panelStudent } from '../../styles/ui'
 
@@ -64,7 +65,8 @@ export default function ClassEntry() {
   if (error) {
     return (
       <EntryShell onClose={() => navigate('/')}>
-        <div style={{ ...panelStudent, borderRadius: 20, margin: PANEL_MARGIN, padding: '40px 44px', width: 360, textAlign: 'center' }}>
+        <div className="entry-panel" style={{ ...panelStudent, borderRadius: 20, margin: PANEL_MARGIN, padding: '40px 44px', width: 360, textAlign: 'center' }}>
+          <EntryClose onClose={() => navigate('/')} />
           <div style={{ fontSize: '3rem' }}>🛸</div>
           <h2 style={{ fontSize: 22, fontWeight: 800, marginTop: 8, color: 'var(--color-wrong)' }}>אופס!</h2>
           <p style={{ marginTop: 10, color: 'var(--color-ink)' }}>{error}</p>
@@ -104,6 +106,7 @@ export default function ClassEntry() {
           width: 380, maxHeight: '78vh', display: 'flex', flexDirection: 'column',
         }}
       >
+        <EntryClose onClose={() => navigate('/')} />
         <EntryLogo />
         <div style={{ fontFamily: 'var(--font-mono)', fontSize: 9.5, letterSpacing: '.22em', textTransform: 'uppercase', color: 'var(--color-muted)', marginBottom: 10 }}>
           ◇ {info.school.name} · כיתה {info.class.name}
@@ -125,14 +128,6 @@ export default function ClassEntry() {
             </button>
           ))}
         </div>
-
-        <button
-          onClick={() => navigate('/')}
-          className="holo-link"
-          style={{ marginTop: 18, fontFamily: 'var(--font-display)', fontSize: 13, fontWeight: 600, padding: '9px' }}
-        >
-          חזרה
-        </button>
       </div>
     </EntryShell>
   )
