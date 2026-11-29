@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { apiJson } from '../../shared/lib/api'
 import EntryShell, { EntryLogo } from '../../shared/ui/EntryShell'
+import EntryClose from '../../shared/ui/EntryClose'
 import { fieldStyle, panelStaff } from '../../styles/ui'
 
 /* ── שחזור סיסמה ─────────────────────────────────────────────────────────────
@@ -46,6 +47,7 @@ export function ForgotPassword() {
   return (
     <EntryShell onClose={() => navigate('/staff/login')}>
       <div className="entry-panel" style={panelStyle}>
+        <EntryClose staff onClose={() => navigate('/staff/login')} />
         <EntryLogo />
         <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--color-machine-deep)', marginBottom: 6 }}>שחזור סיסמה</div>
         {sent ? (
@@ -63,16 +65,10 @@ export function ForgotPassword() {
             <input autoFocus type="email" value={email} onChange={(e) => setEmail(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && submit()} placeholder="name@school.com" style={inputStyle} />
             {error && <p style={{ fontSize: 13, color: 'var(--color-wrong)', marginTop: 12 }}>{error}</p>}
-            <div style={{ display: 'flex', gap: 12, marginTop: 22 }}>
-              <button onClick={() => navigate('/staff/login')}
-                className="holo-link" style={{ flex: 1, padding: 12, fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 600 }}>
-                ביטול
-              </button>
-              <button onClick={submit} disabled={busy || !/\S+@\S+/.test(email)}
-                className="holo-button holo-button--staff" style={{ flex: 2, padding: 12, borderRadius: 11, fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 700 }}>
-                {busy ? 'שולח…' : 'שלחו קישור ←'}
-              </button>
-            </div>
+            <button onClick={submit} disabled={busy || !/\S+@\S+/.test(email)}
+              className="holo-button holo-button--staff" style={{ width: '100%', marginTop: 22, padding: 12, borderRadius: 11, fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 700 }}>
+              {busy ? 'שולח…' : 'שלחו קישור ←'}
+            </button>
           </>
         )}
       </div>

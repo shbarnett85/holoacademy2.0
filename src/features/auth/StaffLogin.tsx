@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import { apiJson, ApiError } from '../../shared/lib/api'
 import { setSession, type StaffSession } from '../../shared/lib/staffSession'
 import EntryShell, { EntryLogo } from '../../shared/ui/EntryShell'
+import EntryClose from '../../shared/ui/EntryClose'
 import WelcomeBurst from '../../shared/ui/WelcomeBurst'
 import { fieldStyle as fieldBase, panelStaff } from '../../styles/ui'
 
@@ -111,6 +112,7 @@ export default function StaffLogin() {
           animation: shake ? 'shake .4s ease' : 'none',
         }}
       >
+        <EntryClose staff onClose={() => navigate('/')} />
         <EntryLogo />
         <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--color-machine-deep)', marginBottom: 6 }}>מורים ומנהלים</div>
         <div style={{ fontSize: 13.5, color: 'var(--color-muted)', marginBottom: 28 }}>אימייל וסיסמה</div>
@@ -133,23 +135,15 @@ export default function StaffLogin() {
           </button>
         )}
 
-        <div style={{ display: 'flex', gap: 12 }}>
-          <button
-            onClick={() => navigate('/')}
-            className="holo-link"
-            style={{ flex: 1, padding: '12px', fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 600 }}
-          >
-            ביטול
-          </button>
-          <button
-            onClick={submit}
-            disabled={busy}
-            className="holo-button holo-button--staff"
-            style={{ flex: 2, padding: '12px', borderRadius: 11, opacity: !busy && (!email.trim() || !password) ? 0.7 : 1, fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 700 }}
-          >
-            {busy ? 'מתחבר…' : 'כניסה ←'}
-          </button>
-        </div>
+        {/* הכפתור ברוחב של השדות שמעליו (לבקשת המשתמש); הסגירה היא האיקס שבפינת החלון */}
+        <button
+          onClick={submit}
+          disabled={busy}
+          className="holo-button holo-button--staff"
+          style={{ width: '100%', padding: '12px', borderRadius: 11, opacity: !busy && (!email.trim() || !password) ? 0.7 : 1, fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 700 }}
+        >
+          {busy ? 'מתחבר…' : 'כניסה ←'}
+        </button>
 
         {/* מפריד */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '20px 0 16px' }}>

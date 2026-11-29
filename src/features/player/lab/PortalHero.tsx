@@ -22,10 +22,10 @@ import { clearPortalExit, pendingPortalExit } from './portalExit'
 
 /* ד"ר הולו, בקואורדינטות של תמונת הספרייה: אמצע הדמות לרוחב, וקצת מתחת לקצה העליון שלה */
 const HOLO_AT = { x: OPENING_STAGE.holo.centerX, y: OPENING_STAGE.holo.top + 18 }
-/* הטקסט שעל הפורטל: באמצע הרוחב, בשליש העליון של הפתח (לבקשת המשתמש) */
+/* הטקסט שעל הפורטל: במרכז הפתח (לבקשת המשתמש; היה בשליש העליון). המרכז הוא של החלק שנראה: כשהקונסולה עולה על
+   תחתית הפתח, או כשראש הפתח נחתך בקצה הבמה, הטקסט באמצע מה שנשאר */
 const PORTAL = OPENING_STAGE.portal.box
 const CAPTION_X = PORTAL.x + PORTAL.width / 2
-const CAPTION_Y = PORTAL.y + PORTAL.height * 0.27
 /* גודל האות בקואורדינטות של התמונה, והמינימום על המסך */
 const CAPTION_FONT = 31
 const CAPTION_FONT_MIN = 17
@@ -145,8 +145,10 @@ export default function PortalHero({ portalSrc, portalDir, portalNext, portalLab
       setFocalY((prev) => (prev === fy ? prev : fy))
       const c = labCover(W, H, { ...OPENING_STAGE, focal: { ...OPENING_STAGE.focal, y: fy } })
       const fontSize = Math.max(CAPTION_FONT_MIN, CAPTION_FONT * c.scale)
+      const openTop = Math.max(0, c.y + PORTAL.y * c.scale)
+      const openBottom = Math.min(c.y + OPENING_BOTTOM * c.scale, H - need)
       /* לא עולה מעל קצה הבמה, גם כשהמסך נמוך והפורטל נחתך מלמעלה */
-      setCaptionAt({ left: c.x + CAPTION_X * c.scale, top: Math.max(fontSize * 1.6, c.y + CAPTION_Y * c.scale), fontSize })
+      setCaptionAt({ left: c.x + CAPTION_X * c.scale, top: Math.max(fontSize * 1.6, (openTop + openBottom) / 2), fontSize })
       /* נקודות ייחוס לסגנון (index.css): אמצע הפורטל, אמצע ד"ר הולו, וקו האור השני שלפני הפורטל */
       el.style.setProperty('--portal-x', `${c.x + CAPTION_X * c.scale}px`)
       el.style.setProperty('--holo-x', `${c.x + HOLO_AT.x * c.scale}px`)

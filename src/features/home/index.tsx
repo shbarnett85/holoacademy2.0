@@ -6,6 +6,7 @@ import BrandLogo from '../../shared/ui/BrandLogo'
 import WhereAmI from './WhereAmI'
 import Pricing from './Pricing'
 import WelcomeBurst from '../../shared/ui/WelcomeBurst'
+import EntryClose from '../../shared/ui/EntryClose'
 import { legacySubjectToCode } from '../../shared/lib/subjects'
 import { fieldStyle, infoChip, modalBackdrop, panelStudent } from '../../styles/ui'
 import { enterGuestStudent } from '../../shared/lib/guestStudent'
@@ -255,6 +256,7 @@ export default function Home() {
               animation: shake ? 'holo-shake .4s ease' : 'none',
             }}
           >
+            <EntryClose onClose={() => { setShowCodeModal(false); setClassCode('') }} />
             <div className="entry-logo" data-entry-logo><BrandLogo height="var(--entry-logo-h)" /></div>
             <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--color-machine-deep)', marginBottom: 8 }}>קוד כיתה</div>
             <div style={{ fontSize: 14, color: 'var(--color-muted)', marginBottom: 28, lineHeight: 1.6 }}>מה קוד הכיתה שקיבלתם מהמורה?</div>
@@ -272,16 +274,11 @@ export default function Home() {
                 fontFamily: 'var(--font-mono)', textAlign: 'center', letterSpacing: '.12em',
               }}
             />
-            <div style={{ display: 'flex', gap: 12, marginTop: 22 }}>
-              <button onClick={() => { setShowCodeModal(false); setClassCode('') }} className="holo-link"
-                style={{ flex: 1, padding: '12px', fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 600 }}>
-                ביטול
-              </button>
-              <button onClick={enterClass} className="holo-button"
-                style={{ flex: 2, padding: '12px', borderRadius: 11, cursor: classCode.trim() ? 'pointer' : 'default', opacity: classCode.trim() ? 1 : 0.7, fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 700 }}>
-                כניסה ←
-              </button>
-            </div>
+            {/* הכפתור ברוחב של השדה שמעליו (לבקשת המשתמש); הסגירה היא האיקס שבפינת החלון */}
+            <button onClick={enterClass} className="holo-button"
+              style={{ width: '100%', marginTop: 22, padding: '12px', borderRadius: 11, cursor: classCode.trim() ? 'pointer' : 'default', opacity: classCode.trim() ? 1 : 0.7, fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 700 }}>
+              כניסה ←
+            </button>
             {/* בלי קוד כיתה: כניסת אורחים, עם שיעורי ההתנסות. שום דבר לא נשמר */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '20px 0 14px', color: 'var(--color-muted)', fontSize: 14 }}>
               <span style={{ flex: 1, height: 1, background: 'var(--color-line-strong)' }} />או<span style={{ flex: 1, height: 1, background: 'var(--color-line-strong)' }} />

@@ -74,6 +74,9 @@
 .brand-logo img { display: block; height: var(--brand-h); width: var(--brand-w); max-width: none; user-select: none; }
 /* הלוגו בראש חלונות הכניסה. במסך נמוך (מחשב נייד בית ספרי): לוגו קטן יותר וריפוד מצומצם, כדי שהחלון לא יתארך בגלל הלוגו */
 .entry-logo { display: flex; justify-content: center; align-self: center; margin-top: -14px; --entry-logo-h: 64px; }
+/* סגירה של חלון כניסה: איקס בעיגול בפינת החלון, באותו גודל כמו הכפתור "?" (.home4-where) */
+.entry-panel { position: relative; }
+.entry-close.holo-button { position: absolute; top: 12px; inset-inline-end: 12px; display: grid; place-items: center; width: 50px; height: 50px; min-height: 0; padding: 0; border-radius: 50%; }
 @media (max-height: 700px) {
   .entry-logo { --entry-logo-h: 44px; margin-top: -8px; }
   .entry-panel { padding-block: 12px !important; }
