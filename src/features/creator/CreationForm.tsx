@@ -301,7 +301,7 @@ function Studio() {
               </Tooltip>
             </div>
             <Tooltip text={TT.curriculum} block>
-              <textarea className="cf-in" style={{ ...inputBase, marginBottom: 14, lineHeight: 1.55, minHeight: 110, flex: 1, resize: 'vertical' }} value={s.curriculum} onChange={(e) => s.set({ curriculum: e.target.value })} placeholder="תארו את החומר שתרצו ללמד: נושאים, מושגים, עובדות חשובות…" />
+              <textarea className="cf-in" style={{ ...inputBase, marginBottom: 14, lineHeight: 1.55, minHeight: 110, flex: 1, resize: 'vertical' }} value={s.curriculum} onChange={(e) => s.set({ curriculum: e.target.value })} placeholder="תארו את חומר הלימוד: נושאים, מושגים, עובדות חשובות…" />
             </Tooltip>
 
             {enhanceError && <p style={{ ...errorNote, marginBottom: 10 }}><BrandIcon name="alert" size={13} style={{ marginLeft: 4 }} />{enhanceError}</p>}
@@ -371,7 +371,7 @@ function Studio() {
 
           {/* כפתור יצירה */}
           <Tooltip text={TT.generate} block>
-          <button className="holo-button holo-button--staff" onClick={() => canSubmit && s.generate()} disabled={!canSubmit} style={{ width: '100%', padding: 18, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 700 }}>
+          <button className="holo-button holo-button--staff holo-button--main" data-create-lesson onClick={() => canSubmit && s.generate()} disabled={!canSubmit} style={{ width: '100%', padding: 18, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 700 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9, justifyContent: 'center' }}>
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" style={{ stroke: 'currentColor' }} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" /></svg>
               צור שיעור

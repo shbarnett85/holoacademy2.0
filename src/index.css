@@ -994,6 +994,10 @@ body {
 .holo-button--subject:active:not(:disabled):not([aria-disabled="true"]) { background: var(--btn-fill); }
 .holo-button--subject.is-selected,
 .holo-button--subject[aria-pressed="true"] { background: var(--color-ink); color: var(--color-surface); }
+/* הכפתור הראשי של מסך (לבקשת המשתמש: "צור שיעור" באולפן היצירה בכתום): מילוי כתום עם טקסט דיו.
+   כפתור אחד במסך לכל היותר. כשהוא לא זמין הוא אפור כמו כל כפתור. */
+.holo-button--main:not(:disabled):not([aria-disabled="true"]) { background: var(--color-human); }
+.holo-button--main:active:not(:disabled):not([aria-disabled="true"]) { background: var(--color-human-soft); }
 .holo-button--subject > .holo-subject-dot { display: none; width: .8em; height: .8em; border-radius: 50%; background: var(--btn-fill); border: 2px solid var(--color-surface); flex-shrink: 0; }
 .holo-button--subject.is-selected > .holo-subject-dot,
 .holo-button--subject[aria-pressed="true"] > .holo-subject-dot { display: inline-block; }
