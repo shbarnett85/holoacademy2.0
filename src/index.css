@@ -198,11 +198,6 @@
 :root { --launch-ms: 640ms; --launch-ease: cubic-bezier(.45, 0, .2, 1); }
 html[data-launch=back] { --launch-dir: -1; }
 html[data-launch] .lab-world { view-transition-name: launch-world; }
-/* יציאה מאמצע שיעור: שם אין ספרייה על המסך, ולכן התמונה של העמוד היא שהופכת לעולם (גדלה אל המקום שלו ומתחלפת
-   בדהייה). בלי זה העולם היה חדש לגמרי, מצויר מעל הפס והחלון, והמסגרות שלהם היו נעלמות עד סוף המעבר. הדף מקבל
-   z-index כדי שיצויר אחרי התמונה, ולכן מעליה */
-html[data-launch] .holo-scene-band:not(.holo-scene-band--lab) .holo-image-page:not(:has(.lab-world)) { view-transition-name: launch-world; }
-html[data-launch] .holo-scene-band:not(.holo-scene-band--lab) .holo-side-panel { z-index: 1; }
 html[data-launch] :is(.home4-strip, .home4-top, .holo-hud-top) { view-transition-name: launch-bar; }
 html[data-launch] :is(.home4-panel, .holo-side-panel, [data-end-screen] > .holo-panel) { view-transition-name: launch-panel; }
 html[data-launch] .home4-now { view-transition-name: launch-console; }
@@ -293,6 +288,13 @@ html[data-launch]::view-transition-old(launch-bar):only-child { animation: launc
 /* מסך בחירה שעלה בתוך מעבר תזוזה (PortalHero: data-arrived): החלקים שלו מגיעים למקומם מהמסך הקודם, ולכן בלי אנימציות
    הכניסה שלהם. נשאר גם אחרי המעבר, כדי שהן לא יתנגנו כשהוא נגמר */
 .home4-hero[data-arrived] :is(.home4-panel, .home4-holo-action, .home4-now) { animation: none; }
+/* מסך בחירה שעלה אחרי יציאה מאמצע שיעור (PortalHero: data-emerge, lab/portalExit): יוצאים מהפורטל, כמו במעבר אל מסך
+   הסיכום. הכיסוי אטום עד שהבמה מוכנה (hold), ואז יורד בזמן שהמצלמה נסוגה מהפורטל (out). החלון, הקונסולה, הכיתוב
+   והכפתור "?" מוסתרים עד שהמצלמה כמעט במקומה, ואז נכנסים באנימציות הכניסה הרגילות שלהם */
+.home4-emerge-cover { position: fixed; inset: 0; z-index: 81; pointer-events: none; background: var(--color-machine-bg); }
+.home4-hero[data-emerge=out] > .home4-emerge-cover { animation: home4-emerge-out .45s ease-out both; }
+@keyframes home4-emerge-out { to { opacity: 0; } }
+.home4-hero[data-emerge] :is(.home4-panel, .home4-holo-action, .home4-now, .home4-caption) { visibility: hidden; animation: none; }
 
 /* החלון הצף: ברווח שבין טבעת הפורטל לקצה הימני, כמו במסך הפתיחה של שיעור */
 .home4-panel {

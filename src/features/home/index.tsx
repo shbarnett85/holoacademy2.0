@@ -15,6 +15,7 @@ import { preloadLesson } from '../player/lessonPreload'
 import { PORTAL_TEXT } from '../player/gameFeel/text'
 import { useLessonLaunch } from '../player/lab/useLessonLaunch'
 import { useScreenSwap } from '../player/lab/useScreenSwap'
+import { pendingPortalExit } from '../player/lab/portalExit'
 
 /* שיעור בחלון הראווה — שיעורי ההתנסות ללא הרשמה, שמוצגים בפורטל */
 interface ShowcaseQuest {
@@ -89,7 +90,8 @@ export default function Home() {
 
   /* השיעור שבפורטל: מתחלף מעצמו, ונעצר בריחוף ובפוקוס על הפורטל ועל שם השיעור, בתנועה מופחתת ובזמן הצלילה.
      אין כפתור "שחקו עכשיו" (הוסר לבקשת המשתמש): על הפורטל מוקרן "נסו עכשיו", ולחיצה עליו צוללת לשיעור */
-  const [cur, setCur] = useState(0)
+  /* אחרי יציאה מאמצע שיעור (portalExit) יוצאים מהפורטל של אותו שיעור, ולכן הוא זה שמוצג בו */
+  const [cur, setCur] = useState(() => { const id = pendingPortalExit()?.questId; return Math.max(0, id && showcaseMemo ? showcaseMemo.findIndex((q) => q.id === id) : 0) })
   const [paused, setPaused] = useState(false)
   const n = showcase.length
   const featured: ShowcaseQuest | undefined = n ? showcase[cur % n] : undefined
@@ -150,6 +152,7 @@ export default function Home() {
         onPortalClick={play}
         onPortalHover={setPaused}
         loading={loading}
+        ready={showcaseReady}
         holoAction={
           <button className="holo-button home4-where" onClick={() => setShowWhere(true)} data-home-where aria-haspopup="dialog" aria-label={PORTAL_TEXT.whereAmI} title={PORTAL_TEXT.whereAmI}>
             <span aria-hidden="true">?</span>

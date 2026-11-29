@@ -14,6 +14,7 @@ import EndScreen from './EndScreen'
 import { holoStillFor, preloadSummary } from './drHoloClips'
 import LabStage from './lab/LabStage'
 import { useScreenSwap } from './lab/useScreenSwap'
+import { armPortalExit, hasPortal, warmPortalScreen } from './lab/portalExit'
 import { labMoodsOf } from '../../shared/lib/holoMoods'
 import { OPENING_STAGE, labPortalImages, stageFor } from './lab/labComposition'
 import { GateUnlock, StreakBadge } from './FeelBits'
@@ -29,6 +30,9 @@ import { pageMarks, pageNumberOf } from '../../shared/lib/bookPages'
 import { STORY_FONT_FAMILY, usesStoryFont } from '../../shared/lib/storyFont'
 import { PAGE_TEXT_IN_MS, PAGE_TEXT_OUT_MS, pageTextDelayMs, planPageTurn } from './sceneSwap'
 
+/* יציאה מאמצע שיעור: המסך מכוסה כולו מהרגע הזה (אותו רגע כמו במעבר אל מסך הסיכום), ואז מנווטים */
+const EXIT_COVERED_MS = 830
+const EXIT_MAX_MS = 3000
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
@@ -84,6 +88,9 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
   const engine = useGameEngine(gameData, { initialState })
   const navigate = useNavigate()
   const swap = useScreenSwap()
+  /* יציאה מאמצע שיעור התחילה: החלקיקים והכיסוי על המסך, והניווט בדרך */
+  const [exiting, setExiting] = useState(false)
+  const exitingRef = useRef(false)
   /* עוצמת האפקטים של הכיתה, ומדידת ביצועים בשניות הראשונות של השיעור (מחשב חלש יורד אוטומטית לעדין) */
   useEffect(() => {
     setFeelLevel(effectLevelOf(effectsLevel))
@@ -369,6 +376,7 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
      המקומי (דרך complete) כך שכניסה חוזרת מתחילה נקי ולא קופצת לאמצע. */
   /* פונקציה רגילה (לא useCallback) כדי לתפוס את ה-engine העדכני בכל render — לא stale closure */
   function handleExit() {
+    if (exitingRef.current) return
     if (!completedRef.current) {
       completedRef.current = true
       engine.markSceneExit() /* סגירת הסצנה הנוכחית — שהייה סגורה (טלמטריה) */
@@ -378,9 +386,18 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
     /* יעד מחושב טרי בזמן היציאה (לא ב-mount) — משקף את session הצוות החי: מורה/מנהל →
        התפריט הראשי שלהם (/creator), super_admin → /admin, תלמיד → /student. backPath הוא
        ברירת-מחדל אם אין session. */
-    /* אל מסך בחירת השיעורים (עמוד הפתיחה, הבית של התלמיד): מעבר תזוזה, ההיפוך של הכניסה לשיעור. ליעד אחר: ניווט רגיל */
     const target = homePathForRole() || backPath
-    if (!swap(target, { dir: 'back' })) navigate(target)
+    /* ממסך הפתיחה וממסך הסיכום, שהם כבר בספרייה: מעבר תזוזה אל מסך בחירת השיעורים, ההיפוך של הכניסה לשיעור */
+    const inLibrary = engine.finished || (scene.id === gameData.entrySceneId && !labExit)
+    if (inLibrary) { if (!swap(target, { dir: 'back' })) navigate(target); return }
+    /* מאמצע השיעור (לבקשת המשתמש): יוצאים מהפורטל, כמו במעבר אל מסך הסיכום. חלקיקי חור התולעת, המסך מתכסה, ומסך
+       הבחירה נפתח מתוך הפורטל (lab/portalExit). ליעד בלי פורטל (מורה בתצוגה מקדימה), בתנועה מופחתת ובעוצמה עדינה: ניווט רגיל */
+    if (!hasPortal(target) || prefersReducedMotion() || feelLevel() === 'gentle') { navigate(target); return }
+    exitingRef.current = true
+    setExiting(true)
+    const covered = new Promise<void>((resolve) => { window.setTimeout(resolve, EXIT_COVERED_MS) })
+    const limit = new Promise<void>((resolve) => { window.setTimeout(resolve, EXIT_MAX_MS) })
+    void Promise.race([Promise.all([warmPortalScreen(target).catch(() => undefined), covered]), limit]).then(() => { armPortalExit(questId); navigate(target) })
   }
 
   /* preload כל תמונות הסצנות והחפצים בכניסה למשחק —
@@ -538,6 +555,9 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
           50% { outline: 6px solid var(--color-human); outline-offset: 2px; }
         }
         .gate-glow { animation: gate-open-glow 0.8s ease; }
+        /* יציאה מאמצע שיעור: המסך מתכסה בשיא החלקיקים ונשאר מכוסה עד שמסך הבחירה עולה (עם כיסוי משלו) */
+        @keyframes holo-exit-cover { from { opacity: 0; } to { opacity: 1; } }
+        .holo-exit-cover { position: fixed; inset: 0; z-index: 82; pointer-events: none; background: var(--color-machine-bg); animation: holo-exit-cover 80ms linear .72s both; }
         @keyframes scene-fade { from { opacity: 0; } to { opacity: 1; } }
         .scene-fade { animation: scene-fade 0.5s ease; }
         /* Ken Burns — סחיפת זום איטית על תמונת הסצנה החיה: התמונה "נושמת" בין המעברים
@@ -782,6 +802,7 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
       {/* המעבר עבר אל תוך עמוד התמונה — ראו .holo-image-page */}
 
       {/* חור-התולעת — מלוא המסך (fixed), מעל שני העמודים וה-HUD */}
+      {exiting && <><WormholeTransition trigger={1} /><div className="holo-exit-cover" aria-hidden="true" /></>}
       {engine.transitionType === 'wormhole' && !skipEntrance && (
         <WormholeTransition trigger={engine.transitionKey} onComplete={onTransitionDone} />
       )}

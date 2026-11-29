@@ -170,7 +170,7 @@ function PortalImage({ src }: { src: string }) {
   )
 }
 
-export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAnimation, human = false, leaving, onDiveEnd, onRevealEnd, onPortalClick, onPortalHover, portalLit, portalLabel, focalY, hold = false, onSettled, holoBuild = true }: {
+export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAnimation, human = false, leaving, onDiveEnd, onRevealEnd, onPortalClick, onPortalHover, portalLit, portalLabel, focalY, hold = false, onSettled, holoBuild = true, emerge = false }: {
   state: 'opening' | 'closed' | 'open'
   portalSrc?: string
   /* כשהתמונה שבפורטל מתחלפת: 1 קדימה, -1 אחורה (כיוון קו האור של המעבר) */
@@ -202,6 +202,9 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
   /* ד"ר הולו נבנה מקווי סריקה כשהבמה עולה. false: הוא כבר שם (כניסה לשיעור ממסך בחירת השיעורים, שבה הדמות
      מתחלפת בדהייה כחלק מהחלפת הממשק, ובנייה מחדש הייתה נראית כמו הבהוב) */
   holoBuild?: boolean
+  /* מסך בחירת השיעורים אחרי יציאה מאמצע שיעור (portalExit): גם בפתיחה המצלמה מתחילה בתוך הפורטל ונסוגה ממנו,
+     כמו במסך הסיכום. יחד עם hold: עד שהכיסוי מתחיל לרדת היא עומדת בתוך הפורטל */
+  emerge?: boolean
 }) {
   const feel = useGameFeel()
   const base = stageFor(state)
@@ -215,7 +218,9 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
   const moving = !feel.reduced && feel.level !== 'gentle'
   const hasFit = !!fit
   /* בסיכום המצלמה מתחילה בתוך הפורטל והוא ממלא את המסך: לחיצה רק אחרי הנסיגה, כדי שלחיצה כפולה על "סיום" לא תוציא מהמסך */
-  const [armed, setArmed] = useState(state === 'opening' || !moving)
+  /* בפתיחה רגילה המצלמה עומדת במקום; בסיכום, וביציאה מהפורטל אל מסך הבחירה, היא נסוגה ממנו */
+  const still = state === 'opening' && !emerge
+  const [armed, setArmed] = useState(still || !moving)
   useEffect(() => {
     if (armed || hold) return
     const t = window.setTimeout(() => setArmed(true), comp.camera.pullbackMs)
@@ -237,7 +242,7 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
   useEffect(() => {
     const cam = cameraRef.current
     const el = ref.current
-    if (!cam || !el || !moving || leaving || state === 'opening') return
+    if (!cam || !el || !moving || leaving || still) return
     /* עד שהכיסוי מתחיל לרדת: המצלמה עומדת בתוך הפורטל (נקודת ההתחלה של הנסיגה) */
     if (hold) { cam.style.transform = cameraCss(cameraInsidePortal(el.clientWidth, el.clientHeight, comp)); return }
     cam.style.transform = ''
@@ -245,7 +250,7 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
     anim.current = back
     return () => anim.current?.cancel()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasFit, moving, state, hold])
+  }, [hasFit, moving, state, hold, still])
 
   useEffect(() => {
     const cam = cameraRef.current
@@ -262,7 +267,7 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
   }, [leaving])
 
   /* גל אור בהולוגרמה: ביציאה מהפורטל בסיכום, וברגע הצלילה אליו */
-  const splashKey = leaving === 'dive' ? 2 : state === 'opening' || hold ? 0 : 1
+  const splashKey = leaving === 'dive' ? 2 : still || hold ? 0 : 1
   const holoWidth = comp.holo.height * HOLO_ASPECT
   const box = comp.portal.box
   const scale = fit?.scale ?? 1

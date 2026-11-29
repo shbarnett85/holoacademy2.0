@@ -23,6 +23,7 @@ import WhereAmI from '../home/WhereAmI'
 import type { PortalCaptionData } from './lab/PortalCaption'
 import { useLessonLaunch } from './lab/useLessonLaunch'
 import { useScreenSwap } from './lab/useScreenSwap'
+import { pendingPortalExit } from './lab/portalExit'
 import { BOOK_TEXT, PORTAL_TEXT, SHELF_TEXT } from './gameFeel/text'
 import { fieldStyle, panelStudent } from '../../styles/ui'
 
@@ -169,7 +170,8 @@ export default function StudentHome() {
   const [teacherFilter, setTeacher]   = useState<string>('all')
   const [sort, setSort]               = useState<SortKey>('newest')
   /* השיעור שבפורטל. בלי בחירה (או כשהבחירה לא ברשימה המסוננת): הראשון ברשימה, כלומר האחרון שהתקבל */
-  const [curId, setCurId]             = useState<string | null>(null)
+  /* אחרי יציאה מאמצע שיעור (portalExit) יוצאים מהפורטל של אותו שיעור, ולכן הוא זה שמוצג בו */
+  const [curId, setCurId]             = useState<string | null>(() => pendingPortalExit()?.questId ?? null)
   /* הכיוון של ההחלפה האחרונה בפורטל: קדימה או אחורה ברשימה. קובע את כיוון המעבר בפורטל ובשם השיעור */
   const [dir, setDir]                 = useState<1 | -1>(1)
   const [showWhere, setShowWhere]     = useState(false)
@@ -349,6 +351,7 @@ export default function StudentHome() {
         portalLabel={current ? `${playLabel}: ${current.title}` : undefined}
         onPortalClick={current ? play : undefined}
         loading={preparing}
+        ready={!loading}
         holoAction={
           <button className="holo-button home4-where" onClick={() => setShowWhere(true)} data-home-where aria-haspopup="dialog" aria-label={PORTAL_TEXT.whereAmI} title={PORTAL_TEXT.whereAmI}>
             <span aria-hidden="true">?</span>

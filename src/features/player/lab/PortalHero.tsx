@@ -18,6 +18,7 @@ import PortalCaption, { type PortalCaptionData } from './PortalCaption'
 import { OPENING_STAGE, labCover } from './labComposition'
 import { CONSOLE_ASPECT, CONSOLE_DECK_PART } from './PortalConsole'
 import { PORTAL_TEXT } from '../gameFeel/text'
+import { clearPortalExit, pendingPortalExit } from './portalExit'
 
 /* ד"ר הולו, בקואורדינטות של תמונת הספרייה: אמצע הדמות לרוחב, וקצת מתחת לקצה העליון שלה */
 const HOLO_AT = { x: OPENING_STAGE.holo.centerX, y: OPENING_STAGE.holo.top + 18 }
@@ -38,9 +39,15 @@ const BUMP_PART = 0.4
 /* כמה מהפתח נשאר מעל הקצה העליון של הבמה לפני שמוותרים ונותנים לבליטה לעלות על תחתיתו */
 const OPENING_TOP_MARGIN = 8
 /* רוחב הקונסולה (אותו חישוב כמו ב-index.css: .home4-now), כדי לדעת את הגובה שלה לפני שהיא מוצגת ושהתמונה לא תזוז כשהיא מגיעה */
+/* יציאה מהפורטל (אחרי יציאה מאמצע שיעור): כמה זמן אחרי שהכיסוי מתחיל לרדת החלון, הקונסולה והכפתורים מופיעים.
+   המצלמה נסוגה 1.5 שניות, ורוב הדרך נעשית בשנייה הראשונה */
+const EMERGE_UI_MS = 1000
+/* הכיסוי לא נשאר יותר מזה, גם אם השיעורים או התמונה שבפורטל לא נטענו */
+const EMERGE_HOLD_MAX_MS = 2500
+const EMERGE_IMAGE_MAX_MS = 1200
 const consoleWidth = (stageW: number, stageH: number) => Math.min(stageW - 20, Math.max(350, Math.min(740, window.innerWidth * 0.38, stageH * 0.88)))
 
-export default function PortalHero({ portalSrc, portalDir, portalNext, portalLabel, onPortalClick, onPortalHover, loading, holoAction, caption, captionKey, captionProps, under, underProps, panel, panelClass, top }: {
+export default function PortalHero({ portalSrc, portalDir, portalNext, portalLabel, onPortalClick, onPortalHover, loading, ready = true, holoAction, caption, captionKey, captionProps, under, underProps, panel, panelClass, top }: {
   /* התמונה שבפורטל; בלי ערך הפורטל ריק */
   portalSrc?: string
   /* כיוון המעבר כשהתמונה שבפורטל מתחלפת: 1 קדימה, -1 אחורה */
@@ -54,6 +61,8 @@ export default function PortalHero({ portalSrc, portalDir, portalNext, portalLab
   onPortalHover?: (over: boolean) => void
   /* השיעור נטען לפני הכניסה אליו: על הפורטל הכיתוב "טוען" (במקום הכיתוב הרגיל, אם יש) */
   loading?: boolean
+  /* השיעורים של המסך נטענו, ולכן ידוע מה מוצג בפורטל (ביציאה מהפורטל הכיסוי מחכה לזה) */
+  ready?: boolean
   holoAction?: ReactNode
   caption?: PortalCaptionData
   /* כשהמפתח מתחלף (שיעור אחר בפורטל) הטקסט נדלק מחדש */
@@ -82,6 +91,30 @@ export default function PortalHero({ portalSrc, portalDir, portalNext, portalLab
   /* המסך עולה בתוך מעבר תזוזה (screenSwap): החלקים שלו מגיעים למקומם מהמסך הקודם, ולכן בלי אנימציות הכניסה שלהם
      ובלי בנייה מחדש של ד"ר הולו */
   const [arrived] = useState(() => document.documentElement.hasAttribute('data-launch'))
+  /* המסך עולה אחרי יציאה מאמצע שיעור (portalExit): יוצאים מהפורטל, כמו במעבר אל מסך הסיכום. hold: הבמה נבנית מתחת
+     לכיסוי, והמצלמה עומדת בתוך הפורטל; out: הכיסוי יורד והמצלמה נסוגה; null: החלון, הקונסולה והכפתורים מופיעים */
+  const [emerging] = useState(() => !!pendingPortalExit())
+  const [emerge, setEmerge] = useState<'hold' | 'out' | null>(emerging ? 'hold' : null)
+  const [settled, setSettled] = useState(false)
+  useEffect(() => { clearPortalExit() }, [])
+  useEffect(() => {
+    if (emerge !== 'hold' || !settled || !ready) return
+    let done = false
+    const go = () => { if (!done) { done = true; setEmerge('out') } }
+    if (!portalSrc) { const t = window.setTimeout(go, 0); return () => { done = true; window.clearTimeout(t) } }
+    /* התמונה שבפורטל: המצלמה מתחילה בתוכה, ולכן הכיסוי יורד רק כשהיא מוכנה */
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.onload = img.onerror = () => { window.setTimeout(go, 120) }
+    img.src = portalSrc
+    const cap = window.setTimeout(go, EMERGE_IMAGE_MAX_MS)
+    return () => { done = true; window.clearTimeout(cap) }
+  }, [emerge, settled, ready, portalSrc])
+  useEffect(() => {
+    if (!emerge) return
+    const t = window.setTimeout(() => setEmerge(emerge === 'hold' ? 'out' : null), emerge === 'hold' ? EMERGE_HOLD_MAX_MS : EMERGE_UI_MS)
+    return () => window.clearTimeout(t)
+  }, [emerge])
   const onLaunch = (e: { target: EventTarget }, over: boolean) => { if ((e.target as Element).closest?.('[data-portal-launch]')) setLaunchHot(over) }
   const hasUnder = !!under
   useLayoutEffect(() => {
@@ -140,12 +173,13 @@ export default function PortalHero({ portalSrc, portalDir, portalNext, portalLab
   }, [hasUnder])
 
   return (
-    <section className="home4-hero" data-portal-hero data-arrived={arrived ? '' : undefined}>
+    <section className="home4-hero" data-portal-hero data-arrived={arrived ? '' : undefined} data-emerge={emerge ?? undefined}>
+      {emerge && <div className="home4-emerge-cover" aria-hidden="true" />}
       {top && <header className="home4-top" data-portal-top>{top}</header>}
       <div className="home4-body">
         <div ref={stageRef} className="home4-stage" data-portal-hot={portalHot ? '' : undefined}>
           {/* ד"ר הולו ממתין ליד הפורטל ולא מדבר: לופ העמידה המחויך (לבקשת המשתמש), ולא "ברוכים הבאים" */}
-          <LabStage state="opening" portalSrc={portalSrc} portalDir={portalDir} mood="neutral" holoAnimation="idle" holoBuild={!arrived} onPortalClick={onPortalClick} onPortalHover={(over) => { setPortalHot(over); onPortalHover?.(over) }} portalLit={launchHot} portalLabel={portalLabel} focalY={focalY} />
+          <LabStage state="opening" portalSrc={portalSrc} portalDir={portalDir} mood="neutral" holoAnimation="idle" holoBuild={!arrived} emerge={emerging} hold={emerge === 'hold'} onSettled={emerging ? () => setSettled(true) : undefined} onPortalClick={onPortalClick} onPortalHover={(over) => { setPortalHot(over); onPortalHover?.(over) }} portalLit={launchHot} portalLabel={portalLabel} focalY={focalY} />
           {holoAction && actionAt && <div className="home4-holo-action" data-portal-holo-action style={actionAt}>{holoAction}</div>}
           {loading && captionAt ? (
             <div className="home4-caption" role="status" data-portal-loading style={captionAt}>
