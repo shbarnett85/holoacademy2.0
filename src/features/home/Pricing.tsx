@@ -48,7 +48,7 @@ export default function Pricing({ onClose }: { onClose: () => void }) {
       <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="pricing-title" data-pricing
         className="where-panel pricing-panel" onClick={(e) => e.stopPropagation()} style={{ ...panelStudent, borderRadius: 20, position: 'relative' }}>
         <EntryClose onClose={onClose} />
-        <h2 id="pricing-title" className="where-title">מחירים למורים</h2>
+        <h2 id="pricing-title" className="where-title">יצירת חשבון</h2>
         <p className="where-lead">חשבון אישי למורה: שיעורים אינטראקטיביים בהדמיה, על חומר הלימוד שלכם.</p>
         <p className="pricing-trial" data-pricing-trial>
           <BrandIcon name="check" size={18} />
@@ -79,7 +79,10 @@ export default function Pricing({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="where-actions">
-          <button className="holo-button" onClick={() => navigate('/staff/signup')} data-pricing-start>הרשמה למורים</button>
+          {/* קריאה לפעולה (לבקשת המשתמש): כפתור גדול ברוחב החלון, עם מה שמקבלים בלחיצה */}
+          <button className="holo-button pricing-cta" onClick={() => navigate('/staff/signup')} data-pricing-start>
+            התחילו {BILLING.trialDays} ימי ניסיון חינם ←
+          </button>
         </div>
       </div>
     </div>
