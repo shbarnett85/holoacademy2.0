@@ -52,7 +52,7 @@ export default function EntryShell({ children, onClose }: { children: ReactNode;
         <Home />
       </div>
       {/* שכבת ההכהיה: שטוחה, מטוקן */}
-      <div onClick={onClose} style={{ position: 'absolute', inset: 0, zIndex: 1, background: 'var(--color-scrim)' }} />
+      <div onClick={onClose} className="entry-scrim" style={{ position: 'absolute', inset: 0, zIndex: 1, background: 'var(--color-scrim)' }} />
       {/* החלון — ממורכז; קליקים בתוכו לא זולגים לשכבת הסגירה */}
       <div style={{ position: 'absolute', inset: 0, zIndex: 2, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, pointerEvents: 'none' }}>
         {/* הריפוד בימין ולמטה משאיר מקום לצל הקשיח של החלון (אחרת overflow חותך אותו) */}

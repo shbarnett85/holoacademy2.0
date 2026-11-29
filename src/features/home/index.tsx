@@ -14,6 +14,7 @@ import PortalConsole from '../player/lab/PortalConsole'
 import { preloadLesson } from '../player/lessonPreload'
 import { PORTAL_TEXT } from '../player/gameFeel/text'
 import { useLessonLaunch } from '../player/lab/useLessonLaunch'
+import { useScreenSwap } from '../player/lab/useScreenSwap'
 
 /* שיעור בחלון הראווה — שיעורי ההתנסות ללא הרשמה, שמוצגים בפורטל */
 interface ShowcaseQuest {
@@ -68,6 +69,7 @@ const PORTAL_ROTATE_MS = 7000
 export default function Home() {
   const navigate = useNavigate()
   const { busy: leaving, loading, launch } = useLessonLaunch()
+  const swap = useScreenSwap()
   const [guestWelcome, setGuestWelcome] = useState(false)
   const [showPricing, setShowPricing] = useState(false)
   const [showCodeModal, setShowCodeModal] = useState(false)
@@ -75,12 +77,14 @@ export default function Home() {
   const [showWhere, setShowWhere] = useState(false)
   const [shake, setShake] = useState(false)
   const [showcase, setShowcase] = useState<ShowcaseQuest[]>(showcaseMemo ?? [])
+  /* השיעורים של הפורטל נטענו (או שלא יגיעו): המסך מוכן למעבר תזוזה אליו (screenSwap) */
+  const [showcaseReady, setShowcaseReady] = useState(!!showcaseMemo)
   useEffect(() => {
     if (showcaseMemo) return /* cache מודול — הבית מרונדר גם כרקע מסכי הכניסה, בלי הבהוב */
     fetch('/api/quests/showcase')
       .then((res) => (res.ok ? res.json() : { quests: [] }))
-      .then((body: { quests?: ShowcaseQuest[] }) => { showcaseMemo = (body.quests ?? []).filter((q) => q.thumbUrl).slice(0, 8); setShowcase(showcaseMemo) })
-      .catch(() => setShowcase([]))
+      .then((body: { quests?: ShowcaseQuest[] }) => { showcaseMemo = (body.quests ?? []).filter((q) => q.thumbUrl).slice(0, 8); setShowcase(showcaseMemo); setShowcaseReady(true) })
+      .catch(() => { setShowcase([]); setShowcaseReady(true) })
   }, [])
 
   /* השיעור שבפורטל: מתחלף מעצמו, ונעצר בריחוף ובפוקוס על הפורטל ועל שם השיעור, בתנועה מופחתת ובזמן הצלילה.
@@ -122,7 +126,7 @@ export default function Home() {
   }
 
   return (
-    <div dir="rtl" className="home4 home4-fit" data-home-fit>
+    <div dir="rtl" className="home4 home4-fit" data-home-fit data-home-ready={showcaseReady ? '' : undefined}>
 
       {/* ── פס עליון דק: היתרונות, והקישור למחירים למורים (במסך צר: בסוף העמוד) ── */}
       <div className="home4-strip" data-home-strip>
@@ -229,7 +233,7 @@ export default function Home() {
       {/* כניסת אורחים: אותה אנימציית "ברוכים הבאים" של כניסת הצוות (לבקשת המשתמש), ואז הבית של התלמיד */}
       {guestWelcome && (
         <div style={modalBackdrop}>
-          <WelcomeBurst name="אורחים" role="guest" onDone={() => navigate('/student')} />
+          <WelcomeBurst name="אורחים" role="guest" onDone={() => { if (!swap('/student')) navigate('/student') }} />
         </div>
       )}
 

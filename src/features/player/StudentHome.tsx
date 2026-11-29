@@ -22,6 +22,7 @@ import PortalHero from './lab/PortalHero'
 import WhereAmI from '../home/WhereAmI'
 import type { PortalCaptionData } from './lab/PortalCaption'
 import { useLessonLaunch } from './lab/useLessonLaunch'
+import { useScreenSwap } from './lab/useScreenSwap'
 import { BOOK_TEXT, PORTAL_TEXT, SHELF_TEXT } from './gameFeel/text'
 import { fieldStyle, panelStudent } from '../../styles/ui'
 
@@ -147,6 +148,9 @@ export default function StudentHome() {
   useEffect(() => { setSoundOwnerFromToken() }, [])
   const navigate = useNavigate()
   const { busy: leaving, loading: preparing, launch } = useLessonLaunch()
+  const swap = useScreenSwap()
+  /* יציאה מהחשבון: מעבר תזוזה בחזרה אל עמוד הפתיחה (ההיפוך של הכניסה). בלי מעבר כזה: מעבר היציאה הרגיל */
+  const leave = () => { const run = () => { leaveGuestStudent(); logout(); navigate('/') }; if (!swap('/', { dir: 'back', run })) leaveWith(run) }
   /* כניסת אורחים מהמסך הזה: אנימציית "ברוכים הבאים" ואז הבית של התלמיד */
   const [guestWelcome, setGuestWelcome] = useState(false)
   const name = sessionStorage.getItem('holo_student_name') ?? (isGuestStudent() ? PORTAL_TEXT.guestName : '')
@@ -336,7 +340,7 @@ export default function StudentHome() {
   )
 
   return (
-    <div dir="rtl" className="home4" data-student-home data-guest={guest ? '' : undefined}>
+    <div dir="rtl" className="home4" data-student-home data-home-ready={loading ? undefined : ''} data-guest={guest ? '' : undefined}>
 
       <PortalHero
         portalSrc={current?.thumbUrl ?? current?.entryImageUrl ?? undefined}
@@ -373,7 +377,7 @@ export default function StudentHome() {
                 style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 46, height: 46, padding: 0 }}>
                 <BrandIcon name={muted ? 'speakerOff' : 'speaker'} size={24} />
               </button>
-              <button className="holo-button holo-button--sm" onClick={() => leaveWith(() => { leaveGuestStudent(); logout(); navigate('/') })}
+              <button className="holo-button holo-button--sm" onClick={leave}
                 style={{ minHeight: 46, padding: '0 18px', fontSize: 16, fontWeight: 700, fontFamily: 'var(--font-display)' }}>
                 {PORTAL_TEXT.exit}
               </button>

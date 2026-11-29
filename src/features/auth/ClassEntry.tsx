@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import PinScreen from './PinScreen'
 import EntryShell, { EntryLogo } from '../../shared/ui/EntryShell'
 import WelcomeBurst from '../../shared/ui/WelcomeBurst'
+import { useScreenSwap } from '../player/lab/useScreenSwap'
 import { panelStudent } from '../../styles/ui'
 
 /* שוליים סביב החלון: מקום לצל הקשיח (6px ימינה ולמטה) בתוך המסגרת הגוללת של EntryShell */
@@ -23,6 +24,7 @@ interface ClassInfo {
 export default function ClassEntry() {
   const { urlCode } = useParams<{ urlCode: string }>()
   const navigate = useNavigate()
+  const swap = useScreenSwap()
 
   const [info, setInfo] = useState<ClassInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -54,7 +56,7 @@ export default function ClassEntry() {
   if (welcome !== null) {
     return (
       <EntryShell>
-        <WelcomeBurst name={welcome} role="student" onDone={() => navigate('/student')} />
+        <WelcomeBurst name={welcome} role="student" onDone={() => { if (!swap('/student')) navigate('/student') }} />
       </EntryShell>
     )
   }

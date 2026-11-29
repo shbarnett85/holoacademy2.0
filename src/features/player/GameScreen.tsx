@@ -13,6 +13,7 @@ import WormholeTransition from './WormholeTransition'
 import EndScreen from './EndScreen'
 import { holoStillFor, preloadSummary } from './drHoloClips'
 import LabStage from './lab/LabStage'
+import { useScreenSwap } from './lab/useScreenSwap'
 import { labMoodsOf } from '../../shared/lib/holoMoods'
 import { OPENING_STAGE, labPortalImages, stageFor } from './lab/labComposition'
 import { GateUnlock, StreakBadge } from './FeelBits'
@@ -82,6 +83,7 @@ interface Props {
 export default function GameScreen({ gameData, questTitle, initialState, saveResume, onComplete, onPlayAgain, questId, hasSession = false, effectsLevel, live, backPath = '/creator/library', visitorMode = false, instantStart = false }: Props) {
   const engine = useGameEngine(gameData, { initialState })
   const navigate = useNavigate()
+  const swap = useScreenSwap()
   /* עוצמת האפקטים של הכיתה, ומדידת ביצועים בשניות הראשונות של השיעור (מחשב חלש יורד אוטומטית לעדין) */
   useEffect(() => {
     setFeelLevel(effectLevelOf(effectsLevel))
@@ -376,7 +378,9 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
     /* יעד מחושב טרי בזמן היציאה (לא ב-mount) — משקף את session הצוות החי: מורה/מנהל →
        התפריט הראשי שלהם (/creator), super_admin → /admin, תלמיד → /student. backPath הוא
        ברירת-מחדל אם אין session. */
-    navigate(homePathForRole() || backPath)
+    /* אל מסך בחירת השיעורים (עמוד הפתיחה, הבית של התלמיד): מעבר תזוזה, ההיפוך של הכניסה לשיעור. ליעד אחר: ניווט רגיל */
+    const target = homePathForRole() || backPath
+    if (!swap(target, { dir: 'back' })) navigate(target)
   }
 
   /* preload כל תמונות הסצנות והחפצים בכניסה למשחק —

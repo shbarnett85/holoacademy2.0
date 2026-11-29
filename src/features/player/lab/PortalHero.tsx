@@ -79,6 +79,9 @@ export default function PortalHero({ portalSrc, portalDir, portalNext, portalLab
   /* הפורטל והכפתור שנכנס אליו ("שגר אותי!" בקונסולה) נדלקים יחד (לבקשת המשתמש): העכבר או הפוקוס על אחד מדליק גם את השני */
   const [portalHot, setPortalHot] = useState(false)
   const [launchHot, setLaunchHot] = useState(false)
+  /* המסך עולה בתוך מעבר תזוזה (screenSwap): החלקים שלו מגיעים למקומם מהמסך הקודם, ולכן בלי אנימציות הכניסה שלהם
+     ובלי בנייה מחדש של ד"ר הולו */
+  const [arrived] = useState(() => document.documentElement.hasAttribute('data-launch'))
   const onLaunch = (e: { target: EventTarget }, over: boolean) => { if ((e.target as Element).closest?.('[data-portal-launch]')) setLaunchHot(over) }
   const hasUnder = !!under
   useLayoutEffect(() => {
@@ -137,12 +140,12 @@ export default function PortalHero({ portalSrc, portalDir, portalNext, portalLab
   }, [hasUnder])
 
   return (
-    <section className="home4-hero" data-portal-hero>
+    <section className="home4-hero" data-portal-hero data-arrived={arrived ? '' : undefined}>
       {top && <header className="home4-top" data-portal-top>{top}</header>}
       <div className="home4-body">
         <div ref={stageRef} className="home4-stage" data-portal-hot={portalHot ? '' : undefined}>
           {/* ד"ר הולו ממתין ליד הפורטל ולא מדבר: לופ העמידה המחויך (לבקשת המשתמש), ולא "ברוכים הבאים" */}
-          <LabStage state="opening" portalSrc={portalSrc} portalDir={portalDir} mood="neutral" holoAnimation="idle" onPortalClick={onPortalClick} onPortalHover={(over) => { setPortalHot(over); onPortalHover?.(over) }} portalLit={launchHot} portalLabel={portalLabel} focalY={focalY} />
+          <LabStage state="opening" portalSrc={portalSrc} portalDir={portalDir} mood="neutral" holoAnimation="idle" holoBuild={!arrived} onPortalClick={onPortalClick} onPortalHover={(over) => { setPortalHot(over); onPortalHover?.(over) }} portalLit={launchHot} portalLabel={portalLabel} focalY={focalY} />
           {holoAction && actionAt && <div className="home4-holo-action" data-portal-holo-action style={actionAt}>{holoAction}</div>}
           {loading && captionAt ? (
             <div className="home4-caption" role="status" data-portal-loading style={captionAt}>

@@ -184,69 +184,115 @@
 .home4-top { flex: 0 0 auto; position: relative; z-index: 3; background: var(--color-machine); color: var(--color-ink); border-bottom: var(--border-student); }
 /* transform: הבמה (position: fixed) ממלאת את האזור הזה ולא את החלון, ולכן אפשר לגלול הלאה */
 .home4-stage { position: absolute; inset: 0; overflow: hidden; transform: translateZ(0); }
-/* ── "שגר אותי!": החלפת ממשק אל מסך הפתיחה של השיעור (לבקשת המשתמש, במקום הצלילה לפורטל: לא עוברים לחדר אחר).
-   lab/lessonLaunch.ts מסמן את <html> ב-data-launch לפני הניווט, ורק אז החלקים מקבלים שמות; הדפדפן (View Transitions)
-   מצלם את המסך הישן, מחכה למסך החדש, ומזיז כל חלק מהמקום הישן אל החדש:
-   · העולם (‎.lab-world: הספרייה, הפורטל וד"ר הולו) זז וגדל אל המקום שלו במסך הפתיחה, והתוכן שלו מתחלף בדהייה
+/* ── מעבר תזוזה בין המסכים שחולקים את אותו חדר: עמוד הפתיחה, הבית של התלמיד ומסך הפתיחה של שיעור (לבקשת המשתמש:
+   החלפת ממשק ולא חיתוך ולא צלילה לפורטל, כי לא עוברים לחדר אחר). lab/screenSwap.ts מסמן את <html> ב-data-launch
+   (הערך הוא הכיוון: in פנימה, back יציאה) לפני הניווט, ורק אז החלקים מקבלים שמות; הדפדפן (View Transitions) מצלם את
+   המסך הישן, מחכה למסך החדש, ומזיז כל חלק מהמקום הישן אל החדש:
+   · העולם (‎.lab-world: הספרייה, הפורטל וד"ר הולו) זז אל המקום שלו במסך החדש, והתוכן שלו מתחלף בדהייה
    · הפס העליון משנה גובה, והחלון שבצד משנה גודל; מה שכתוב בהם יוצא בהחלקה, והתוכן החדש נכנס בהחלקה
-   · הקונסולה יורדת אל מחוץ למסך, והבאנר התחתון יורד באותו קצב כמו העולם, כדי שלא ייפתח רווח בינו לבין התמונה
-   אותו משך ואותה עקומה לכל מה שזז. בלי השמות (דפדפן ישן, תנועה מופחתת, עוצמה עדינה) אין מעבר, והמסך פשוט מתחלף */
+   · הקונסולה: בין שני מסכי הבחירה היא זזה למקום החדש; בכניסה לשיעור היא יורדת אל מחוץ למסך, וביציאה ממנו עולה מלמטה
+   · הבאנר התחתון של עמוד הפתיחה יורד או עולה באותו קצב כמו העולם, כדי שלא ייפתח רווח בינו לבין התמונה
+   הכללים לא תלויים בכיוון: חלק שקיים בשני המסכים זז, חלק שקיים רק בישן יוצא, וחלק שקיים רק בחדש נכנס. ביציאה רק
+   כיוון ההחלקה של הטקסט מתהפך (--launch-dir). אותו משך ואותה עקומה לכל מה שזז.
+   בלי השמות (דפדפן ישן, תנועה מופחתת, עוצמה עדינה) אין מעבר, והמסך פשוט מתחלף */
 :root { --launch-ms: 640ms; --launch-ease: cubic-bezier(.45, 0, .2, 1); }
+html[data-launch=back] { --launch-dir: -1; }
 html[data-launch] .lab-world { view-transition-name: launch-world; }
+/* יציאה מאמצע שיעור: שם אין ספרייה על המסך, ולכן התמונה של העמוד היא שהופכת לעולם (גדלה אל המקום שלו ומתחלפת
+   בדהייה). בלי זה העולם היה חדש לגמרי, מצויר מעל הפס והחלון, והמסגרות שלהם היו נעלמות עד סוף המעבר. הדף מקבל
+   z-index כדי שיצויר אחרי התמונה, ולכן מעליה */
+html[data-launch] .holo-scene-band:not(.holo-scene-band--lab) .holo-image-page:not(:has(.lab-world)) { view-transition-name: launch-world; }
+html[data-launch] .holo-scene-band:not(.holo-scene-band--lab) .holo-side-panel { z-index: 1; }
 html[data-launch] :is(.home4-strip, .home4-top, .holo-hud-top) { view-transition-name: launch-bar; }
-html[data-launch] :is(.home4-panel, .holo-scene-band--lab .holo-side-panel) { view-transition-name: launch-panel; }
+html[data-launch] :is(.home4-panel, .holo-side-panel, [data-end-screen] > .holo-panel) { view-transition-name: launch-panel; }
 html[data-launch] .home4-now { view-transition-name: launch-console; }
-/* הבאנר שקוף (הרקע הוא של העמוד): בזמן המעבר הוא מקבל את רקע העמוד, כדי שיירד כגוש אחד ויסתיר את העמוד של הקונסולה */
-html[data-launch] .home4-band { view-transition-name: launch-band; background: var(--page-background); border-top: var(--border-student); }
+/* הבאנר שקוף (הרקע הוא של העמוד): בזמן המעבר הוא מקבל את רקע העמוד, כדי שיזוז כגוש אחד ויסתיר את העמוד של הקונסולה.
+   הרקע מיושר למסך (fixed), כמו רקע העמוד שמתחתיו, כך שהדוגמה לא קופצת כשהמעבר נגמר */
+html[data-launch] .home4-band { view-transition-name: launch-band; background: var(--page-background); background-attachment: fixed; }
 html[data-launch] .home4-caption { view-transition-name: launch-caption; }
 html[data-launch] .home4-holo-action { view-transition-name: launch-action; }
-/* התוכן של הפס ושל החלון: כל ילד בנפרד, כדי שהמסגרת תשנה גודל בלי למתוח את הטקסט. הישן יוצא (launch-out), החדש נכנס (launch-in) */
-html[data-launch] :is(.home4-strip, .shome-bar) > * { view-transition-class: launch-out; }
-html[data-launch] :is(.home4-strip, .shome-bar) > :nth-child(1) { view-transition-name: launch-bar-out-1; }
-html[data-launch] :is(.home4-strip, .shome-bar) > :nth-child(2) { view-transition-name: launch-bar-out-2; }
-html[data-launch] :is(.home4-strip, .shome-bar) > :nth-child(3) { view-transition-name: launch-bar-out-3; }
-html[data-launch] :is(.home4-strip, .shome-bar) > :nth-child(4) { view-transition-name: launch-bar-out-4; }
-html[data-launch] .home4-panel > * { view-transition-class: launch-out; }
-html[data-launch] .home4-panel > :nth-child(1) { view-transition-name: launch-panel-out-1; }
-html[data-launch] .home4-panel > :nth-child(2) { view-transition-name: launch-panel-out-2; }
-html[data-launch] .home4-panel > :nth-child(3) { view-transition-name: launch-panel-out-3; }
-html[data-launch] .home4-panel > :nth-child(4) { view-transition-name: launch-panel-out-4; }
-html[data-launch] .home4-panel > :nth-child(5) { view-transition-name: launch-panel-out-5; }
-html[data-launch] .home4-panel > :nth-child(6) { view-transition-name: launch-panel-out-6; }
-html[data-launch] .home4-panel > :nth-child(7) { view-transition-name: launch-panel-out-7; }
-html[data-launch] :is(.holo-hud-top, .holo-scene-band--lab .holo-side-panel) > * { view-transition-class: launch-in; }
-html[data-launch] .holo-hud-top > :nth-child(1) { view-transition-name: launch-bar-in-1; }
-html[data-launch] .holo-hud-top > :nth-child(2) { view-transition-name: launch-bar-in-2; }
-html[data-launch] .holo-hud-top > :nth-child(3) { view-transition-name: launch-bar-in-3; }
-html[data-launch] .holo-hud-top > :nth-child(4) { view-transition-name: launch-bar-in-4; }
-html[data-launch] .holo-scene-band--lab .holo-side-panel > :nth-child(1) { view-transition-name: launch-panel-in-1; }
-html[data-launch] .holo-scene-band--lab .holo-side-panel > :nth-child(2) { view-transition-name: launch-panel-in-2; }
+/* מה שמעל המסך הישן בכניסת תלמידים ואורחים ("ברוכים הבאים", ושכבת ההכהיה של חלונות הכניסה): נמוג */
+html[data-launch] .welcome-burst { view-transition-name: launch-welcome; }
+html[data-launch] .entry-scrim { view-transition-name: launch-scrim; }
+/* התוכן של הפס ושל החלון: כל ילד בנפרד, כדי שהמסגרת תשנה גודל בלי למתוח את הטקסט. לכל מסך שמות משלו, ולכן ילד
+   קיים תמיד רק בצד אחד של המעבר: בישן הוא יוצא בהחלקה, ובחדש הוא נכנס בהחלקה */
+html[data-launch] :is(.home4-strip, .shome-bar, .holo-hud-top, .home4-panel, .holo-side-panel, [data-end-screen] > .holo-panel) > * { view-transition-class: launch-item; }
+html[data-launch] .home4-strip > :nth-child(1) { view-transition-name: launch-strip-1; }
+html[data-launch] .home4-strip > :nth-child(2) { view-transition-name: launch-strip-2; }
+html[data-launch] .home4-strip > :nth-child(3) { view-transition-name: launch-strip-3; }
+html[data-launch] .home4-strip > :nth-child(4) { view-transition-name: launch-strip-4; }
+html[data-launch] .shome-bar > :nth-child(1) { view-transition-name: launch-sbar-1; }
+html[data-launch] .shome-bar > :nth-child(2) { view-transition-name: launch-sbar-2; }
+html[data-launch] .shome-bar > :nth-child(3) { view-transition-name: launch-sbar-3; }
+html[data-launch] .shome-bar > :nth-child(4) { view-transition-name: launch-sbar-4; }
+html[data-launch] .holo-hud-top > :nth-child(1) { view-transition-name: launch-hud-1; }
+html[data-launch] .holo-hud-top > :nth-child(2) { view-transition-name: launch-hud-2; }
+html[data-launch] .holo-hud-top > :nth-child(3) { view-transition-name: launch-hud-3; }
+html[data-launch] .holo-hud-top > :nth-child(4) { view-transition-name: launch-hud-4; }
+html[data-launch] .home4-panel:not(.shome-panel) > :nth-child(1) { view-transition-name: launch-hpanel-1; }
+html[data-launch] .home4-panel:not(.shome-panel) > :nth-child(2) { view-transition-name: launch-hpanel-2; }
+html[data-launch] .home4-panel:not(.shome-panel) > :nth-child(3) { view-transition-name: launch-hpanel-3; }
+html[data-launch] .home4-panel:not(.shome-panel) > :nth-child(4) { view-transition-name: launch-hpanel-4; }
+html[data-launch] .home4-panel:not(.shome-panel) > :nth-child(5) { view-transition-name: launch-hpanel-5; }
+html[data-launch] .home4-panel:not(.shome-panel) > :nth-child(6) { view-transition-name: launch-hpanel-6; }
+html[data-launch] .home4-panel:not(.shome-panel) > :nth-child(7) { view-transition-name: launch-hpanel-7; }
+html[data-launch] .home4-panel.shome-panel > :nth-child(1) { view-transition-name: launch-spanel-1; }
+html[data-launch] .home4-panel.shome-panel > :nth-child(2) { view-transition-name: launch-spanel-2; }
+html[data-launch] .home4-panel.shome-panel > :nth-child(3) { view-transition-name: launch-spanel-3; }
+html[data-launch] .home4-panel.shome-panel > :nth-child(4) { view-transition-name: launch-spanel-4; }
+html[data-launch] .home4-panel.shome-panel > :nth-child(5) { view-transition-name: launch-spanel-5; }
+html[data-launch] .home4-panel.shome-panel > :nth-child(6) { view-transition-name: launch-spanel-6; }
+html[data-launch] .home4-panel.shome-panel > :nth-child(7) { view-transition-name: launch-spanel-7; }
+html[data-launch] .holo-side-panel > :nth-child(1) { view-transition-name: launch-gpanel-1; }
+html[data-launch] .holo-side-panel > :nth-child(2) { view-transition-name: launch-gpanel-2; }
+html[data-launch] [data-end-screen] > .holo-panel > :nth-child(1) { view-transition-name: launch-epanel-1; }
+html[data-launch] [data-end-screen] > .holo-panel > :nth-child(2) { view-transition-name: launch-epanel-2; }
+html[data-launch] [data-end-screen] > .holo-panel > :nth-child(3) { view-transition-name: launch-epanel-3; }
+html[data-launch] [data-end-screen] > .holo-panel > :nth-child(4) { view-transition-name: launch-epanel-4; }
+html[data-launch] [data-end-screen] > .holo-panel > :nth-child(5) { view-transition-name: launch-epanel-5; }
+html[data-launch] [data-end-screen] > .holo-panel > :nth-child(6) { view-transition-name: launch-epanel-6; }
 html[data-launch]::view-transition-group(launch-world),
 html[data-launch]::view-transition-group(launch-bar),
-html[data-launch]::view-transition-group(launch-panel) { animation-duration: var(--launch-ms); animation-timing-function: var(--launch-ease); }
+html[data-launch]::view-transition-group(launch-panel),
+html[data-launch]::view-transition-group(launch-console),
+html[data-launch]::view-transition-group(launch-caption),
+html[data-launch]::view-transition-group(launch-action),
+html[data-launch]::view-transition-group(root) { animation-duration: var(--launch-ms); animation-timing-function: var(--launch-ease); }
 /* המסגרות של הפס ושל החלון (בלי התוכן): התמונה הישנה והחדשה נמתחות לגודל המשתנה, ולכן המסגרת נראית גדלה */
 html[data-launch]::view-transition-old(launch-bar), html[data-launch]::view-transition-new(launch-bar),
 html[data-launch]::view-transition-old(launch-panel), html[data-launch]::view-transition-new(launch-panel) { height: 100%; }
-html[data-launch]::view-transition-old(launch-band) { animation: launch-drop var(--launch-ms) var(--launch-ease) both; }
-/* הקונסולה יורדת מהר יותר ויוצאת ראשונה. רק המשטח עם המקשים מצולם (57% העליונים, CONSOLE_DECK_PART): העמוד והבסיס,
-   שבמסך עצמו מוסתרים מאחורי הבאנר או מתחת לקצה המסך, לא מופיעים לרגע כשהיא זזה */
-html[data-launch]::view-transition-old(launch-console) { clip-path: inset(0 0 43% 0); animation: launch-console-out 420ms cubic-bezier(.5, 0, .9, .6) both; }
+html[data-launch]::view-transition-old(launch-band):only-child { animation: launch-drop var(--launch-ms) var(--launch-ease) both; }
+html[data-launch]::view-transition-new(launch-band):only-child { animation: launch-rise var(--launch-ms) var(--launch-ease) both; }
 @keyframes launch-drop { to { transform: translateY(100%); } }
+@keyframes launch-rise { from { transform: translateY(100%); } }
+/* מהקונסולה מצולם רק המשטח עם המקשים (57% העליונים, CONSOLE_DECK_PART): העמוד והבסיס, שבמסך עצמו מוסתרים מאחורי
+   הבאנר או מתחת לקצה המסך, לא מופיעים לרגע כשהיא זזה. בכניסה לשיעור היא יורדת מהר ויוצאת ראשונה; ביציאה ממנו היא
+   עולה אחרונה, אחרי שהבאנר שמתחתיה כבר כמעט במקומו */
+html[data-launch]::view-transition-old(launch-console), html[data-launch]::view-transition-new(launch-console) { clip-path: inset(0 0 43% 0); }
+html[data-launch]::view-transition-old(launch-console):only-child { animation: launch-console-out 420ms cubic-bezier(.5, 0, .9, .6) both; }
+html[data-launch]::view-transition-new(launch-console):only-child { animation: launch-console-in 460ms cubic-bezier(.1, .6, .3, 1) calc(var(--launch-ms) - 460ms) both; }
 /* מרחק של גובה מסך שלם, ולא של גובה הקונסולה: בעמוד הפתיחה היא עומדת מעל הבאנר, ובמסך צר באמצע המסך */
 @keyframes launch-console-out { to { transform: translateY(100vh); } }
-/* הכיוון כמו הדפדוף בין עמודים: קדימה, משמאל לימין */
-html[data-launch]::view-transition-old(.launch-out) { animation: launch-swipe-out 200ms ease-in both; }
-html[data-launch]::view-transition-new(.launch-in) { animation: launch-swipe-in 300ms ease-out calc(var(--launch-ms) - 340ms) both; }
-@keyframes launch-swipe-out { to { opacity: 0; transform: translateX(26px); } }
-@keyframes launch-swipe-in { from { opacity: 0; transform: translateX(-26px); } }
-/* מסך צר: הפס והבאנר של עמוד הפתיחה נמצאים בהמשך העמוד, מתחת למסך. בלי זה הפס היה חוצה את המסך מלמטה למעלה;
-   במקום זה הפס של השיעור יורד מלמעלה */
+@keyframes launch-console-in { from { transform: translateY(100vh); } }
+/* הכיוון כמו הדפדוף בין עמודים: פנימה משמאל לימין, וביציאה בכיוון ההפוך */
+html[data-launch]::view-transition-old(.launch-item) { animation: launch-swipe-out 200ms ease-in both; }
+html[data-launch]::view-transition-new(.launch-item) { animation: launch-swipe-in 300ms ease-out calc(var(--launch-ms) - 340ms) both; }
+@keyframes launch-swipe-out { to { opacity: 0; transform: translateX(calc(26px * var(--launch-dir, 1))); } }
+@keyframes launch-swipe-in { from { opacity: 0; transform: translateX(calc(-26px * var(--launch-dir, 1))); } }
+html[data-launch]::view-transition-old(launch-welcome), html[data-launch]::view-transition-old(launch-scrim) { animation-duration: 220ms; }
+/* מסך צר: הפס והבאנר של עמוד הפתיחה נמצאים בהמשך העמוד, מתחת למסך, ולכן הם לא משתתפים (אחרת הפס היה חוצה את
+   המסך). פס שאין לו בן זוג במסך השני יורד מלמעלה או עולה אליו */
 @media (max-width: 1099px), (max-aspect-ratio: 7/5) {
   html[data-launch] .home4-strip, html[data-launch] .home4-strip > :nth-child(n) { view-transition-name: none; }
-  html[data-launch] .home4-band { view-transition-name: none; background: none; border-top: 0; }
+  html[data-launch] .home4-band { view-transition-name: none; background: none; }
 }
 html[data-launch]::view-transition-new(launch-bar):only-child { animation: launch-bar-in var(--launch-ms) var(--launch-ease) both; }
+html[data-launch]::view-transition-old(launch-bar):only-child { animation: launch-bar-out var(--launch-ms) var(--launch-ease) both; }
 @keyframes launch-bar-in { from { transform: translateY(-100%); } }
+@keyframes launch-bar-out { to { transform: translateY(-100%); } }
+/* מסך בחירה שעלה בתוך מעבר תזוזה (PortalHero: data-arrived): החלקים שלו מגיעים למקומם מהמסך הקודם, ולכן בלי אנימציות
+   הכניסה שלהם. נשאר גם אחרי המעבר, כדי שהן לא יתנגנו כשהוא נגמר */
+.home4-hero[data-arrived] :is(.home4-panel, .home4-holo-action, .home4-now) { animation: none; }
 
 /* החלון הצף: ברווח שבין טבעת הפורטל לקצה הימני, כמו במסך הפתיחה של שיעור */
 .home4-panel {

@@ -19,7 +19,7 @@ export default function WelcomeBurst({ name, role = 'teacher', onDone }: { name?
   const accessLabel = role === 'teacher' ? 'TEACHER · ACCESS GRANTED' : role === 'student' ? 'STUDENT · ACCESS GRANTED' : role === 'guest' ? 'GUEST · ACCESS GRANTED' : 'STAFF · ACCESS GRANTED'
 
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 200, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' /* מעל שכבת ההכהיה של EntryShell — הרקע נשאר הדף הראשי */ }}>
+    <div className="welcome-burst" style={{ position: 'fixed', inset: 0, zIndex: 200, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' /* מעל שכבת ההכהיה של EntryShell — הרקע נשאר הדף הראשי */ }}>
       {/* קווי סריקה: מעבר אחד מלמעלה למטה */}
       <div style={{ position: 'absolute', left: 0, right: 0, height: 3, background: 'var(--color-surface)', animation: 'd-scan .55s ease-in forwards', pointerEvents: 'none' }} />
       <div style={{ position: 'absolute', left: 0, right: 0, height: 2, background: 'var(--color-human-soft)', animation: 'd-scan2 .55s .12s ease-in forwards', pointerEvents: 'none' }} />
