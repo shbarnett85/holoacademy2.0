@@ -279,13 +279,15 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
   /* דפדוף בין עמודים: הטקסט החדש נכנס אחרי שהיוצא יצא (כ-110ms), ולא מחכה לסוף המעבר של התמונה.
      חור-התולעת (כניסה לשיעור וסיום) מדווח על הסיום שלו בעצמו. תנועה מופחתת: מיד */
   const pageTurn = planPageTurn({ wormhole: engine.transitionType === 'wormhole', reduced: prefersReducedMotion(), level: feelLevel() })
-  /* כניסה מיידית: אין מעבר כניסה שידווח על הסיום שלו, ולכן הרצף של המסך הראשון מתחיל מיד */
-  const skipEntrance = instantStart && engine.transitionKey === 1
+  /* כניסה מיידית: אין מעבר כניסה שידווח על הסיום שלו, ולכן הרצף של המסך הראשון מתחיל מיד.
+     מעבר הכניסה הוא המפתח 1 וגם 2: המנוע מקדם את המפתח פעם אחת מיד כשהוא עולה (useGameEngine, scene_enter הראשון).
+     הבדיקה הקודמת (=== 1) החזיקה רק ברינדור הראשון, ולכן חלקיקי הכניסה רצו בכל זאת, והטקסט הופיע שנייה מאוחר יותר */
+  const skipEntrance = instantStart && engine.transitionKey <= 2
   useEffect(() => {
     if (!skipEntrance) return
     const t = window.setTimeout(onTransitionDone, 0)
     return () => window.clearTimeout(t)
-  }, [skipEntrance, onTransitionDone])
+  }, [skipEntrance, onTransitionDone, engine.transitionKey])
   useEffect(() => {
     if (engine.transitionType === 'wormhole') return
     const t = window.setTimeout(onTransitionDone, pageTextDelayMs(pageTurn))
@@ -719,6 +721,7 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
               state="opening"
               portalSrc={labPortalImages(gameData.scenes, gameData.entrySceneId).opening}
               mood={labMoods.opening}
+              holoBuild={!instantStart}
               leaving={labExit ?? undefined}
               onDiveEnd={() => setLabExit('reveal')}
               onRevealEnd={() => setLabExit(null)}

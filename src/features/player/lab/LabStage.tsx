@@ -170,7 +170,7 @@ function PortalImage({ src }: { src: string }) {
   )
 }
 
-export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAnimation, human = false, leaving, onDiveEnd, onRevealEnd, onPortalClick, onPortalHover, portalLit, portalLabel, focalY, hold = false, onSettled }: {
+export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAnimation, human = false, leaving, onDiveEnd, onRevealEnd, onPortalClick, onPortalHover, portalLit, portalLabel, focalY, hold = false, onSettled, holoBuild = true }: {
   state: 'opening' | 'closed' | 'open'
   portalSrc?: string
   /* כשהתמונה שבפורטל מתחלפת: 1 קדימה, -1 אחורה (כיוון קו האור של המעבר) */
@@ -199,6 +199,9 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
   /* פעם אחת, כשהבמה מוכנה לתנועה: המידות נמדדו, ההולוגרמה בפורטל מוכנה (או שלא תהיה), ושני פריימים צוירו אחרי זה.
      לכל היותר SETTLE_MAX_MS מהרגע שהבמה נבנתה, כדי שמחשב שבו משהו לא נטען לא יישאר מאחורי הכיסוי */
   onSettled?: () => void
+  /* ד"ר הולו נבנה מקווי סריקה כשהבמה עולה. false: הוא כבר שם (כניסה לשיעור ממסך בחירת השיעורים, שבה הדמות
+     מתחלפת בדהייה כחלק מהחלפת הממשק, ובנייה מחדש הייתה נראית כמו הבהוב) */
+  holoBuild?: boolean
 }) {
   const feel = useGameFeel()
   const base = stageFor(state)
@@ -334,7 +337,7 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
           </div>
           <div className="lab-holo" data-lab-holo style={{ left: comp.holo.centerX - holoWidth / 2, top: comp.holo.top }}>
             {/* האנימציה מתנגנת גם מעל רקע וידאו: הנכס החדש קטן (896×706, H.264) ושני הסרטונים יחד נשארים מעל סף הקצב */}
-            <DrHoloHologram mood={mood} animation={holoAnimation} build={!hold} video human={human} height={`${comp.holo.height}px`} />
+            <DrHoloHologram mood={mood} animation={holoAnimation} build={holoBuild && !hold} video human={human} height={`${comp.holo.height}px`} />
           </div>
           </div>
         </div>

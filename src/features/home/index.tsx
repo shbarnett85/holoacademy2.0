@@ -13,7 +13,7 @@ import PortalHero from '../player/lab/PortalHero'
 import PortalConsole from '../player/lab/PortalConsole'
 import { preloadLesson } from '../player/lessonPreload'
 import { PORTAL_TEXT } from '../player/gameFeel/text'
-import { usePortalDive } from '../player/lab/usePortalDive'
+import { useLessonLaunch } from '../player/lab/useLessonLaunch'
 
 /* שיעור בחלון הראווה — שיעורי ההתנסות ללא הרשמה, שמוצגים בפורטל */
 interface ShowcaseQuest {
@@ -67,7 +67,7 @@ const PORTAL_ROTATE_MS = 7000
    הלוגיקה נשמרת: תלמיד → מודאל קוד כיתה → /class/:code; מורה → /staff/login; שיעור התנסות → /play/:id. */
 export default function Home() {
   const navigate = useNavigate()
-  const { leaving, loading, dive, onDiveEnd } = usePortalDive()
+  const { busy: leaving, loading, launch } = useLessonLaunch()
   const [guestWelcome, setGuestWelcome] = useState(false)
   const [showPricing, setShowPricing] = useState(false)
   const [showCodeModal, setShowCodeModal] = useState(false)
@@ -104,7 +104,7 @@ export default function Home() {
     if (featured) trackFunnel('showcase_click', featured.id)
     /* השיעור נטען כאן, מתחת לכיתוב "טוען", ורק אחר כך הצלילה לפורטל: אחריה המשחק מתחיל מיד */
     const id = featured ? featured.id : 'leonardo'
-    dive(`/play/${id}`, () => preloadLesson(id))
+    launch(`/play/${id}`, () => preloadLesson(id))
   }
 
   /* ‏Escape סוגר את מודאל קוד-הכיתה — אותה התנהגות כמו כל חלונות הכניסה */
@@ -145,9 +145,7 @@ export default function Home() {
         portalLabel={featured ? `נסו עכשיו: ${featured.title}` : 'נסו עכשיו את שיעור ההתנסות'}
         onPortalClick={play}
         onPortalHover={setPaused}
-        leaving={leaving}
         loading={loading}
-        onDiveEnd={onDiveEnd}
         holoAction={
           <button className="holo-button home4-where" onClick={() => setShowWhere(true)} data-home-where aria-haspopup="dialog" aria-label={PORTAL_TEXT.whereAmI} title={PORTAL_TEXT.whereAmI}>
             <span aria-hidden="true">?</span>

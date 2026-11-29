@@ -21,7 +21,7 @@ import { MyJourney } from './Journey'
 import PortalHero from './lab/PortalHero'
 import WhereAmI from '../home/WhereAmI'
 import type { PortalCaptionData } from './lab/PortalCaption'
-import { usePortalDive } from './lab/usePortalDive'
+import { useLessonLaunch } from './lab/useLessonLaunch'
 import { BOOK_TEXT, PORTAL_TEXT, SHELF_TEXT } from './gameFeel/text'
 import { fieldStyle, panelStudent } from '../../styles/ui'
 
@@ -146,7 +146,7 @@ export default function StudentHome() {
   const { muted, toggleMuted } = useSoundSettings()
   useEffect(() => { setSoundOwnerFromToken() }, [])
   const navigate = useNavigate()
-  const { leaving, loading: preparing, dive, onDiveEnd } = usePortalDive()
+  const { busy: leaving, loading: preparing, launch } = useLessonLaunch()
   /* כניסת אורחים מהמסך הזה: אנימציית "ברוכים הבאים" ואז הבית של התלמיד */
   const [guestWelcome, setGuestWelcome] = useState(false)
   const name = sessionStorage.getItem('holo_student_name') ?? (isGuestStudent() ? PORTAL_TEXT.guestName : '')
@@ -315,7 +315,7 @@ export default function StudentHome() {
   const done = current?.sessionStatus === 'completed'
   const reading = current?.sessionStatus === 'in_progress'
   /* השיעור נטען כאן, מתחת לכיתוב "טוען", ורק אחר כך הצלילה לפורטל: אחריה המשחק מתחיל מיד */
-  const play = () => { if (current && !leaving) { const id = current.id; dive(`/play/${id}`, () => preloadLesson(id)) } }
+  const play = () => { if (current && !leaving) { const id = current.id; launch(`/play/${id}`, () => preloadLesson(id)) } }
   /* בחירה ברשימה: השיעור עובר לפורטל. במסך צר, שבו הרשימה מתחת לבמה, העמוד חוזר למעלה */
   const choose = (id: string) => {
     setDir(displayed.findIndex((q) => q.id === id) < idx ? -1 : 1)
@@ -344,9 +344,7 @@ export default function StudentHome() {
         portalNext={n > 1 ? [displayed[(idx + 1) % n], displayed[(idx - 1 + n) % n]].map((q) => q.thumbUrl ?? q.entryImageUrl) : undefined}
         portalLabel={current ? `${playLabel}: ${current.title}` : undefined}
         onPortalClick={current ? play : undefined}
-        leaving={leaving}
         loading={preparing}
-        onDiveEnd={onDiveEnd}
         holoAction={
           <button className="holo-button home4-where" onClick={() => setShowWhere(true)} data-home-where aria-haspopup="dialog" aria-label={PORTAL_TEXT.whereAmI} title={PORTAL_TEXT.whereAmI}>
             <span aria-hidden="true">?</span>

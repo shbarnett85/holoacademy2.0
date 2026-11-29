@@ -40,7 +40,7 @@ const OPENING_TOP_MARGIN = 8
 /* רוחב הקונסולה (אותו חישוב כמו ב-index.css: .home4-now), כדי לדעת את הגובה שלה לפני שהיא מוצגת ושהתמונה לא תזוז כשהיא מגיעה */
 const consoleWidth = (stageW: number, stageH: number) => Math.min(stageW - 20, Math.max(350, Math.min(740, window.innerWidth * 0.38, stageH * 0.88)))
 
-export default function PortalHero({ portalSrc, portalDir, portalNext, portalLabel, onPortalClick, onPortalHover, leaving, loading, onDiveEnd, holoAction, caption, captionKey, captionProps, under, underProps, panel, panelClass, top }: {
+export default function PortalHero({ portalSrc, portalDir, portalNext, portalLabel, onPortalClick, onPortalHover, loading, holoAction, caption, captionKey, captionProps, under, underProps, panel, panelClass, top }: {
   /* התמונה שבפורטל; בלי ערך הפורטל ריק */
   portalSrc?: string
   /* כיוון המעבר כשהתמונה שבפורטל מתחלפת: 1 קדימה, -1 אחורה */
@@ -52,10 +52,8 @@ export default function PortalHero({ portalSrc, portalDir, portalNext, portalLab
   onPortalClick?: () => void
   /* העכבר או הפוקוס על הפורטל */
   onPortalHover?: (over: boolean) => void
-  leaving?: 'dive'
-  /* השיעור נטען לפני הצלילה פנימה: על הפורטל הכיתוב "טוען" (במקום הכיתוב הרגיל, אם יש) */
+  /* השיעור נטען לפני הכניסה אליו: על הפורטל הכיתוב "טוען" (במקום הכיתוב הרגיל, אם יש) */
   loading?: boolean
-  onDiveEnd?: () => void
   holoAction?: ReactNode
   caption?: PortalCaptionData
   /* כשהמפתח מתחלף (שיעור אחר בפורטל) הטקסט נדלק מחדש */
@@ -139,25 +137,25 @@ export default function PortalHero({ portalSrc, portalDir, portalNext, portalLab
   }, [hasUnder])
 
   return (
-    <section className="home4-hero" data-portal-hero data-leaving={leaving}>
+    <section className="home4-hero" data-portal-hero>
       {top && <header className="home4-top" data-portal-top>{top}</header>}
       <div className="home4-body">
         <div ref={stageRef} className="home4-stage" data-portal-hot={portalHot ? '' : undefined}>
           {/* ד"ר הולו ממתין ליד הפורטל ולא מדבר: לופ העמידה המחויך (לבקשת המשתמש), ולא "ברוכים הבאים" */}
-          <LabStage state="opening" portalSrc={portalSrc} portalDir={portalDir} mood="neutral" holoAnimation="idle" leaving={leaving} onDiveEnd={onDiveEnd} onPortalClick={onPortalClick} onPortalHover={(over) => { setPortalHot(over); onPortalHover?.(over) }} portalLit={launchHot} portalLabel={portalLabel} focalY={focalY} />
-          {holoAction && actionAt && <div className="home4-holo-action home4-fade" data-portal-holo-action style={actionAt}>{holoAction}</div>}
+          <LabStage state="opening" portalSrc={portalSrc} portalDir={portalDir} mood="neutral" holoAnimation="idle" onPortalClick={onPortalClick} onPortalHover={(over) => { setPortalHot(over); onPortalHover?.(over) }} portalLit={launchHot} portalLabel={portalLabel} focalY={focalY} />
+          {holoAction && actionAt && <div className="home4-holo-action" data-portal-holo-action style={actionAt}>{holoAction}</div>}
           {loading && captionAt ? (
             <div className="home4-caption" role="status" data-portal-loading style={captionAt}>
               <PortalCaption tone="loading" title={PORTAL_TEXT.loading} />
             </div>
           ) : caption && captionAt && (
-            <div className="home4-caption home4-fade" aria-hidden="true" data-portal-caption {...captionProps} style={captionAt}>
+            <div className="home4-caption" aria-hidden="true" data-portal-caption {...captionProps} style={captionAt}>
               <PortalCaption key={captionKey} {...caption} />
             </div>
           )}
-          {under && <div ref={underRef} className="home4-now home4-fade" data-portal-under {...underProps} onMouseOver={(e) => onLaunch(e, true)} onMouseOut={(e) => onLaunch(e, false)} onFocus={(e) => onLaunch(e, true)} onBlur={(e) => onLaunch(e, false)}>{under}</div>}
+          {under && <div ref={underRef} className="home4-now" data-portal-under {...underProps} onMouseOver={(e) => onLaunch(e, true)} onMouseOut={(e) => onLaunch(e, false)} onFocus={(e) => onLaunch(e, true)} onBlur={(e) => onLaunch(e, false)}>{under}</div>}
         </div>
-        <div ref={panelRef} className={`home4-panel home4-fade${panelClass ? ` ${panelClass}` : ''}`} data-portal-panel style={panelStudent}>{panel}</div>
+        <div ref={panelRef} className={`home4-panel${panelClass ? ` ${panelClass}` : ''}`} data-portal-panel style={panelStudent}>{panel}</div>
       </div>
     </section>
   )
