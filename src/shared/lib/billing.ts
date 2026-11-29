@@ -108,7 +108,8 @@ export const BILLING_TEXT = {
   planName: (p: BillingPlan): string => (p === 'yearly' ? 'מנוי שנתי' : 'מנוי חודשי'),
   planPrice: (p: BillingPlan): string => (p === 'yearly' ? `${money(BILLING.yearlyPerMonth)} לחודש` : `${money(BILLING.monthly)} לחודש`),
   planNote: (p: BillingPlan): string => (p === 'yearly' ? `${money(BILLING.yearly)} בתשלום אחד לשנה` : 'תשלום בכל חודש'),
-  yearlySaving: `חיסכון של ${money(BILLING.monthly * 12 - BILLING.yearly)} בשנה`,
+  /* באחוזים (לבקשת המשתמש: 120 ₪ נשמע פחות מאותו חיסכון באחוזים). מעוגל כלפי מטה, כדי לא להבטיח יותר ממה שיש: 120 מתוך 468 = 25.6% */
+  yearlySaving: `חיסכון של ${Math.floor((1 - BILLING.yearly / (BILLING.monthly * 12)) * 100)}%`,
   trialLine: `ניסיון חינם של ${BILLING.trialDays} יום, לפני התשלום הראשון`,
   choose: (p: BillingPlan): string => (p === 'yearly' ? 'מעבר למנוי שנתי' : 'מעבר למנוי חודשי'),
   cancel: 'ביטול המנוי',

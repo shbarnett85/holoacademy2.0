@@ -10,7 +10,7 @@ describe('המחירים', () => {
     expect(BILLING.yearlyPerMonth).toBe(29)
     expect(BILLING.yearly).toBe(348)
     expect(BILLING.trialDays).toBe(14)
-    expect(BILLING_TEXT.yearlySaving).toBe('חיסכון של 120 ₪ בשנה')
+    expect(BILLING_TEXT.yearlySaving).toBe('חיסכון של 25%')
   })
 })
 
