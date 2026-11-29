@@ -174,7 +174,7 @@ export default function Home() {
           <HomeMark />
           <h1 style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)', margin: 0 }}>HoloAcademy</h1>
           <p className="home4-tagline">ממד חדש של למידה!</p>
-          <p className="home4-lead">שיעורים אינטראקטיביים בהדמיה: המורה מתאר את החומר, וד״ר הולו יוצר ממנו הרפתקה.</p>
+          <p className="home4-lead">שיעורים אינטראקטיביים בהדמיה: המורה מתאר את חומר הלימוד, וד״ר הולו יוצר ממנו הרפתקה.</p>
           <div className="home4-doors">
             <button onClick={() => navigate('/staff/login')} className="holo-button home4-door home4-door--teacher" data-home-door="teacher">
               <span className="home4-door-icon" aria-hidden="true">

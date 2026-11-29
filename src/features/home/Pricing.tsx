@@ -2,10 +2,11 @@
    שאינו רלוונטי עד שיתקבלו האישורים ממשרד החינוך).
    שני מנויים: שנתי וחודשי, וניסיון חינם לפני התשלום. המחירים ואורך הניסיון נקבעו על ידי המשתמש (shared/lib/billing).
    אין עדיין מערכת תשלום באתר: הכפתור מוביל להרשמת מורים הקיימת. כשהתשלום ייבנה, הכפתור של כל מנוי יפתח אותו.
-   Escape, "סגירה" ולחיצה מחוץ לחלון סוגרים, והפוקוס נשאר בתוך החלון וחוזר בסגירה לקישור שפתח אותו. */
+   Escape, האיקס שבפינה ולחיצה מחוץ לחלון סוגרים, והפוקוס נשאר בתוך החלון וחוזר בסגירה לקישור שפתח אותו. */
 import { useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import BrandIcon from '../../shared/ui/BrandIcon'
+import EntryClose from '../../shared/ui/EntryClose'
 import { BILLING, BILLING_TEXT } from '../../shared/lib/billing'
 import { modalBackdrop, panelStudent } from '../../styles/ui'
 
@@ -15,21 +16,20 @@ const PLANS = [
   { id: 'monthly', name: BILLING_TEXT.planName('monthly'), price: BILLING.monthly, note: BILLING_TEXT.planNote('monthly'), badge: null },
 ] as const
 
-/* מה שכל חשבון מורה כולל כבר היום */
+/* מה שכל חשבון מורה כולל כבר היום. הניסוח של המשתמש: "חומר הלימוד" ולא "החומר" (שנשמע כמו סמים) */
 const INCLUDED = [
-  'ד״ר הולו יוצר שיעור הרפתקה מהחומר שלכם, עם סיפור, אתגרים ותמונות',
-  'כיתות ותלמידים, עם קוד כניסה לכל כיתה',
-  'התאמת קושי אישית לכל תלמיד',
-  'סיכום שיעור והתקדמות של כל תלמיד',
+  'ד״ר הולו יוצר שיעור הרפתקה מחומר הלימוד שלכם, עם סיפור, אתגרים ותמונות',
+  'כיתות ותלמידים, עם קוד כניסה לכל תלמיד/ה',
+  'התאמת רמות לימוד באופן אישי לכל תלמיד/ה',
+  'סיכומי שיעורים וניתוח התקדמות של כל תלמיד/ה',
 ]
 
 export default function Pricing({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate()
-  const closeRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null
-    closeRef.current?.focus()
+    panelRef.current?.querySelector<HTMLElement>('[data-pricing-start]')?.focus()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { onClose(); return }
       if (e.key === 'Tab' && panelRef.current) {
@@ -46,9 +46,10 @@ export default function Pricing({ onClose }: { onClose: () => void }) {
   return (
     <div className="fixed inset-0 flex items-center justify-center" style={{ zIndex: 100, padding: 16, ...modalBackdrop }} onClick={onClose}>
       <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="pricing-title" data-pricing
-        className="where-panel pricing-panel" onClick={(e) => e.stopPropagation()} style={{ ...panelStudent, borderRadius: 20 }}>
+        className="where-panel pricing-panel" onClick={(e) => e.stopPropagation()} style={{ ...panelStudent, borderRadius: 20, position: 'relative' }}>
+        <EntryClose onClose={onClose} />
         <h2 id="pricing-title" className="where-title">מחירים למורים</h2>
-        <p className="where-lead">חשבון אישי למורה: שיעורים אינטראקטיביים בהדמיה, על החומר שלכם.</p>
+        <p className="where-lead">חשבון אישי למורה: שיעורים אינטראקטיביים בהדמיה, על חומר הלימוד שלכם.</p>
         <p className="pricing-trial" data-pricing-trial>
           <BrandIcon name="check" size={18} />
           <span>{BILLING_TEXT.trialLine}</span>
@@ -79,7 +80,6 @@ export default function Pricing({ onClose }: { onClose: () => void }) {
 
         <div className="where-actions">
           <button className="holo-button" onClick={() => navigate('/staff/signup')} data-pricing-start>הרשמה למורים</button>
-          <button ref={closeRef} className="holo-button" onClick={onClose} data-pricing-close>סגירה</button>
         </div>
       </div>
     </div>

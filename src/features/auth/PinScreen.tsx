@@ -51,7 +51,12 @@ export default function PinScreen({ student, onBack, onSuccess }: Props) {
     if (!busy) { setPin(pin.slice(0, -1)); setError(false) }
   }
 
-  const keys = [1, 2, 3, 4, 5, 6, 7, 8, 9, '', 0, '⌫'] as const
+  /* התחלה מחדש (לבקשת המשתמש: המקום הריק במקלדת הפריע בעין): מוחק את כל הספרות בלחיצה אחת */
+  function restart() {
+    if (!busy) { setPin(''); setError(false) }
+  }
+
+  const keys = [1, 2, 3, 4, 5, 6, 7, 8, 9, '↺', 0, '⌫'] as const
 
   return (
       <div
@@ -88,15 +93,20 @@ export default function PinScreen({ student, onBack, onSuccess }: Props) {
           {keys.map((k, i) => (
             <button
               key={i}
-              onClick={() => { if (k === '⌫') erase(); else if (k !== '') press(String(k)) }}
-              disabled={k === '' || busy}
-              className={k === '' ? undefined : 'holo-button'}
-              style={{
-                padding: '14px 0', borderRadius: 10, fontFamily: 'var(--font-mono)', fontSize: 18, fontWeight: 700,
-                ...(k === '' ? { background: 'transparent', border: 'none', cursor: 'default' } : {}),
-              }}
+              onClick={() => { if (k === '⌫') erase(); else if (k === '↺') restart(); else press(String(k)) }}
+              disabled={busy}
+              className="holo-button"
+              aria-label={k === '⌫' ? 'מחיקת ספרה' : k === '↺' ? 'התחלה מחדש' : undefined}
+              title={k === '↺' ? 'התחלה מחדש' : undefined}
+              data-pin-restart={k === '↺' ? '' : undefined}
+              style={{ padding: '14px 0', borderRadius: 10, fontFamily: 'var(--font-mono)', fontSize: 18, fontWeight: 700, display: 'grid', placeItems: 'center' }}
             >
-              {k}
+              {k === '↺' ? (
+                /* חץ מתעגל */
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5" /><path d="M4 4.5v4.2h4.2" />
+                </svg>
+              ) : k}
             </button>
           ))}
         </div>

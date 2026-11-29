@@ -444,7 +444,7 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
             </div>
             {/* פוטר המרה למבקרים — הרגע חוו את ה-wow; זו נקודת ההצטרפות הטבעית של מורה */}
             <div className="text-start" style={{ padding: '14px 16px', borderRadius: 12, background: 'var(--color-human-tint)', border: '2px solid var(--color-human-deep)', color: 'var(--color-ink)', width: '100%' }}>
-              <div style={{ fontWeight: 800, fontSize: 14.5, color: 'var(--color-human-deep)' }}>מורים — דמיינו הרפתקה כזו על החומר שלכם 🚀</div>
+              <div style={{ fontWeight: 800, fontSize: 14.5, color: 'var(--color-human-deep)' }}>מורים — דמיינו הרפתקה כזו על חומר הלימוד שלכם 🚀</div>
               <div style={{ fontSize: 12.5, marginTop: 4, lineHeight: 1.6 }}>
                 מתארים את חומר הלימוד במשפט-שניים, וד״ר הולו יוצר שיעור שלם — סצנות, אתגרים ותמונות — תוך דקות.
               </div>
