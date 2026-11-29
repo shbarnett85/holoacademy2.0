@@ -11,6 +11,7 @@ import type { HTMLAttributes, ReactNode } from 'react'
 import SwapSlide from '../../../shared/ui/SwapSlide'
 import { subjectTagColors } from '../../../shared/lib/subjects'
 import { PORTAL_TEXT } from '../gameFeel/text'
+import { useGameFeel } from '../gameFeel/engine'
 
 /* רוחב חלקי גובה של התמונה, והמקומות של החלקים באחוזים ממנה (הפלט של genPortalConsole.ts) */
 export const CONSOLE_ASPECT = 1.87
@@ -51,6 +52,25 @@ const CSS = `
 .pcon__launch:active, .pcon__key:active { filter: brightness(1.25); }
 .pcon__launch:active .pcon__launch-text { transform: translateY(.25cqw); }
 
+/* הזוהר החי (לבקשת המשתמש: הזוהר של הקונסולה לא עומד במקום): שכבת אור מעל כל מסגרת ניאון שבתמונה, שנושמת לאט.
+   רק שקיפות משתנה. הכפתור "שגר אותי!" נושם מהר מעט יותר מהשדה ומהמקשים, והמקשים בהיסט, כדי שהאור ינוע על המשטח
+   ולא יהבהב כולו יחד. בלי תנועה (עוצמה עדינה או תנועה מופחתת): השכבות כבויות, והקונסולה כמו בתמונה. */
+.pcon__glow { position: absolute; pointer-events: none; opacity: 0; }
+.pcon__glow--launch { ${box(AT.launch)} border-radius: 999px; box-shadow: 0 0 1.7cqw .3cqw rgb(255 140 60 / .9), inset 0 0 1.8cqw rgb(255 170 90 / .28); }
+.pcon__glow--field { ${box(AT.field)} border-radius: 1.5cqw; box-shadow: 0 0 1.6cqw .35cqw rgb(70 180 255 / .9); }
+.pcon__glow--prev, .pcon__glow--next { border-radius: 22%; box-shadow: 0 0 1.2cqw .18cqw rgb(70 180 255 / .9), inset 0 0 1.5cqw rgb(120 205 255 / .45); }
+.pcon__glow--prev { ${box(AT.right)} }
+.pcon__glow--next { ${box(AT.left)} }
+/* ההילה של האותיות מאחוריהן, כדי שהאותיות עצמן יישארו חדות */
+.pcon__launch-text { position: relative; isolation: isolate; }
+.pcon__launch-text::after { content: attr(data-text); content: attr(data-text) / ''; position: absolute; inset: 0; z-index: -1; color: transparent; opacity: 0; pointer-events: none;
+  text-shadow: 0 0 .3em rgb(255 190 240 / .95), 0 0 .8em rgb(255 110 220 / .9), 0 0 1.5em rgb(255 110 220 / .7); }
+.pcon[data-live] .pcon__glow, .pcon[data-live] .pcon__launch-text::after { animation: pcon-breathe 3.6s ease-in-out infinite alternate; }
+.pcon[data-live] .pcon__glow--launch, .pcon[data-live] .pcon__launch-text::after { animation-duration: 1.7s; }
+.pcon[data-live] .pcon__glow--next { animation-delay: -1.2s; }
+.pcon[data-live] .pcon__glow--prev { animation-delay: -2.4s; }
+@keyframes pcon-breathe { from { opacity: .08; } to { opacity: .9; } }
+
 /* השדה הלבן: פס המקצוע לאורך הקצה העליון, ומתחתיו שם השיעור */
 .pcon__field { position: absolute; ${box(AT.field)} border-radius: 1.5cqw; overflow: hidden; }
 .pcon__field .swap-slide { width: 100%; height: 100%; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; }
@@ -84,12 +104,18 @@ export default function PortalConsole({ title, subjectCode, swapKey, dir, onPrev
   children?: ReactNode
 }) {
   const subject = subjectCode === undefined ? null : subjectTagColors(subjectCode)
+  const feel = useGameFeel()
+  const live = !feel.reduced && feel.level !== 'gentle'
   return (
-    <div className="pcon" data-portal-console>
+    <div className="pcon" data-portal-console data-live={live ? '' : undefined}>
       <style>{CSS}</style>
       <img className="pcon__art" src="/lab/console.webp" alt="" draggable={false} />
+      <span className="pcon__glow pcon__glow--launch" aria-hidden="true" />
+      <span className="pcon__glow pcon__glow--field" aria-hidden="true" />
+      {onPrev && <span className="pcon__glow pcon__glow--prev" aria-hidden="true" />}
+      {onNext && <span className="pcon__glow pcon__glow--next" aria-hidden="true" />}
       <button type="button" className="pcon__launch" onClick={onLaunch} aria-label={launchLabel} data-portal-launch>
-        <span className="pcon__launch-text">{PORTAL_TEXT.launch}</span>
+        <span className="pcon__launch-text" data-text={PORTAL_TEXT.launch}>{PORTAL_TEXT.launch}</span>
       </button>
       {onPrev && <button type="button" className="pcon__key pcon__key--prev" onClick={onPrev} aria-label={PORTAL_TEXT.prev} {...prevProps} />}
       <div className="pcon__field" aria-live="polite" data-plain={subject ? undefined : ''} {...fieldProps}>
