@@ -13,13 +13,14 @@ import WormholeTransition from './WormholeTransition'
 import EndScreen from './EndScreen'
 import { holoStillFor, preloadSummary } from './drHoloClips'
 import LabStage from './lab/LabStage'
+import ResumeCover from './lab/ResumeCover'
 import { useScreenSwap } from './lab/useScreenSwap'
 import { armPortalExit, hasPortal, warmPortalScreen } from './lab/portalExit'
 import { labMoodsOf } from '../../shared/lib/holoMoods'
 import { OPENING_STAGE, labPortalImages, stageFor } from './lab/labComposition'
 import { GateUnlock, StreakBadge } from './FeelBits'
 import { useGameEngine, type GameData, type EngineInitialState, type GameAnalytics } from './useGameEngine'
-import type { LiveApi } from './usePlaySession'
+import type { LiveApi, ResumeState } from './usePlaySession'
 import DigitalEntrance from '../../shared/components/DigitalEntrance'
 import { GEM_TOTAL, effectLevelOf } from '../../shared/lib/gemModel'
 import { homePathForRole } from '../../shared/lib/homePath'
@@ -61,7 +62,9 @@ interface Props {
   /* תיעוד אנליטיקה — מודל מרוכז: צבירה מקומית, שליחה אחת בסיום (best-effort) */
   initialState?: EngineInitialState
   /* שמירת מצב ביניים ל-resume — מקומי בלבד, ללא רשת */
-  saveResume?: (s: { currentSceneId: string; inventory: unknown[]; visitedScenes: unknown[]; crystals: number; challengeResults?: unknown[]; telemetry?: unknown }) => void
+  saveResume?: (s: ResumeState) => void
+  /* יציאה מאמצע שיעור: השיעור לא נסגר, והמקום נשמר להמשך (מקומית, ולתלמיד עם session גם בשרת) */
+  onPause?: (s: ResumeState) => Promise<void>
   /* נקרא פעם אחת בסיום — שולח את סיכום האנליטיקה ברקע. finished=false: יציאה באמצע, לא נספרת כמשחק לגבישים */
   onComplete?: (analytics: GameAnalytics, totalScore: number, crystalsFull: number, finished: boolean) => Promise<void> | void
   /* "שחקו שוב" במסך הסיום: מתחיל משחק חדש (session חדש כשיש) */
@@ -80,11 +83,14 @@ interface Props {
   visitorMode?: boolean
   /* נכנסו בצלילה לפורטל ממסך בחירת השיעורים, והשיעור כבר נטען שם: בלי מסך טעינה ובלי מעבר הכניסה, המסך הראשון מוצג מיד */
   instantStart?: boolean
+  /* שיגור להמשך שיעור (לבקשת המשתמש): מסך הבחירה צלל לתוך הפורטל, שמציג את התמונה של העמוד שבו התלמיד עצר. כאן
+     ממשיכים את אותה תנועה: התמונה ממלאת את המסך (במקום מסך "טוען"), חור התולעת נפתח עליה, ובהבזק הלבן העמוד עצמו */
+  resumeDive?: boolean
 }
 
 /* כפתור העין — תמיד גלוי (עמום); מסתיר/מציג את ה-UI. זהה במסך המשחק ובמסך הסיום */
 
-export default function GameScreen({ gameData, questTitle, initialState, saveResume, onComplete, onPlayAgain, questId, hasSession = false, effectsLevel, live, backPath = '/creator/library', visitorMode = false, instantStart = false }: Props) {
+export default function GameScreen({ gameData, questTitle, initialState, saveResume, onPause, onComplete, onPlayAgain, questId, hasSession = false, effectsLevel, live, backPath = '/creator/library', visitorMode = false, instantStart = false, resumeDive = false }: Props) {
   const engine = useGameEngine(gameData, { initialState })
   const navigate = useNavigate()
   const swap = useScreenSwap()
@@ -317,8 +323,14 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
   /* פתיחת שער: מפתח מסתובב, שער נפתח, וצליל */
   useEffect(() => { if (engine.unlockBubble) sounds.gate() }, [engine.unlockBubble])
 
+  /* המקום בשיעור, כפי שנשמר להמשך: המצב של המנוע, ולבית של התלמיד גם מספר העמוד והתמונה שלו */
+  const resumeState = (): ResumeState => ({
+    currentSceneId: sceneId, inventory: engine.inventory, visitedScenes: engine.visitedScenes, crystals: crystalsFull,
+    challengeResults: engine.challengeResults, telemetry: engine.exportTelemetry(),
+    page: pageNumberOf(gameData.scenes, sceneId), imageUrl: scene.imageUrl ?? null, atOpening: sceneId === gameData.entrySceneId,
+  })
   useEffect(() => {
-    saveResume?.({ currentSceneId: sceneId, inventory: engine.inventory, visitedScenes: engine.visitedScenes, crystals: crystalsFull, challengeResults: engine.challengeResults, telemetry: engine.exportTelemetry() })
+    saveResume?.(resumeState())
     live?.setScene(sceneId)
     advancingRef.current = false /* סצנה חדשה — מאפסים את נעילת המעבר-האוטומטי */
     setAdvancing(false)
@@ -371,17 +383,16 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
   }, [engine.finished])
 
   /* יציאה מההדמיה (כפתור X באמצע / "חזרה" במסך הסיום) → בית לפי רול (backPath).
-     יציאה באמצע: flush best-effort של האנליטיקה שנאספה עד כה לפני הניווט, פעם אחת.
-     (לצוות/מקרן אין session — onComplete הוא no-op, כקיים.) הניווט גם מנקה את ה-resume
-     המקומי (דרך complete) כך שכניסה חוזרת מתחילה נקי ולא קופצת לאמצע. */
+     יציאה באמצע (לבקשת המשתמש): השיעור **לא נסגר**. המקום נשמר (pause: מקומית, ולתלמיד עם session גם בשרת), בבית של
+     התלמיד הפורטל של השיעור אומר "המשך", והשיגור הבא מוביל ישר לעמוד הזה. (לצוות/מבקר אין session ואין מקום שמור.)
+     האנליטיקה נשלחת פעם אחת, כשהשיעור נגמר באמת. */
   /* פונקציה רגילה (לא useCallback) כדי לתפוס את ה-engine העדכני בכל render — לא stale closure */
   function handleExit() {
     if (exitingRef.current) return
+    let paused: Promise<void> = Promise.resolve()
     if (!completedRef.current) {
       completedRef.current = true
-      engine.markSceneExit() /* סגירת הסצנה הנוכחית — שהייה סגורה (טלמטריה) */
-      const totalScore = engine.challengeResults.filter((r) => r.correct).length
-      void onComplete?.(engine.getAnalytics(), totalScore, engine.crystalsFull, false)
+      paused = Promise.resolve(onPause?.(resumeState())).catch(() => undefined)
     }
     /* יעד מחושב טרי בזמן היציאה (לא ב-mount) — משקף את session הצוות החי: מורה/מנהל →
        התפריט הראשי שלהם (/creator), super_admin → /admin, תלמיד → /student. backPath הוא
@@ -397,7 +408,8 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
     setExiting(true)
     const covered = new Promise<void>((resolve) => { window.setTimeout(resolve, EXIT_COVERED_MS) })
     const limit = new Promise<void>((resolve) => { window.setTimeout(resolve, EXIT_MAX_MS) })
-    void Promise.race([Promise.all([warmPortalScreen(target).catch(() => undefined), covered]), limit]).then(() => { armPortalExit(questId); navigate(target) })
+    /* מחכים גם לשמירת המקום בשרת, כדי שמסך הבחירה יציג "המשך" בעמוד הנכון (לא יותר מהתקרה) */
+    void Promise.race([Promise.all([warmPortalScreen(target).catch(() => undefined), covered, paused]), limit]).then(() => { armPortalExit(questId); navigate(target) })
   }
 
   /* preload כל תמונות הסצנות והחפצים בכניסה למשחק —
@@ -539,7 +551,8 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
   return (
     <div className="min-h-dvh holo-scene-root flex flex-col">
       {/* מסך הטעינה נשאר מעל הסצנה עד הפריים הלבן המלא — ראו entered למעלה */}
-      {!entered && <LoadingQuest overlay />}
+      {/* בשיגור להמשך שיעור: במקום מסך הטעינה, התמונה של העמוד ממלאת את המסך, כמו בסוף הצלילה לפורטל שלפני הניווט */}
+      {!entered && (resumeDive && scene.imageUrl ? <ResumeCover src={scene.imageUrl} /> : <LoadingQuest overlay />)}
       <StreakBadge />
       <style>{`
         @keyframes gate-shake {

@@ -5,7 +5,7 @@
    כשהטקסט מתחלף (שיעור אחר בפורטל) הוא "נדלק" מחדש. בתנועה מופחתת: בלי תנועה (הכלל הגלובלי ב-index.css). */
 import type { CSSProperties } from 'react'
 
-export type CaptionTone = 'done' | 'paused' | 'notDone' | 'play' | 'loading'
+export type CaptionTone = 'done' | 'paused' | 'resume' | 'notDone' | 'play' | 'loading'
 export interface PortalCaptionData {
   tone: CaptionTone
   title: string
@@ -17,6 +17,8 @@ export interface PortalCaptionData {
 const TONE: Record<CaptionTone, { core: string; glow: string }> = {
   done: { core: '222 255 236', glow: '56 226 142' },
   paused: { core: '255 242 220', glow: '255 160 52' },
+  /* "המשך": שיעור שנעצר באמצע ויש לו מקום שמור. בצבע של "הופסק באמצע", עם סמל ההפעלה */
+  resume: { core: '255 242 220', glow: '255 160 52' },
   notDone: { core: '230 249 255', glow: '99 207 255' },
   /* עמוד הפתיחה: ההזמנה להיכנס לשיעור שבפורטל ("נסו עכשיו") */
   play: { core: '230 249 255', glow: '99 207 255' },
@@ -56,7 +58,7 @@ function Icon({ tone }: { tone: CaptionTone }) {
       {tone === 'loading' ? <circle cx="12" cy="12" r="10" strokeDasharray="42 21" /> : tone === 'notDone' ? <circle cx="12" cy="12" r="10" strokeDasharray="3.6 3.4" /> : <circle cx="12" cy="12" r="10" />}
       {tone === 'done' && <path d="M7 12.4l3.4 3.4L17.2 9" />}
       {tone === 'paused' && <path d="M9.4 7.8v8.4M14.6 7.8v8.4" />}
-      {tone === 'play' && <path d="M9.8 7.6v8.8l7-4.4z" />}
+      {(tone === 'play' || tone === 'resume') && <path d="M9.8 7.6v8.8l7-4.4z" />}
     </svg>
   )
 }

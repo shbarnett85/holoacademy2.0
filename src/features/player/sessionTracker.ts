@@ -179,9 +179,13 @@ export async function retryPendingComplete(): Promise<void> {
   await completeSession(pending.sessionId, pending.payload)
 }
 
-/* ── resume מקומי (sessionStorage) — ללא קריאת רשת במהלך המשחק ── */
+/* ── שמירת המקום (resume) — מקומית, ללא קריאת רשת במהלך המשחק ──
+   נשמרת בכל מעבר עמוד, וביציאה מאמצע שיעור (לבקשת המשתמש: יציאה באמצע לא סוגרת את השיעור; בבית של התלמיד הפורטל
+   של השיעור אומר "המשך", והשיגור מוביל ישר לעמוד שבו התלמיד עצר). תלמיד עם חשבון: localStorage, כדי שהמקום יישאר
+   גם אחרי סגירת הלשונית (תקף רק ל-session שהשרת מחזיר, כך שאין דליפה בין תלמידים באותו מחשב). תלמיד אורח: sessionStorage
+   של הלשונית בלבד, כמו שאר ההתקדמות שלו, ונמחק ביציאה מהאורח (guestStudent.ts). */
 
-interface LocalResume {
+export interface LocalResume {
   sessionId: string
   currentSceneId: string
   inventory: unknown[]
@@ -191,34 +195,59 @@ interface LocalResume {
   telemetry?: unknown
   /* מילוי הקריסטלים (כולל חלקי) — נשמר כדי ש-resume לא יאפס את ההתקדמות */
   challengeResults?: unknown[]
+  /* לבית של התלמיד: מספר העמוד בספר, התמונה שלו, והאם זה עדיין מסך הפתיחה (שם אין מה "להמשיך") */
+  page?: number | null
+  imageUrl?: string | null
+  atOpening?: boolean
 }
 
-const resumeKey = (questId: string) => `holo_resume_${questId}`
+/* "ה-session" של תלמיד אורח: אין לו session בשרת, והמקום נשמר רק בלשונית */
+export const GUEST_RESUME_ID = 'guest'
+const RESUME_PREFIX = 'holo_resume_'
+const resumeKey = (questId: string) => `${RESUME_PREFIX}${questId}`
+const storeFor = (sessionId: string): Storage | null => {
+  try { return sessionId === GUEST_RESUME_ID ? sessionStorage : localStorage } catch { return null }
+}
 
 export function saveResumeLocal(questId: string, state: LocalResume) {
   try {
-    sessionStorage.setItem(resumeKey(questId), JSON.stringify(state))
+    storeFor(state.sessionId)?.setItem(resumeKey(questId), JSON.stringify(state))
   } catch {
-    /* ignore */
+    /* אחסון מלא / לא זמין — המקום פשוט לא נשמר */
   }
 }
 
-export function loadResumeLocal(questId: string, sessionId: string): LocalResume | null {
+function readResume(store: Storage | null, questId: string): LocalResume | null {
   try {
-    const raw = sessionStorage.getItem(resumeKey(questId))
-    if (!raw) return null
-    const r = JSON.parse(raw) as LocalResume
-    /* תקף רק לאותו session שהשרת החזיר */
-    return r.sessionId === sessionId ? r : null
+    const raw = store?.getItem(resumeKey(questId))
+    return raw ? (JSON.parse(raw) as LocalResume) : null
   } catch {
     return null
   }
 }
 
+export function loadResumeLocal(questId: string, sessionId: string): LocalResume | null {
+  /* תקף רק לאותו session שהשרת החזיר. sessionStorage: שמירות מגרסה קודמת (לפני המעבר ל-localStorage) */
+  const r = readResume(storeFor(sessionId), questId) ?? (sessionId === GUEST_RESUME_ID ? null : readResume(sessionStorage, questId))
+  return r && r.sessionId === sessionId ? r : null
+}
+
+/* המקום השמור של תלמיד אורח בשיעור, אם יש (לבית של התלמיד) */
+export function guestResume(questId: string): LocalResume | null {
+  return loadResumeLocal(questId, GUEST_RESUME_ID)
+}
+
 export function clearResumeLocal(questId: string) {
-  try {
-    sessionStorage.removeItem(resumeKey(questId))
-  } catch {
-    /* ignore */
+  for (const s of [() => localStorage, () => sessionStorage]) {
+    try { s().removeItem(resumeKey(questId)) } catch { /* ignore */ }
   }
+}
+
+/* יציאה מאמצע שיעור: המקום נשמר גם בשרת (sessions.current_scene_id ועוד), כדי שהבית של התלמיד יציג "המשך" בעמוד
+   הנכון, וכדי שגם במחשב אחר השיעור ימשיך מאותו עמוד. נשמר גם בכל מעבר עמוד. best-effort: כשל לא משפיע על המשחק.
+   keepalive (ביציאה): עובר גם בניווט ובסגירת הלשונית */
+export async function saveProgress(sessionId: string, p: { currentSceneId: string; inventory: unknown[]; visitedScenes: unknown[]; crystals: number }, keepalive = false): Promise<void> {
+  try {
+    await authFetch(`${API}/${encodeURIComponent(sessionId)}/progress`, { method: 'PATCH', body: JSON.stringify(p), keepalive })
+  } catch { /* ignore */ }
 }

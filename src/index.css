@@ -298,6 +298,10 @@ html[data-launch]::view-transition-old(launch-bar):only-child { animation: launc
 .home4-hero[data-emerge=out] > .home4-emerge-cover { animation: home4-emerge-out .45s ease-out both; }
 @keyframes home4-emerge-out { to { opacity: 0; } }
 .home4-hero[data-emerge] :is(.home4-panel, .home4-holo-action, .home4-now, .home4-caption) { visibility: hidden; animation: none; }
+/* שיגור להמשך שיעור (PortalHero: data-diving, lab/useLessonLaunch): ההיפוך של היציאה מהפורטל. המצלמה צוללת לתוך הפורטל,
+   והחלון, הקונסולה, הכיתוב והכפתור "?" נמוגים מיד, כדי שרק הפורטל והתמונה שבו יישארו. הפס העליון נשאר (כמו ביציאה מהפורטל) */
+.home4-hero[data-diving] :is(.home4-panel, .home4-holo-action, .home4-now, .home4-caption) { animation: home4-dive-ui .28s ease-in both; pointer-events: none; }
+@keyframes home4-dive-ui { to { opacity: 0; visibility: hidden; } }
 
 /* החלון הצף: ברווח שבין טבעת הפורטל לקצה הימני, כמו במסך הפתיחה של שיעור */
 .home4-panel {

@@ -15,7 +15,7 @@ import { perTypeFromChallenges } from '../../../src/shared/lib/difficultyCalibra
 import { parseAnswers, parseMoral, parseGateEvents, toGateEventRow, writeAnswerTelemetry } from '../lib/answerWriter.js'
 import { effectLevelOf, GEM_TOTAL, wholeGems } from '../../../src/shared/lib/gemModel.js'
 import { classGemsFor, classGemsForLessons } from '../lib/classGems.js'
-import { bookmarkPage } from '../../../src/shared/lib/bookPages.js'
+import { bookmarkPage, latestOpenReading, readingSceneId, resumePoint } from '../../../src/shared/lib/bookPages.js'
 
 /* כל המסלולים דורשים תלמיד מחובר; תלמיד יכול לכתוב/לקרוא רק את ה-session שלו. */
 export const sessionsRouter = Router()
@@ -48,14 +48,14 @@ sessionsRouter.get('/assigned', async (req, res, next) => {
     const [questResult, sessionResult] = await Promise.all([
       supabaseAdmin.from('quests').select('id, title, game_data, art_style, created_by, difficulty_settings' + (withGrade ? ', grade_min, grade_max' : '') + (withThumb ? ', ' + THUMB_COLUMNS : '')).in('id', questIds),
       supabaseAdmin.from('sessions')
-        .select('quest_id, completed_at, crystals, total_score, max_score' + (withGems ? ', gems' : '') + (withLive ? ', live, last_seen_at' : ''))
+        .select('quest_id, completed_at, started_at, current_scene_id, crystals, total_score, max_score' + (withGems ? ', gems' : '') + (withLive ? ', live, last_seen_at' : ''))
         .eq('user_id', req.student!.userId)
         .in('quest_id', questIds),
     ])
 
     if (questResult.error) throw new AppError(500, questResult.error.message)
 
-    type Scene = { id: string; imageUrl?: string }
+    type Scene = { id: string; imageUrl?: string | null }
     type GameData = { scenes?: Scene[]; entrySceneId?: string; reviewOf?: unknown }
     type QuestRow = { id: string; title: string; game_data: GameData; art_style?: string; created_by?: string | null; difficulty_settings?: unknown; grade_min?: number | null; grade_max?: number | null; thumb_url?: string | null; thumb_src?: string | null }
     /* תמונה ממוזערת שמורה (נוצרת ברקע לשיעור שעוד אין לו) */
@@ -84,7 +84,7 @@ sessionsRouter.get('/assigned', async (req, res, next) => {
     }
 
     /* מיפוי quest_id → מצב session הטוב ביותר */
-    type SessionRow = { quest_id: string; completed_at: string | null; crystals?: number | null; total_score?: number | null; max_score?: number | null; gems?: number | null; live?: { sceneId?: unknown } | null; last_seen_at?: string | null }
+    type SessionRow = { quest_id: string; completed_at: string | null; started_at?: string | null; current_scene_id?: string | null; crystals?: number | null; total_score?: number | null; max_score?: number | null; gems?: number | null; live?: { sceneId?: unknown } | null; last_seen_at?: string | null }
     const sessionsByQuest = new Map<string, SessionRow[]>()
     for (const s of (sessionResult.data ?? []) as unknown as SessionRow[]) {
       const arr = sessionsByQuest.get(s.quest_id) ?? []
@@ -105,8 +105,12 @@ sessionsRouter.get('/assigned', async (req, res, next) => {
         .sort((a, b) => (b.gems ?? b.crystals ?? 0) - (a.gems ?? a.crystals ?? 0))[0] ?? null
       /* "באיחור" = ההשלמה הראשונה של התלמיד הייתה אחרי מועד ההגשה (isLate — פונקציה אחת) */
       const firstDone = sessions.filter((s) => s.completed_at).sort((a, b) => String(a.completed_at).localeCompare(String(b.completed_at)))[0] ?? null
+      /* קריאה פתוחה שעדיין במסך הפתיחה (נכנסו ויצאו בלי להתחיל) אינה "באמצע": השיעור לא התחיל */
+      const open = latestOpenReading(sessions)
+      const openAt = open ? readingSceneId(open) : null
+      const openStarted = !!open && !(openAt && openAt === gd?.entrySceneId)
       const sessionStatus = completedSession ? 'completed'
-        : sessions.length > 0 ? 'in_progress'
+        : openStarted ? 'in_progress'
         : null
 
       return {
@@ -135,6 +139,9 @@ sessionsRouter.get('/assigned', async (req, res, next) => {
         maxScore: completedSession?.max_score ?? null,
         /* הסימנייה במדף הספרים: העמוד שבו נעצרה הקריאה הפתוחה (מהדופק החי). רק לשיעור שנמצא בקריאה */
         bookmarkPage: sessionStatus === 'in_progress' ? bookmarkPage(gd?.scenes, sessions) : null,
+        /* המקום השמור של קריאה פתוחה שעברה את מסך הפתיחה: הפורטל אומר "המשך", והשיגור ממשיך משם. גם במשחק חוזר של שיעור
+           שהושלם (המצב נשאר "הושלם", והגבישים של המשחק הטוב ביותר) */
+        resume: (() => { const r = resumePoint(gd?.scenes, gd?.entrySceneId, sessions); return r ? { page: r.page, imageUrl: r.imageUrl } : null })(),
       }
     })
 

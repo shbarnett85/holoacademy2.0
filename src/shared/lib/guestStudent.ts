@@ -29,6 +29,8 @@ export function leaveGuestStudent(): void {
   s.removeItem(FLAG)
   s.removeItem(PROGRESS)
   s.removeItem(NAME)
+  /* המקומות השמורים בשיעורים שהאורח עצר באמצע (player/sessionTracker.ts: holo_resume_<id> בלשונית) */
+  for (let i = s.length - 1; i >= 0; i--) { const k = s.key(i); if (k?.startsWith('holo_resume_')) s.removeItem(k) }
 }
 
 /* הגבישים של המשחק הטוב ביותר, לכל שיעור שהאורח סיים בלשונית הזאת */

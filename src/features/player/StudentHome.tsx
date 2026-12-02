@@ -16,6 +16,7 @@ import { gemTier } from '../../shared/lib/gemTier'
 import { formatIsraelDate } from '../../shared/lib/lessonState'
 import { legacySubjectToCode } from '../../shared/lib/subjects'
 import { enterGuestStudent, guestProgress, isGuestStudent, leaveGuestStudent } from '../../shared/lib/guestStudent'
+import { guestResume } from './sessionTracker'
 import { Gem } from '../../shared/ui/Gem'
 import { MyJourney } from './Journey'
 import PortalHero from './lab/PortalHero'
@@ -62,6 +63,8 @@ interface AssignedQuest {
   isReview?: boolean
   /* הסימנייה: העמוד שבו נעצרה הקריאה (רק לשיעור בקריאה, כשהשרת יודע) */
   bookmarkPage?: number | null
+  /* המקום השמור של משחק פתוח שעבר את מסך הפתיחה: הפורטל אומר "המשך", מציג את התמונה של העמוד, והשיגור צולל אליו */
+  resume?: { page: number | null; imageUrl: string | null } | null
 }
 
 /* ── loading ── */
@@ -103,6 +106,8 @@ function StatusIcon({ status, size = 26 }: { status: LessonStatus; size?: number
   )
 }
 const gemsOf = (q: AssignedQuest): number => q.gems ?? q.crystals ?? 0
+/* התמונה שבפורטל: בשיעור שיש בו מקום שמור, התמונה של העמוד שבו התלמיד עצר; אחרת תמונת השיעור */
+const portalImageOf = (q: AssignedQuest): string | null => q.resume?.imageUrl ?? q.thumbUrl ?? q.entryImageUrl ?? null
 
 /* הגבישים של המשחק הטוב ביותר */
 function GemRow({ gems, size = 22 }: { gems: number; size?: number }) {
@@ -148,7 +153,7 @@ export default function StudentHome() {
   const { muted, toggleMuted } = useSoundSettings()
   useEffect(() => { setSoundOwnerFromToken() }, [])
   const navigate = useNavigate()
-  const { busy: leaving, loading: preparing, launch } = useLessonLaunch()
+  const { busy: leaving, loading: preparing, diving, diveImage, onDiveEnd, launch } = useLessonLaunch()
   const swap = useScreenSwap()
   /* יציאה מהחשבון: מעבר תזוזה בחזרה אל עמוד הפתיחה (ההיפוך של הכניסה). בלי מעבר כזה: מעבר היציאה הרגיל */
   const leave = () => { const run = () => { leaveGuestStudent(); logout(); navigate('/') }; if (!swap('/', { dir: 'back', run })) leaveWith(run) }
@@ -192,11 +197,17 @@ export default function StudentHome() {
       .then((body: { quests?: { id: string; title: string; subject: string | null; gradeMin: number | null; gradeMax: number | null; sceneCount: number; thumbUrl: string | null }[] }) => {
         if (cancelled) return
         const progress = guestProgress()
-        setQuests((body.quests ?? []).map((q) => ({
-          id: q.id, title: q.title, sceneCount: q.sceneCount, subject: q.subject, subjectCode: q.subject ? legacySubjectToCode(q.subject) : null,
-          thumbUrl: q.thumbUrl, gradeMin: q.gradeMin, gradeMax: q.gradeMax,
-          sessionStatus: q.id in progress ? 'completed' as const : null, crystals: progress[q.id] ?? null, gems: progress[q.id] ?? null, maxScore: null,
-        })))
+        setQuests((body.quests ?? []).map((q) => {
+          /* המקום שבו האורח עצר באמצע (בלשונית). מסך הפתיחה אינו "המשך" */
+          const r = guestResume(q.id)
+          const resume = r && !r.atOpening ? { page: r.page ?? null, imageUrl: r.imageUrl ?? null } : null
+          return {
+            id: q.id, title: q.title, sceneCount: q.sceneCount, subject: q.subject, subjectCode: q.subject ? legacySubjectToCode(q.subject) : null,
+            thumbUrl: q.thumbUrl, gradeMin: q.gradeMin, gradeMax: q.gradeMax,
+            sessionStatus: q.id in progress ? 'completed' as const : resume ? 'in_progress' as const : null, crystals: progress[q.id] ?? null, gems: progress[q.id] ?? null, maxScore: null,
+            bookmarkPage: resume?.page ?? null, resume,
+          }
+        }))
       })
       .catch((e) => { if (!cancelled) setDbgError(String(e)) })
       .finally(() => { if (!cancelled) setLoading(false) })
@@ -329,9 +340,12 @@ export default function StudentHome() {
     document.querySelector('[data-portal-hero]')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })
   }
   const due = current?.dueAt && !done ? (current.state === 'ended' ? SHELF_TEXT.duePassed(formatIsraelDate(current.dueAt)) : SHELF_TEXT.dueBy(formatIsraelDate(current.dueAt))) : null
-  const playLabel = done ? PORTAL_TEXT.playAgain : reading ? PORTAL_TEXT.playContinue : PORTAL_TEXT.playNew
-  /* הטקסט ההולוגרפי שעל הפורטל: המצב, ומתחתיו שורה קטנה (הגבישים / העמוד שבו הקריאה נעצרה / "חדש") */
+  const resume = current?.resume ?? null
+  const playLabel = resume || reading ? PORTAL_TEXT.playContinue : done ? PORTAL_TEXT.playAgain : PORTAL_TEXT.playNew
+  /* הטקסט ההולוגרפי שעל הפורטל: המצב, ומתחתיו שורה קטנה (הגבישים / העמוד שבו הקריאה נעצרה / "חדש").
+     שיעור שהתלמיד יצא ממנו באמצע (גם במשחק חוזר של שיעור שהושלם): "המשך" ומספר העמוד */
   const caption: PortalCaptionData | undefined = !current ? undefined
+    : resume ? { tone: 'resume', title: PORTAL_TEXT.statusResume, sub: resume.page ? BOOK_TEXT.pageShort(resume.page) : undefined }
     : done ? { tone: 'done', title: PORTAL_TEXT.statusDone, sub: [PORTAL_TEXT.captionGems(gemsOf(current)), current.late ? PORTAL_TEXT.captionLate : ''].filter(Boolean).join(' · ') }
     : reading ? { tone: 'paused', title: PORTAL_TEXT.statusPaused, sub: current.bookmarkPage ? BOOK_TEXT.pageShort(current.bookmarkPage) : undefined }
     : { tone: 'notDone', title: PORTAL_TEXT.statusNotDone, sub: freshIds.has(current.id) ? PORTAL_TEXT.captionFresh : undefined }
@@ -345,21 +359,24 @@ export default function StudentHome() {
     <div dir="rtl" className="home4" data-student-home data-home-ready={loading ? undefined : ''} data-guest={guest ? '' : undefined}>
 
       <PortalHero
-        portalSrc={current?.thumbUrl ?? current?.entryImageUrl ?? undefined}
+        /* בהמשך שיעור: התמונה של העמוד שבו התלמיד עצר (לשם הוא צולל) */
+        portalSrc={(diving ? diveImage : null) ?? (current ? portalImageOf(current) : null) ?? undefined}
         portalDir={dir}
-        portalNext={n > 1 ? [displayed[(idx + 1) % n], displayed[(idx - 1 + n) % n]].map((q) => q.thumbUrl ?? q.entryImageUrl) : undefined}
+        portalNext={n > 1 ? [displayed[(idx + 1) % n], displayed[(idx - 1 + n) % n]].map(portalImageOf) : undefined}
         portalLabel={current ? `${playLabel}: ${current.title}` : undefined}
         onPortalClick={current ? play : undefined}
         loading={preparing}
         ready={!loading}
+        diving={diving}
+        onDiveEnd={onDiveEnd}
         holoAction={
           <button className="holo-button home4-where" onClick={() => setShowWhere(true)} data-home-where aria-haspopup="dialog" aria-label={PORTAL_TEXT.whereAmI} title={PORTAL_TEXT.whereAmI}>
             <span aria-hidden="true">?</span>
           </button>
         }
         caption={caption}
-        captionKey={current ? `${current.id}:${statusOf(current)}` : undefined}
-        captionProps={current ? { 'data-portal-state': statusOf(current) } : undefined}
+        captionKey={current ? `${current.id}:${resume ? 'resume' : statusOf(current)}` : undefined}
+        captionProps={current ? { 'data-portal-state': resume ? 'resume' : statusOf(current) } : undefined}
         top={
           <div className="shome-bar">
             <span className="shome-brand" aria-hidden="true" data-brand-tile><BrandLogo variant="mark" height={26} clear={false} /></span>

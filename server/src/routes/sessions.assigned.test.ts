@@ -137,3 +137,30 @@ describe('הסימנייה במדף הספרים (bookmarkPage)', () => {
     expect(byId((await get()).quests, 'q-1')).toMatchObject({ sessionStatus: 'completed', bookmarkPage: null })
   })
 })
+
+/* יציאה מאמצע שיעור לא סוגרת אותו: המקום השמור (current_scene_id) מזין את "המשך" שעל הפורטל ואת השיגור אליו */
+describe('המשך מהמקום השמור (resume)', () => {
+  it('קריאה פתוחה אחרי מסך הפתיחה: באמצע, עם העמוד והתמונה שלו; המקום השמור קודם לדופק החי', async () => {
+    now('2026-10-12T10:00:00Z')
+    h.db.sessions = [{ quest_id: 'q-1', user_id: 'stu-1', completed_at: null, current_scene_id: 'b', last_seen_at: '2026-10-12T09:00:00Z', live: { sceneId: 'a' } }]
+    expect(byId((await get()).quests, 'q-1')).toMatchObject({ sessionStatus: 'in_progress', bookmarkPage: 2, resume: { page: 2, imageUrl: 'world.png' } })
+  })
+  it('נכנסו ויצאו במסך הפתיחה: השיעור לא התחיל, ואין "המשך"', async () => {
+    now('2026-10-12T10:00:00Z')
+    h.db.sessions = [{ quest_id: 'q-1', user_id: 'stu-1', completed_at: null, current_scene_id: 'a', live: { sceneId: 'a' } }]
+    expect(byId((await get()).quests, 'q-1')).toMatchObject({ sessionStatus: null, resume: null })
+  })
+  it('רק דופק חי (קריאה מלפני השמירה): סימנייה, אבל אין "המשך" (אין ממה להמשיך בשרת)', async () => {
+    now('2026-10-12T10:00:00Z')
+    h.db.sessions = [{ quest_id: 'q-1', user_id: 'stu-1', completed_at: null, last_seen_at: '2026-10-12T09:00:00Z', live: { sceneId: 'b' } }]
+    expect(byId((await get()).quests, 'q-1')).toMatchObject({ sessionStatus: 'in_progress', bookmarkPage: 2, resume: null })
+  })
+  it('משחק חוזר שנעצר באמצע בשיעור שהושלם: נשאר "הושלם", ויש "המשך"', async () => {
+    now('2026-10-12T10:00:00Z')
+    h.db.sessions = [
+      { quest_id: 'q-1', user_id: 'stu-1', completed_at: '2026-10-11T09:00:00Z', crystals: 2, total_score: 2, max_score: 5 },
+      { quest_id: 'q-1', user_id: 'stu-1', completed_at: null, current_scene_id: 'b', started_at: '2026-10-12T08:00:00Z' },
+    ]
+    expect(byId((await get()).quests, 'q-1')).toMatchObject({ sessionStatus: 'completed', resume: { page: 2, imageUrl: 'world.png' } })
+  })
+})

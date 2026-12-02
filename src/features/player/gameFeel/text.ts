@@ -56,6 +56,8 @@ export const PORTAL_TEXT = {
   statusDoneLate: 'הושלם · באיחור',
   statusPaused: 'הופסק באמצע',
   statusPausedAt: (page: number): string => `הופסק באמצע · ${BOOK_TEXT.pageShort(page)}`,
+  /* על הפורטל של שיעור שהתלמיד יצא ממנו באמצע (לבקשת המשתמש): השיגור ממשיך מהעמוד שבו עצר. מתחת: "עמוד N" */
+  statusResume: 'המשך',
   /* השורה הקטנה שמתחת למצב, בטקסט שעל הפורטל */
   captionLate: 'באיחור',
   captionGems: (n: number): string => `${gemsWord(n)} מתוך 5`,

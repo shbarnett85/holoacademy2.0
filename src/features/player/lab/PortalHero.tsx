@@ -47,7 +47,7 @@ const EMERGE_HOLD_MAX_MS = 2500
 const EMERGE_IMAGE_MAX_MS = 1200
 const consoleWidth = (stageW: number, stageH: number) => Math.min(stageW - 20, Math.max(350, Math.min(740, window.innerWidth * 0.38, stageH * 0.88)))
 
-export default function PortalHero({ portalSrc, portalDir, portalNext, portalLabel, onPortalClick, onPortalHover, loading, ready = true, holoAction, caption, captionKey, captionProps, under, underProps, panel, panelClass, top }: {
+export default function PortalHero({ portalSrc, portalDir, portalNext, portalLabel, onPortalClick, onPortalHover, loading, ready = true, diving = false, onDiveEnd, holoAction, caption, captionKey, captionProps, under, underProps, panel, panelClass, top }: {
   /* התמונה שבפורטל; בלי ערך הפורטל ריק */
   portalSrc?: string
   /* כיוון המעבר כשהתמונה שבפורטל מתחלפת: 1 קדימה, -1 אחורה */
@@ -63,6 +63,10 @@ export default function PortalHero({ portalSrc, portalDir, portalNext, portalLab
   loading?: boolean
   /* השיעורים של המסך נטענו, ולכן ידוע מה מוצג בפורטל (ביציאה מהפורטל הכיסוי מחכה לזה) */
   ready?: boolean
+  /* שיגור להמשך שיעור (useLessonLaunch): המצלמה צוללת לתוך הפורטל עד שהתמונה שבו ממלאת את המסך, והממשק שמסביב
+     נמוג. onDiveEnd: הצלילה הסתיימה, ומנווטים אל העמוד */
+  diving?: boolean
+  onDiveEnd?: () => void
   holoAction?: ReactNode
   caption?: PortalCaptionData
   /* כשהמפתח מתחלף (שיעור אחר בפורטל) הטקסט נדלק מחדש */
@@ -175,13 +179,13 @@ export default function PortalHero({ portalSrc, portalDir, portalNext, portalLab
   }, [hasUnder])
 
   return (
-    <section className="home4-hero" data-portal-hero data-arrived={arrived ? '' : undefined} data-emerge={emerge ?? undefined}>
+    <section className="home4-hero" data-portal-hero data-arrived={arrived ? '' : undefined} data-emerge={emerge ?? undefined} data-diving={diving ? '' : undefined}>
       {emerge && <div className="home4-emerge-cover" aria-hidden="true" />}
       {top && <header className="home4-top" data-portal-top>{top}</header>}
       <div className="home4-body">
         <div ref={stageRef} className="home4-stage" data-portal-hot={portalHot ? '' : undefined}>
           {/* ד"ר הולו ממתין ליד הפורטל ולא מדבר: לופ העמידה המחויך (לבקשת המשתמש), ולא "ברוכים הבאים" */}
-          <LabStage state="opening" portalSrc={portalSrc} portalDir={portalDir} mood="neutral" holoAnimation="idle" holoBuild={!arrived} emerge={emerging} hold={emerge === 'hold'} onSettled={emerging ? () => setSettled(true) : undefined} onPortalClick={onPortalClick} onPortalHover={(over) => { setPortalHot(over); onPortalHover?.(over) }} portalLit={launchHot} portalLabel={portalLabel} focalY={focalY} />
+          <LabStage state="opening" portalSrc={portalSrc} portalDir={portalDir} mood="neutral" holoAnimation="idle" holoBuild={!arrived} emerge={emerging} hold={emerge === 'hold'} leaving={diving ? 'dive' : undefined} onDiveEnd={onDiveEnd} onSettled={emerging ? () => setSettled(true) : undefined} onPortalClick={onPortalClick} onPortalHover={(over) => { setPortalHot(over); onPortalHover?.(over) }} portalLit={launchHot} portalLabel={portalLabel} focalY={focalY} />
           {holoAction && actionAt && <div className="home4-holo-action" data-portal-holo-action style={actionAt}>{holoAction}</div>}
           {loading && captionAt ? (
             <div className="home4-caption" role="status" data-portal-loading style={captionAt}>

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   startSession, completeSession, retryPendingComplete, reportLive, type LiveReport,
-  
-  saveResumeLocal, loadResumeLocal, clearResumeLocal,
+  saveResumeLocal, loadResumeLocal, clearResumeLocal, saveProgress, GUEST_RESUME_ID,
   type SessionStart, type CompletePayload,
 } from './sessionTracker'
+import { isGuestStudent } from '../../shared/lib/guestStudent'
 import type { CollectableItem, GameAnalytics, ChallengeResult } from './useGameEngine'
 import { ANSWER_SCHEMA_VERSION, type TelemetrySnapshot } from '../../shared/lib/answerTelemetry'
 import { LIVE_RULES } from '../../shared/lib/analyticsConfig'
@@ -18,7 +18,7 @@ export interface InitialState {
   telemetry?: TelemetrySnapshot
 }
 
-interface ResumeState {
+export interface ResumeState {
   currentSceneId: string
   inventory: unknown[]
   visitedScenes: unknown[]
@@ -26,6 +26,10 @@ interface ResumeState {
   /* מילוי הקריסטלים החלקי — נשמר ומשוחזר כדי שלא יתאפס ביציאה-וחזרה */
   challengeResults?: unknown[]
   telemetry?: unknown
+  /* לבית של התלמיד: מספר העמוד, התמונה שלו, והאם זה מסך הפתיחה */
+  page?: number | null
+  imageUrl?: string | null
+  atOpening?: boolean
 }
 
 interface PlaySession {
@@ -35,8 +39,10 @@ interface PlaySession {
   settled: boolean
   /* וריאציה מותאמת-תלמיד (game_data שכתוב לרמת הקריאה+מגדר+קושי) — null אם אין */
   variantGameData?: unknown
-  /* שמירת מצב ביניים ל-resume — מקומי בלבד (sessionStorage), ללא קריאת רשת */
+  /* שמירת מצב ביניים ל-resume — מקומי בלבד, ללא קריאת רשת */
   saveResume: (s: ResumeState) => void
+  /* יציאה מאמצע שיעור: השיעור לא נסגר. המקום נשמר (מקומית, ולתלמיד עם session גם בשרת), והכניסה הבאה ממשיכה ממנו */
+  pause: (s: ResumeState) => Promise<void>
   /* שליחה מרוכזת אחת בסיום — רקעית, לא חוסמת את מסך הסיכום. ההבטחה מסתיימת כשהשמירה הסתיימה (גבישי הכיתה נטענים אחריה, ומשחק חוזר מתחיל אחריה) */
   complete: (analytics: GameAnalytics, totalScore: number, crystalsFull: number, finished: boolean) => Promise<void>
   /* עוצמת האפקטים של הכיתה (ברירת מחדל: בינוני) */
@@ -54,28 +60,37 @@ export interface LiveApi {
 
 /* מחזור חיי ה-session במודל המרוכז:
    - בתחילה: start (sessionId + resume). אין תיעוד events שוטף ואין קריאות רשת במהלך המשחק.
-   - resume נשמר מקומית ב-sessionStorage; השרת אינו מתעדכן תוך כדי משחק.
+   - resume נשמר מקומית בכל מעבר עמוד; השרת אינו מתעדכן תוך כדי משחק, רק ביציאה מאמצע שיעור (pause), שלא סוגרת אותו.
    - בסיום: complete יחיד עם סיכום האנליטיקה (רקעי, best-effort, retry בטעינה הבאה). */
 type SessionState = { sessionId: string | null; initialState?: InitialState; settled: boolean; variantGameData?: unknown; effectsLevel?: string }
 
 /* המצב של המשחק אחרי שניסיון ההתחלה הסתיים: בלי session (מבקר, אורח או כשל), או עם session ומה שנשמר להמשך */
 function settledState(questId: string, s: SessionStart | null): SessionState {
-  if (!s) return { sessionId: null, settled: true }
+  /* תלמיד אורח: אין session, אבל המקום שבו עצר נשמר בלשונית */
+  if (!s) {
+    const guest = isGuestStudent() ? loadResumeLocal(questId, GUEST_RESUME_ID) : null
+    return { sessionId: null, settled: true, initialState: guest?.currentSceneId ? toInitialState(guest) : undefined }
+  }
   /* resume — מעדיפים את ה-snapshot המקומי; אם אין, נופלים ל-snapshot מהשרת (אם קיים) */
   const local = loadResumeLocal(questId, s.sessionId)
   const snap = local ?? (s.resumed && s.currentSceneId
     ? { currentSceneId: s.currentSceneId, inventory: s.inventory, visitedScenes: s.visitedScenes, crystals: s.crystals }
     : null)
-  const initialState: InitialState | undefined = snap?.currentSceneId
-    ? {
-        currentSceneId: snap.currentSceneId,
-        inventory: (snap.inventory as CollectableItem[]) ?? [],
-        visitedScenes: (snap.visitedScenes as string[]) ?? [],
-        challengeResults: ((snap as { challengeResults?: unknown[] }).challengeResults as ChallengeResult[]) ?? [],
-        telemetry: (snap as { telemetry?: TelemetrySnapshot }).telemetry,
-      }
-    : undefined
+  const initialState = snap?.currentSceneId ? toInitialState(snap) : undefined
   return { sessionId: s.sessionId, initialState, settled: true, variantGameData: s.variantGameData ?? undefined, effectsLevel: s.effectsLevel }
+}
+
+/* מה שנשמר בשרת (PATCH /sessions/:id/progress): העמוד, התיק, העמודים שנקראו והגבישים השלמים */
+const progressOf = (s: ResumeState) => ({ currentSceneId: s.currentSceneId, inventory: s.inventory, visitedScenes: s.visitedScenes, crystals: Math.max(0, Math.round(s.crystals)) })
+
+function toInitialState(snap: { currentSceneId: string; inventory?: unknown[]; visitedScenes?: unknown[]; challengeResults?: unknown[]; telemetry?: unknown }): InitialState {
+  return {
+    currentSceneId: snap.currentSceneId,
+    inventory: (snap.inventory as CollectableItem[]) ?? [],
+    visitedScenes: (snap.visitedScenes as string[]) ?? [],
+    challengeResults: (snap.challengeResults as ChallengeResult[]) ?? [],
+    telemetry: snap.telemetry as TelemetrySnapshot | undefined,
+  }
 }
 
 /* started: ה-session כבר הותחל לפני הכניסה לנגן (lessonPreload), ולכן המשחק הראשון לא מתחיל אותו שוב ולא מחכה לרשת */
@@ -129,12 +144,28 @@ export function usePlaySession(questId: string | undefined, playKey = 0, started
     challengeEnd: (sceneId, outcome) => { liveCtx.current.sceneId = sceneId; beat('challenge_end', outcome) },
   }), [beat])
 
+  /* המזהה שאליו המקום נשמר: ה-session, או "אורח" לתלמיד אורח. בלי אף אחד (מורה בתצוגה מקדימה, מבקר) לא נשמר כלום */
+  /* המקום נשמר מקומית, ולתלמיד עם session גם בשרת (קריאה קטנה אחת לכל מעבר עמוד, כמו הדופק החי): כך הפורטל בבית של
+     התלמיד יודע מאיפה ממשיכים גם אם הלשונית נסגרה באמצע, וגם במחשב אחר השיעור ממשיך מאותו עמוד, עם אותו תיק */
   const saveResume = useCallback((s: ResumeState) => {
-    if (!questId || !sessionIdRef.current) return
-    saveResumeLocal(questId, { sessionId: sessionIdRef.current, ...s })
+    const sid = sessionIdRef.current
+    const id = sid ?? (isGuestStudent() ? GUEST_RESUME_ID : null)
+    if (!questId || !id) return
+    saveResumeLocal(questId, { sessionId: id, ...s })
+    if (sid && !doneRef.current) void saveProgress(sid, progressOf(s), false)
+  }, [questId])
+
+  const pause = useCallback(async (s: ResumeState): Promise<void> => {
+    const sid = sessionIdRef.current
+    const id = sid ?? (isGuestStudent() ? GUEST_RESUME_ID : null)
+    if (questId && id) saveResumeLocal(questId, { sessionId: id, ...s })
+    doneRef.current = true /* אחרי היציאה אין עוד פעימות מהמסך הזה */
+    if (sid) await saveProgress(sid, progressOf(s), true)
   }, [questId])
 
   const complete = useCallback(async (analytics: GameAnalytics, totalScore: number, crystalsFull: number, finished: boolean): Promise<void> => {
+    /* השיעור נגמר: אין יותר מקום להמשיך ממנו (גם לאורח, שאין לו session) */
+    if (questId) clearResumeLocal(questId)
     const sid = sessionIdRef.current
     if (!sid) return
     const payload: CompletePayload = {
@@ -169,9 +200,8 @@ export function usePlaySession(questId: string | undefined, playKey = 0, started
     } catch { payload.answers = [] }
     doneRef.current = true /* אחרי ה-complete אין עוד פעימות (והשרת ממילא מתעלם מסשן שהושלם) */
     /* רקעי — לא ממתינים, לא חוסם את מסך הסיכום */
-    if (questId) clearResumeLocal(questId)
     await completeSession(sid, payload)
   }, [questId])
 
-  return { ...state, saveResume, complete, live: state.sessionId ? live : undefined }
+  return { ...state, saveResume, pause, complete, live: state.sessionId ? live : undefined }
 }

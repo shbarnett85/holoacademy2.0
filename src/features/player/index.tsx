@@ -40,7 +40,7 @@ export default function Player() {
   /* מחזור חיי ה-session — start בתחילה, complete מרוכז בסיום (best-effort) */
   /* "שחקו שוב": מספר המשחק הנוכחי. מעלה אותו → session חדש ומנוע חדש */
   const [playKey, setPlayKey] = useState(0)
-  const { sessionId, initialState, settled, saveResume, complete, variantGameData, live, effectsLevel } = usePlaySession(questId, playKey, pre)
+  const { sessionId, initialState, settled, saveResume, pause, complete, variantGameData, live, effectsLevel } = usePlaySession(questId, playKey, pre)
   const playAgain = useCallback((saved: Promise<void> | null) => {
     /* מחכים שהמשחק הקודם יישמר (עד 4 שניות), כדי שהשרת יזהה את החדש כמשחק חוזר */
     const timeout = new Promise<void>((resolve) => { window.setTimeout(resolve, 4000) })
@@ -124,6 +124,10 @@ export default function Player() {
   }
 
   const effectiveGameData = (variantGameData as GameData | null) ?? quest.game_data
+  /* נכנסו ממסך הבחירה, והשיעור ממשיך מעמוד שאחרי מסך הפתיחה: שם הייתה צלילה לפורטל (ולא החלפת ממשק אל מסך הפתיחה),
+     ולכן הכניסה ממשיכה אותה, עם חור התולעת (resumeDive). כניסה רגילה ממסך הבחירה: מיד, בלי מעבר */
+  const fromPicker = !!pre && playKey === 0
+  const resumeDive = fromPicker && !!initialState && initialState.currentSceneId !== effectiveGameData.entrySceneId
 
 
   return (
@@ -136,7 +140,8 @@ export default function Player() {
       <GameScreen
         key={playKey}
         questId={questId}
-        instantStart={!!pre && playKey === 0}
+        instantStart={fromPicker && !resumeDive}
+        resumeDive={resumeDive}
         hasSession={!!sessionId}
         effectsLevel={effectsLevel}
         onPlayAgain={playAgain}
@@ -144,6 +149,7 @@ export default function Player() {
         questTitle={quest.title}
         initialState={initialState}
         saveResume={saveResume}
+        onPause={pause}
         onComplete={(analytics, totalScore, crystalsFull, finished) => {
           /* תלמיד אורח: אין session ואין שמירה בשרת. מה שסיים נשמר בלשונית, כדי שהפורטל יציג "הושלם" והגבישים */
           if (finished && questId) recordGuestResult(questId, crystalsFull)
