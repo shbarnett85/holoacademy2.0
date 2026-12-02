@@ -76,6 +76,17 @@
 .entry-logo { display: flex; justify-content: center; align-self: center; margin-top: -14px; --entry-logo-h: 64px; }
 /* סגירה של חלון כניסה: איקס בעיגול בפינת החלון, באותו גודל כמו הכפתור "?" (.home4-where) */
 .entry-panel { position: relative; }
+/* כניסה לחלונות הכניסה (shared/ui/entryMotion.ts; לבקשת המשתמש: פשוט, חלק וקצר, בלי חיתוך): ההכהיה בדהייה, והחלון בדהייה
+   ועלייה קטנה. EntryShell: data-entry-in; חלון קוד הכיתה בעמוד הפתיחה: .entry-in-scrim / .entry-in-pop.
+   תנועה מופחתת: דהייה בלבד */
+[data-entry-in] > .entry-scrim, .entry-in-scrim { animation: entry-scrim-in .22s ease-out both; }
+[data-entry-in] .entry-dialog, .entry-in-pop { animation: entry-pop-in .3s cubic-bezier(.2, .9, .3, 1) both; }
+@keyframes entry-scrim-in { from { opacity: 0; } }
+@keyframes entry-pop-in { from { opacity: 0; transform: translateY(14px) scale(.97); } }
+@keyframes entry-fade-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  [data-entry-in] .entry-dialog, .entry-in-pop { animation: entry-fade-in .18s ease-out both; }
+}
 .entry-close.holo-button { position: absolute; top: 12px; inset-inline-end: 12px; display: grid; place-items: center; width: 50px; height: 50px; min-height: 0; padding: 0; border-radius: 50%; }
 @media (max-height: 700px) {
   .entry-logo { --entry-logo-h: 44px; margin-top: -8px; }

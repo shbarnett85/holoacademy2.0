@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { entryOpensFresh, holdEntryOpen } from './entryMotion'
 import Home from '../../features/home'
 import BrandLogo from './BrandLogo'
 
@@ -22,6 +23,9 @@ export default function EntryShell({ children, onClose }: { children: ReactNode;
   const prevFocus = useRef<HTMLElement | null>(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
+  /* החלון נפתח מעל הדף (ולא שלב נוסף בזרימה): שכבת ההכהיה והחלון נכנסים בדהייה (entryMotion.ts) */
+  const [fresh] = useState(entryOpensFresh)
+  useEffect(() => holdEntryOpen(), [])
 
   useEffect(() => {
     prevFocus.current = document.activeElement as HTMLElement | null
@@ -46,7 +50,7 @@ export default function EntryShell({ children, onClose }: { children: ReactNode;
   }, [])
 
   return (
-    <div dir="rtl" style={{ position: 'fixed', inset: 0, overflow: 'hidden', fontFamily: 'var(--font-display)' }}>
+    <div dir="rtl" data-entry-in={fresh ? '' : undefined} style={{ position: 'fixed', inset: 0, overflow: 'hidden', fontFamily: 'var(--font-display)' }}>
       {/* הדף הראשי — חי, מוקפא לאינטראקציה ולפוקוס */}
       <div aria-hidden ref={(el) => { el?.setAttribute('inert', '') }} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 0 /* stacking context — כולא את ה-z-index הפנימיים של הבית מתחת לשכבה */ }}>
         <Home />
@@ -56,7 +60,7 @@ export default function EntryShell({ children, onClose }: { children: ReactNode;
       {/* החלון — ממורכז; קליקים בתוכו לא זולגים לשכבת הסגירה */}
       <div style={{ position: 'absolute', inset: 0, zIndex: 2, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, pointerEvents: 'none' }}>
         {/* הריפוד בימין ולמטה משאיר מקום לצל הקשיח של החלון (אחרת overflow חותך אותו) */}
-        <div ref={panelRef} role="dialog" aria-modal="true" style={{ pointerEvents: 'auto', maxHeight: '94vh', maxWidth: '100%', overflowY: 'auto', borderRadius: 22, padding: '0 8px 8px 0' }}>
+        <div ref={panelRef} role="dialog" aria-modal="true" className="entry-dialog" style={{ pointerEvents: 'auto', maxHeight: '94vh', maxWidth: '100%', overflowY: 'auto', borderRadius: 22, padding: '0 8px 8px 0' }}>
           {children}
         </div>
       </div>

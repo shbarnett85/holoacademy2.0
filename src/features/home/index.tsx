@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { holdEntryOpen } from '../../shared/ui/entryMotion'
 import { useNavigate } from 'react-router-dom'
 import { trackFunnel } from '../../shared/lib/funnel'
 import BrandIcon from '../../shared/ui/BrandIcon'
@@ -115,6 +116,8 @@ export default function Home() {
   }
 
   /* ‏Escape סוגר את מודאל קוד-הכיתה — אותה התנהגות כמו כל חלונות הכניסה */
+  /* חלון קוד הכיתה פתוח: המסך הבא בזרימה (מי את/ה?, EntryShell) ממשיך אותו ולא נכנס שוב בדהייה */
+  useEffect(() => (showCodeModal ? holdEntryOpen() : undefined), [showCodeModal])
   useEffect(() => {
     if (!showCodeModal) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setShowCodeModal(false); setClassCode('') } }
@@ -242,12 +245,14 @@ export default function Home() {
       )}
 
       {/* מודאל קוד כיתה */}
+      {/* החלון נכנס בדהייה (index.css: entry-in); המסך שאחריו בזרימה (מי את/ה?) לא נכנס שוב (entryMotion.ts) */}
       {showCodeModal && (
         <div
-          className="fixed inset-0 flex items-center justify-center"
+          className="fixed inset-0 flex items-center justify-center entry-in-scrim"
           style={{ zIndex: 100, ...modalBackdrop }}
           onClick={() => { setShowCodeModal(false); setClassCode('') }}
         >
+          <div className="entry-in-pop">
           <div
             className="entry-panel"
             onClick={(e) => e.stopPropagation()}
@@ -288,6 +293,7 @@ export default function Home() {
               כניסת אורחים
             </button>
             <div style={{ marginTop: 8, fontSize: 14, color: 'var(--color-muted)', lineHeight: 1.5 }}>בלי קוד כיתה: שיעורים לדוגמה, וההתקדמות לא נשמרת</div>
+          </div>
           </div>
         </div>
       )}
