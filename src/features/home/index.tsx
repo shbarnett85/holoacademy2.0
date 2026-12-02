@@ -55,7 +55,7 @@ const reduceMotion =
 const STEPS: { n: string; icon: 'doc' | 'crystal' | 'chart'; title: string; text: string; fill: string }[] = [
   { n: '1', icon: 'doc', title: 'מתארים חומר לימוד', text: 'המורה כותב במשפט-שניים מה ללמד — כל מקצוע, כל שכבה.', fill: 'var(--color-human-soft)' },
   { n: '2', icon: 'crystal', title: 'ד״ר הולו יוצר הרפתקה', text: 'סצנות, אתגרים ותמונות מותאמים לגיל ולרמת הקריאה — תוך דקות.', fill: 'var(--color-machine)' },
-  { n: '3', icon: 'chart', title: 'משחקים — והמורה רואה', text: 'כניסה בקוד אישי, רמת אתגר מותאמת לכל תלמיד, ותובנות בזמן אמת.', fill: 'var(--color-surface)' },
+  { n: '3', icon: 'chart', title: 'משחקים — והמורה רואה', text: 'התלמידים נכנסים עם קוד אישי, משחקים בלומדה מותאמת אישית להם, והמורה מקבל משוב מיידי על הישגיהם.', fill: 'var(--color-surface)' },
 ]
 
 /* כמה זמן שיעור אחד מוצג בפורטל לפני שהוא מתחלף */
