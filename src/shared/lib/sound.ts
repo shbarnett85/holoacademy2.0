@@ -23,6 +23,10 @@ const FILES: Partial<Record<SoundName, string>> = {
   type: '/sounds/type.wav',
 }
 
+/* נטענים מראש רק הצלילים שמתנגנים היום מקובץ: היציאה מהמעבדה וחור התולעת (כ-350KB במקום כ-600KB).
+   שאר הקבצים נטענים בפעם הראשונה שמבקשים אותם, ועד אז מתנגן הצליל המסונתז. */
+const PRELOAD: SoundName[] = ['portal', 'wormhole']
+
 /* ארוכים — ניגון יחיד שמתאפס אם מופעל שוב לפני שנגמר */
 const LONG = new Set<SoundName>(['win', 'fusion', 'portal', 'wormhole'])
 
@@ -69,9 +73,14 @@ function getCtx(): AudioContext | null {
 /* קונטקסט השמע המשותף — גם הצלילים המסונתזים של תחושת המשחק משתמשים בו */
 export const getAudioContext = (): AudioContext | null => getCtx()
 
+/* קבצים שהטעינה שלהם כבר התחילה (גם אם נכשלה): כל קובץ מתבקש פעם אחת */
+const requested = new Set<SoundName>()
+
 async function decodeOne(name: SoundName, ac: AudioContext) {
   const url = FILES[name]
   if (!url) return /* אין קובץ (למשל click) → סינתזה בלבד */
+  if (requested.has(name)) return
+  requested.add(name)
   try {
     const res = await fetch(url)
     if (!res.ok) return /* 404 → יישאר ללא buffer → fallback סינתטי בזמן ניגון */
@@ -80,13 +89,20 @@ async function decodeOne(name: SoundName, ac: AudioContext) {
   } catch { /* כשל → fallback סינתטי */ }
 }
 
-/* preload כל הקבצים פעם אחת */
+/* כשהדפדפן פנוי (ולכל היותר אחרי 2 שניות): הורדת הצלילים לא מתחרה בקוד, בגופנים ובתמונות של המסך הראשון */
+function whenIdle(run: () => void) {
+  const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback
+  if (ric) ric(run, { timeout: 2000 })
+  else window.setTimeout(run, 300)
+}
+
+/* preload של הצלילים שב-PRELOAD, פעם אחת */
 export function initSound() {
   if (!isBrowser || preloadStarted) return
   preloadStarted = true
   const ac = getCtx()
   if (!ac) return
-  ;(Object.keys(FILES) as SoundName[]).forEach((name) => { void decodeOne(name, ac) })
+  whenIdle(() => { PRELOAD.forEach((name) => { void decodeOne(name, ac) }) })
 }
 
 /* התעוררות ב-user-gesture ראשון (autoplay policy) — מאזין חד-פעמי */
@@ -196,7 +212,11 @@ function synth(name: SoundName) {
 /* הניגון בפועל — מניח ש-ac כבר 'running'. buffer אם נטען, אחרת fallback סינתטי. */
 function renderSound(name: SoundName, ac: AudioContext) {
   const buf = buffers[name]
-  if (!buf) { synth(name); return } /* אין buffer (חסר/נכשל/בלי קובץ) → סינתזה */
+  if (!buf) {
+    synth(name) /* אין buffer (חסר/נכשל/בלי קובץ/עוד לא נטען) → סינתזה */
+    void decodeOne(name, ac) /* קובץ שלא נטען מראש נטען עכשיו, לפעם הבאה */
+    return
+  }
   try {
     if (LONG.has(name)) {
       const prev = activeLong[name]

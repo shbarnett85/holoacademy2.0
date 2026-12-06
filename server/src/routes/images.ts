@@ -12,6 +12,7 @@ import { AppError } from '../middleware/errors.js'
 import { DR_HOLO_PLACEHOLDER, drHoloWithExpression } from '../prompts/constants.js'
 import { isEstablishingScene, needsSceneImage } from '../lib/questSchemas.js'
 import { requireCreator, ensureQuestAccess } from '../lib/creatorAccess.js'
+import { rateLimitByUser } from '../middleware/rateLimit.js'
 import { COVER_SCENE_ID, COVER_SUFFIX, writeCoverPrompt } from '../lib/lessonCover.js'
 
 export const imagesRouter = Router()
@@ -218,16 +219,21 @@ async function runPool<T>(tasks: (() => Promise<T>)[], concurrency: number): Pro
   await Promise.all(Array.from({ length: Math.min(concurrency, tasks.length) }, worker))
 }
 
+/* הגבלת קצב ליצירת תמונות (כל תמונה היא קריאה בתשלום): לפי משתמש, ולמורה אורח ולמבקר בלי חשבון לפי IP.
+   המספרים רחבים בכוונה, כדי שלא יפריעו לשימוש רגיל או להשתלמות של מורים מאותה רשת; זו בלימה של לולאה, לא תקציב. */
+const GENERATE_PER_MIN = 10
+const REGENERATE_PER_MIN = 20
+
 /* POST /api/quests/:id/regenerate-image — יצירה מחדש של תמונה בודדת
    body: { sceneId, kind?: 'scene' | 'item' } */
-imagesRouter.post('/:id/regenerate-image', requireCreator, async (req, res, next) => {
+imagesRouter.post('/:id/regenerate-image', requireCreator, rateLimitByUser('regenerate-image', REGENERATE_PER_MIN), async (req, res, next) => {
   try {
     const { sceneId, kind = 'scene' } = req.body as { sceneId?: string; kind?: 'scene' | 'item' }
     if (!sceneId) throw new AppError(400, 'חסר sceneId')
 
     const { data: quest, error } = await supabaseAdmin
       .from('quests')
-      .select('id, title, art_style, game_data, created_by')
+      .select('id, title, art_style, game_data, created_by, anon_id')
       .eq('id', req.params.id)
       .single()
 
@@ -292,13 +298,13 @@ imagesRouter.post('/:id/regenerate-image', requireCreator, async (req, res, next
    body אופציונלי: { style?, regenerateAll? } — "צור תמונות מחדש": יצירה-מחדש של *כל*
    התמונות בסגנון אמנותי חדש (המורה בוחר מתוך ששת הסגנונות). הסגנון נשמר ל-art_style
    כך שגם regenerate-image עתידי של סצנה בודדת ישתמש בו. */
-imagesRouter.post('/:id/generate-images', requireCreator, async (req, res, next) => {
+imagesRouter.post('/:id/generate-images', requireCreator, rateLimitByUser('generate-images', GENERATE_PER_MIN), async (req, res, next) => {
   try {
     const { style, regenerateAll } = (req.body ?? {}) as { style?: string; regenerateAll?: boolean }
 
     const { data: quest, error } = await supabaseAdmin
       .from('quests')
-      .select('id, title, art_style, game_data, created_by')
+      .select('id, title, art_style, game_data, created_by, anon_id')
       .eq('id', req.params.id)
       .single()
 

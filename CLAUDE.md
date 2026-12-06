@@ -79,6 +79,15 @@
 - ה-Vite מפנה `/api/*` ל-3001.
 - הרצה דרך `.claude/launch.json` (preview tools).
 
+## תיקוני סקירה (דצמבר 2026)
+
+- **`await` לבדיקת גישה**: בנתיב קיצור הסצנה (`POST /quests/:id/scene/:sceneId/shorten`) `ensureQuestAccess` נקראה בלי `await`: הנתיב המשיך גם כשהגישה נדחתה (קיצור לשיעור של מישהו אחר), והדחייה שלא נתפסה סיימה את התהליך. תוקן. הבדיקה (`quests.shorten.test.ts`) מדמה עכשיו את הפונקציה כאסינכרונית, כמו האמיתית; לפני כן היא עברה גם עם הבאג. `index.ts` רושם `unhandledRejection` ללוג במקום ליפול. כלל lint חדש לשרת: `@typescript-eslint/no-floating-promises` (`eslint.config.js`); קריאה מכוונת בלי המתנה מסומנת ב-`void`.
+- **תמונות למבקר בלי חשבון**: `routes/images.ts` לא שלף את `anon_id`, ולכן `generate-images` ו-`regenerate-image` החזירו 403 לכל שיעור שנוצר בלי הרשמה. תוקן (`images.anon.test.ts`). לשני הנתיבים נוספה הגבלת קצב (`rateLimitByUser`: 10 ו-20 בקשות לדקה; מורה אורח ומבקר בלי חשבון לפי IP). זו בלימה של לולאה, לא תקציב: תקרה יומית לקריאות בתשלום עדיין חסרה.
+- **מטמון**: `lib/staticFiles.ts` (`serveClient`) מגיש את `/assets` (הקבצים של Vite, עם hash בשם) עם `max-age` של שנה ו-`immutable`. `index.html` וקבצי `public` נבדקים מול השרת בכל ביקור, כמו קודם, ולכן קובץ שהוחלף באותו שם נראה מיד אחרי דיפלוי (`staticFiles.test.ts`).
+- **צלילים**: נטענים מראש רק `portal` ו-`wormhole` (`PRELOAD` ב-`shared/lib/sound.ts`), וכשהדפדפן פנוי. קובץ אחר נטען בפעם הראשונה שמבקשים אותו, ועד אז מתנגן הצליל המסונתז.
+- **ספלאש**: קישור ישיר לשיעור (`/play/:id`) נפתח בלי הספלאש. בשאר הכתובות: פעם אחת לכל לשונית, כמו קודם.
+- **נמחקו** (נשארו בהיסטוריה של git): 18 הקבצים של הדמות הקודמת של ד"ר הולו (`public/dr-holo/<mood>.mp4` ו-`.webp`; התיקייה `v2` נשארה), חמישה קובצי צליל שלא הייתה אליהם הפניה, `src/shared/lib/supabase.ts` והתלות `@supabase/supabase-js` של הקליינט (הקליינט פונה רק ל-`/api`; לשרת תלות משלו). `server/src/scripts/genDrHoloAssets.ts` ו-`genDrHoloClip.ts` עובדים מול הקבצים שנמחקו, ו-`e2e/gameFeel/holoVideo.ts` נכתב לדמות הקודמת. מה שכתוב בהמשך הקובץ על "נכסי הדמות הקודמת" ב-`public/dr-holo/` אינו תקף עוד.
+
 ## הזדהות (שתי מערכות נפרדות)
 
 - **תלמיד = PIN דרך השרת**: בחירת תלמיד + PIN → `POST /api/auth/student-login` מנפיק JWT עצמי (jsonwebtoken). אין Supabase Auth לתלמידים.

@@ -28,7 +28,8 @@ vi.mock('../lib/creatorAccess.js', async () => {
   const { AppError } = await import('../middleware/errors.js')
   return {
     requireCreator: (req: { staff?: unknown }, _res: unknown, next: () => void) => { req.staff = { userId: 'u-1', role: 'teacher' }; next() },
-    ensureQuestAccess: (_req: unknown, quest: { created_by?: string | null }) => { if (quest.created_by !== 'u-1') throw new AppError(403, 'אין הרשאה') },
+    /* אסינכרונית, כמו הפונקציה האמיתית: נתיב שקורא לה בלי await לא עוצר בדחייה, והבדיקה של 403 נכשלת */
+    ensureQuestAccess: async (_req: unknown, quest: { created_by?: string | null }) => { if (quest.created_by !== 'u-1') throw new AppError(403, 'אין הרשאה') },
     readAnonId: () => null,
   }
 })

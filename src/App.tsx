@@ -60,8 +60,9 @@ function Loader() {
 }
 
 export default function App() {
-  /* ספלאש פתיחה — פעם אחת לכל טעינת לשונית (sessionStorage), לא בכל ניווט */
-  const [splashDone, setSplashDone] = useState(() => sessionStorage.getItem('holo_splash_seen') === '1')
+  /* ספלאש פתיחה — פעם אחת לכל טעינת לשונית (sessionStorage), לא בכל ניווט.
+     קישור ישיר לשיעור (/play/:id, למשל מוואטסאפ) נפתח ישר בשיעור, בלי הספלאש. */
+  const [splashDone, setSplashDone] = useState(() => sessionStorage.getItem('holo_splash_seen') === '1' || window.location.pathname.startsWith('/play/'))
 
   /* סאונד: preload + צליל קליק גלובלי על כל הכפתורים בכל האפליקציה (מורה/תלמיד/משחק) */
   useEffect(() => { initSound(); installGlobalClickSound() }, [])

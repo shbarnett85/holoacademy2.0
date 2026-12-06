@@ -36,7 +36,7 @@ export function ensureAnonId(req: Request, res: Response): string {
 
 /* מורה מחובר (Bearer) → מסלול הצוות הרגיל; אחרת — זהות אנונימית מהעוגייה */
 export function requireCreator(req: Request, res: Response, next: NextFunction): void {
-  if (req.headers.authorization) { requireStaff(req, res, next); return }
+  if (req.headers.authorization) { void requireStaff(req, res, next); return }
   req.anonId = ensureAnonId(req, res)
   next()
 }

@@ -24,7 +24,14 @@ import { createAiSummaryDeps } from './lib/aiSummary/deps.js'
 import { libraryRouter } from './routes/library.js'
 import { funnelRouter } from './routes/funnel.js'
 import { errorHandler } from './middleware/errors.js'
-import { info } from './lib/log.js'
+import { info, error as logError } from './lib/log.js'
+import { serveClient } from './lib/staticFiles.js'
+
+/* דחייה של promise שאף אחד לא תפס (למשל קריאה אסינכרונית בלי await בתוך נתיב): ברירת המחדל של Node היא
+   לסיים את התהליך, כלומר בקשה אחת מפילה את השרת לכל המשתמשים. רושמים ללוג וממשיכים לשרת. */
+process.on('unhandledRejection', (reason) => {
+  logError('[process] unhandledRejection:', reason instanceof Error ? (reason.stack ?? reason.message) : reason)
+})
 
 const app = express()
 
@@ -98,7 +105,7 @@ if (process.env.NODE_ENV === 'production') {
     }
   })
 
-  app.use(express.static(distPath))
+  serveClient(app, distPath)
   app.get('{*path}', (_req, res) => res.sendFile(path.join(distPath, 'index.html')))
 }
 

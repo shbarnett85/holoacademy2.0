@@ -19,4 +19,13 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  /* שרת: promise שלא מחכים לו (בלי await ובלי void מפורש) הוא שגיאה.
+     בדיקת הרשאה אסינכרונית שנקראת בלי await לא עוצרת את הנתיב, והדחייה שלה מפילה את התהליך. */
+  {
+    files: ['server/src/**/*.ts'],
+    languageOptions: {
+      parserOptions: { project: './server/tsconfig.json', tsconfigRootDir: import.meta.dirname },
+    },
+    rules: { '@typescript-eslint/no-floating-promises': 'error' },
+  },
 ])
