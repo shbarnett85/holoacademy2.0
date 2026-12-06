@@ -4,6 +4,7 @@ import { supabaseAdmin } from '../lib/supabase.js'
 import { AppError } from '../middleware/errors.js'
 import { requireSuperAdmin } from '../middleware/staffAuth.js'
 import { hasQuestReports, hasFictitious, hasApprovalStatus } from '../lib/activeColumn.js'
+import { paidBudgetStatus } from '../lib/paidBudget.js'
 
 /* כל ה-routes כאן מוגנים ב-requireSuperAdmin (role=super_admin בלבד) */
 export const adminRouter = Router()
@@ -394,12 +395,14 @@ adminRouter.get('/gen-stats', async (_req, res, next) => {
       if (r.event === 'claim') { claimedActors.add(r.actor_id); continue }
       const day = r.created_at.slice(0, 10)
       const d = days.get(day) ?? { count: 0, costAgorot: 0, anon: 0, registered: 0, guest: 0 }
-      d.count++
+      /* העלות: כל הפעולות בתשלום (שיעורים, תמונות, גרסאות אישיות ועוד). הספירה: שיעורים חדשים בלבד */
       d.costAgorot += r.est_cost_agorot ?? 0
+      days.set(day, d)
+      if (r.event !== 'generate') continue
+      d.count++
       if (r.actor_type === 'anon') { d.anon++; anonActors.add(r.actor_id) }
       else if (r.actor_type === 'guest') d.guest++
       else d.registered++
-      days.set(day, d)
     }
     const conversion = anonActors.size > 0
       ? [...claimedActors].filter((a) => anonActors.has(a)).length / anonActors.size
@@ -408,6 +411,8 @@ adminRouter.get('/gen-stats', async (_req, res, next) => {
       days: [...days.entries()].map(([date, d]) => ({ date, ...d })).sort((a, b) => b.date.localeCompare(a.date)),
       anonConversion: conversion,
       anonActors: anonActors.size,
+      /* התקרה היומית: כמה נוצל היום מתוך כל תקרה (lib/paidBudget.ts) */
+      budget: paidBudgetStatus(),
     })
   } catch (err) {
     next(err)

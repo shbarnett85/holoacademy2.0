@@ -23,6 +23,7 @@ import { hasCanShare } from '../lib/activeColumn.js'
 import { linkFocusedLesson } from '../lib/focusedLink.js'
 import { requireCreator, ensureQuestAccess, readAnonId } from '../lib/creatorAccess.js'
 import { verifyTurnstile, checkRateLimit, acquireFlight, releaseFlight, logGeneration, clientIp } from '../lib/genGuard.js'
+import { chargePaid, PAID_COST, variantUnits } from '../lib/paidBudget.js'
 import { demoVariantSnapshot } from '../lib/demoAnalytics.js'
 import jwt from 'jsonwebtoken'
 import { hasQuestSubject, hasQuestSubjectId, hasPublicQuests, hasQuestVariants, hasQuestGrade, hasQuestThumb, hasAssignmentDueAt, isSchemaMissingError } from '../lib/activeColumn.js'
@@ -36,10 +37,11 @@ import { loadEffectiveProfile } from '../lib/profileCalibration.js'
 import { debug, info, warn, error as logError } from '../lib/log.js'
 /* המודולים שפוצלו מהקובץ הזה (E4) — סכמות/קריאות-מודל/בטיחות/בדיקת-עובדות/וריאציות */
 import { applyLabPolicy, extractJson, validateGameData, repairRawPuzzles, checkAnswerConsistency, healStaleFactCheck, collectOpenWarnings, shuffleAnswerPositions, generateRequestSchema, type GameData } from '../lib/questSchemas.js'
-import { callClaude, callHaiku } from '../lib/claudeCalls.js'
+import { callClaude, callHaiku, generationModel } from '../lib/claudeCalls.js'
 import { runInputSafetyCheck, runOutputSafetyCheck, logContentSafety, SAFETY_BLOCK_MESSAGE, SAFETY_TECH_MESSAGE } from '../lib/contentSafety.js'
 import { runFactCheck, scopedFactFix, factWarning, factCheckInBackground, type FactCheckMeta } from '../lib/factCheck.js'
-import { rephraseForAddress, buildStudentVariant } from '../lib/questVariants.js'
+import { rephraseForAddress } from '../lib/questVariants.js'
+import { prepareVariant, type VariantResult } from '../lib/variantShare.js'
 import { enforceSceneFit, analyzeQuest, bandOfGameData, type FitStats } from '../lib/sceneFit.js'
 import { fixStudentAddress } from '../lib/studentAddress.js'
 import { proposeSceneShortening } from '../lib/sceneShorten.js'
@@ -328,8 +330,10 @@ questsRouter.post('/:id/personalize', requireStaff, requireCanShare, async (req,
   }
 })
 
-/* POST /api/quests/:id/variant — יצירת/עדכון וריאציה מותאמת-תלמיד.
-   דורש בעלות על ההדמיה. טוען פרופיל+מגדר התלמיד, מתאים ושומר ב-quest_variants.
+/* POST /api/quests/:id/variant — יצירת/עדכון הגרסה של תלמיד.
+   דורש בעלות על השיעור. טוען את הרמות של התלמיד (טקסט, ולכל סוג אתגר), מרכיב גרסה ושומר ב-quest_variants.
+   הגרסה מורכבת מחלקים שנכתבים פעם אחת לכל רמה ומשותפים בין התלמידים (lib/variantShare.ts):
+   תלמיד שכל החלקים שלו כבר נכתבו מקבל גרסה בלי קריאה למודל ובלי חיוב.
    עמיד לחוסר הטבלה (hasQuestVariants). */
 const variantSchema = z.object({ studentId: z.string().uuid() })
 
@@ -384,8 +388,19 @@ questsRouter.post('/:id/variant', requireStaff, requireCanShare, async (req, res
     })
     /* ── /DIAG ── */
 
-    const variantData = await buildStudentVariant(quest.game_data as GameData, textLevel, form, perPuzzleLevel, moralLevel)
-    const snapshot = { textLevel, perPuzzleLevel }
+    const job = await prepareVariant(String(questId), quest.game_data as GameData, { textLevel, perPuzzleLevel, moralLevel })
+    let built: VariantResult
+    try {
+      /* תקרה יומית: מחויב רק מה שהבקשה הזאת כותבת בעצמה. גרסה שכל החלקים שלה כבר נכתבו לא עולה דבר */
+      await chargePaid(req, 'variant', { units: variantUnits(job.toMake), questId: String(questId) })
+      built = await job.run()
+    } finally {
+      job.release() /* החיוב נדחה או שמשהו נפל: מי שמחכה לחלקים שנתפסו ממשיך בלעדיהם */
+    }
+    const variantData = built.gameData
+    /* parts: אילו חלקים שנכתבו השורה הזאת מחזיקה, כדי שתהליך חדש יוכל להשתמש בהם שוב */
+    const snapshot = { textLevel, perPuzzleLevel, moralLevel, parts: built.parts }
+    debug('[variant:built]', { studentId, made: built.made, shared: built.shared })
 
     const hasTable = await hasQuestVariants()
     debug('[variant:save]', { hasTable, studentId })
@@ -397,7 +412,7 @@ questsRouter.post('/:id/variant', requireStaff, requireCanShare, async (req, res
       if (error) logError('[variant] שמירה נכשלה:', error.message)
     }
 
-    res.json({ ok: true, variantGameData: variantData, profileSnapshot: snapshot, persisted: hasTable })
+    res.json({ ok: true, variantGameData: variantData, profileSnapshot: snapshot, persisted: hasTable, made: built.made, shared: built.shared })
   } catch (err) {
     next(err)
   }
@@ -487,8 +502,11 @@ questsRouter.post('/:id/review-quest', requireStaff, async (req, res, next) => {
       created_by: req.staff!.userId,
       ...inheritedSubject.fields,
     }
+    /* תקרה יומית: שיעור חזרה הוא שיעור חדש (התמונות ממוחזרות, ולכן בלי מקום שמור לתמונות) */
+    const paid = await chargePaid(req, 'lesson', { defer: true })
     const { data: created, error: insErr } = await supabaseAdmin.from('quests').insert(stub).select('id').single()
     if (insErr || !created) throw new AppError(500, 'יצירת שיעור החזרה נכשלה: ' + (insErr?.message ?? ''))
+    paid.record(created.id)
 
     /* מחזירים מיד — היצירה רצה ברקע (הקליינט עושה polling ל-GET /:id) */
     res.status(201).json({ questId: created.id, title: reviewTitle, weakConcepts: concepts.length })
@@ -760,6 +778,7 @@ questsRouter.post('/:id/scene/:sceneId/shorten', requireCreator, rateLimitByUser
     const scene = gd.scenes?.find((s) => s.id === req.params.sceneId)
     if (!scene) throw new AppError(404, 'סצנה לא נמצאה')
     const probe = { ...scene, ...(body.data.narrative !== undefined ? { narrative: body.data.narrative } : {}), ...(body.data.drHoloDialog !== undefined ? { drHoloDialog: body.data.drHoloDialog } : {}) }
+    await chargePaid(req, 'shorten', { questId: quest.id })
     res.json(await proposeSceneShortening(probe, { level: gd.readingScale ?? 10 }))
   } catch (err) {
     next(err)
@@ -919,7 +938,7 @@ questsRouter.patch('/:id', requireCreator, async (req, res, next) => {
    (runFactCheck, Haiku) ומחיל את התיקונים שזוהו (scopedFactFix) — אותם תיקונים המופיעים
    ב"אזהרות מבנה". שומר את ה-game_data המעודכן ומחזיר אותו + מספר הסצנות שתוקנו + אזהרות
    שנותרו (אם נשארו). דורש בעלות. */
-questsRouter.post('/:id/refine', requireCreator, async (req, res, next) => {
+questsRouter.post('/:id/refine', requireCreator, rateLimitByUser('refine', 6), async (req, res, next) => {
   try {
     const { data: quest, error } = await supabaseAdmin
       .from('quests')
@@ -929,6 +948,7 @@ questsRouter.post('/:id/refine', requireCreator, async (req, res, next) => {
     if (error || !quest?.game_data) throw new AppError(404, 'שיעור לא נמצא')
     await ensureQuestAccess(req, quest as { created_by?: string | null; anon_id?: string | null })
 
+    await chargePaid(req, 'refine', { questId: quest.id })
     const gameData = quest.game_data as GameData
     const fc = await runFactCheck(gameData)
     let correctedSceneIds: string[] = []
@@ -958,11 +978,11 @@ questsRouter.post('/:id/refine', requireCreator, async (req, res, next) => {
    generating=true בזמן היצירה; genError=הודעה אם נכשלה; genMeta=warnings/hub בסיום. */
 interface GenMeta { warnings?: string[]; hub?: HubInfo | null; fit?: FitStats | null; address?: { found: number; fixed: number; remaining: number; keptCharacterSpeech: number } | null }
 
-/* ניתוב היצירה הראשית: Gemini (CONTENT_GEMINI) או Sonnet (callClaude, ברירת מחדל).
+/* ניתוב היצירה הראשית: Gemini (CONTENT_GEMINI) או Sonnet (callClaude, ברירת מחדל; המודל: generationModel, Sonnet 5.5).
    ל-Gemini מקפלים שיחת-retry רב-הודעתית להודעת-user אחת (systemInstruction נפרד),
    תקציב פלט גדול (JSON ארוך + thinking של 2.5). הפלט עובר את **אותה ולידציית schema**. */
 async function genModelCall(messages: { role: 'user' | 'assistant'; content: string }[], system?: string): Promise<string> {
-  if (engineFor('generation') !== 'gemini') return callClaude(messages, system)
+  if (engineFor('generation') !== 'gemini') return callClaude(messages, system, { model: generationModel() })
   const folded = messages.map((m) => (m.role === 'assistant' ? `\n[הפלט הקודם שהחזרת]:\n${m.content}` : m.content)).join('\n\n')
   return callGeminiJSON(system ?? '', folded, 40000)
 }
@@ -1307,7 +1327,9 @@ questsRouter.post('/generate', requireCreator, async (req, res, next) => {
   try {
     const parsed = generateRequestSchema.safeParse(req.body)
     if (!parsed.success) {
-      throw new AppError(400, 'בקשה לא תקינה: ' + parsed.error.message)
+      /* שדה ארוך מדי: ההודעה מהסכמה כתובה למורה; כל שגיאה אחרת היא שגיאת לקוח */
+      const tooBig = parsed.error.issues.find((i) => i.code === 'too_big' && (i.path[0] === 'title' || i.path[0] === 'curriculum'))
+      throw new AppError(400, tooBig ? tooBig.message : 'בקשה לא תקינה: ' + parsed.error.message)
     }
     /* מנוי: מי שהניסיון שלו נגמר ואין לו מנוי לא יוצר שיעורים חדשים (402). רק כשהחיוב מופעל; מבקר בלי חשבון לא נבדק */
     await assertCanCreate(req)
@@ -1315,9 +1337,13 @@ questsRouter.post('/generate', requireCreator, async (req, res, next) => {
        שקוף לחלוטין למשתמש רגיל — אין שום שלב גלוי לפני יצירה. ── */
     const ip = clientIp(req)
     await verifyTurnstile((req.body as { turnstileToken?: string }).turnstileToken, ip)
-    checkRateLimit(actorKey + '|' + ip)
+    /* מורה רשום לפי החשבון; מבקר ומורה אורח לפי כתובת הרשת (העוגייה נמחקת בלחיצה, וחשבון האורח משותף) */
+    checkRateLimit(req.staff && !req.staff.isGuest ? 'u:' + req.staff.userId : 'ip:' + ip)
     acquireFlight(actorKey)
     flightHeld = true
+    /* תקרה יומית: לפני הקריאה הראשונה בתשלום (בדיקת הבטיחות של הקלט). השיעור מחויב עכשיו, וצריך להישאר
+       מקום גם לתמונות שלו (הן מחויבות כשהן נוצרות). הרישום ביומן: אחרי שהשיעור נשמר. */
+    const paid = await chargePaid(req, 'lesson', { headroom: (parsed.data.questLength + 1) * PAID_COST.image, defer: true })
     /* יעדי למידה: המורה שולח טקסט חופשי; השרת מקצה מזהים יציבים (obj_1..) לתיוג האתגרים */
     const objectives = (parsed.data.objectives ?? [])
       .map((t) => t.trim())
@@ -1361,13 +1387,8 @@ questsRouter.post('/generate', requireCreator, async (req, res, next) => {
       void linkFocusedLesson(parsed.data.focusedMisconceptionId, quest.id, req.staff.userId)
     }
 
-    /* ניטור עלויות — כל יצירה נרשמת (אנונימי/צוות/אורח-דמו) */
-    void logGeneration({
-      actorType: req.staff ? (isDemoGuest(req) ? 'guest' : 'staff') : 'anon',
-      actorId: actorKey,
-      ip,
-      questId: quest.id,
-    })
+    /* ניטור עלויות — כל יצירה נרשמת ביומן (אנונימי/צוות/אורח) */
+    paid.record(quest.id)
 
     /* מחזירים מיד — היצירה ממשיכה ברקע; נעילת היצירה-הבודדת משוחררת בסיומה */
     res.status(201).json({ quest, generating: true })

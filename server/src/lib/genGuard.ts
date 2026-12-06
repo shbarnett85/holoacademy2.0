@@ -8,18 +8,20 @@ import { error as logError, warn } from './log.js'
    היצירה פתוחה לכולם — ההגנה היא מפני ניצול אוטומטי, לא מפני מורים:
    1) Cloudflare Turnstile במצב בלתי-נראה (מאומת בשרת לפני קריאת ה-AI) —
       פעיל רק כש-TURNSTILE_SECRET מוגדר; בלי מפתח — מדלגים (dev).
-   2) הגבלת קצב: עד GEN_RATE_LIMIT יצירות בשעה למקור (זהות+IP) — מגבלת
-      מהירות, לא כמות; חריגה מחזירה הודעה ידידותית.
+   2) הגבלת קצב: עד GEN_RATE_LIMIT יצירות בשעה למקור (מורה רשום לפי החשבון; מבקר ומורה
+      אורח לפי כתובת הרשת) — מגבלת מהירות, לא כמות; חריגה מחזירה הודעה ידידותית.
    3) יצירה פעילה אחת בכל רגע לכל זהות (single-flight).
-   4) כל יצירה נרשמת ל-gen_log (ניטור עלויות) + התראה בחציית סף יומי. */
+   4) כל פעולה בתשלום נרשמת ל-gen_log (ניטור עלויות). התקרה היומית וההתראה: lib/paidBudget.ts. */
 
 export const GEN_RATE_LIMIT = 20 /* לשעה, למקור אחד */
 export const EST_COST_AGOROT = 120 /* עלות משוערת ליצירה (AI + תמונות) */
 const FLIGHT_TIMEOUT_MS = 6 * 60_000
 
+/* כתובת הרשת של הלקוח, כפי שהפרוקסי של הפלטפורמה דיווח עליה ('trust proxy' ב-index.ts).
+   לא קוראים את הכותרת X-Forwarded-For ישירות: הערך הראשון בה נשלח מהלקוח, ומי שמשנה אותו
+   בכל בקשה היה מקבל מפתח חדש לכל מגבלה שנשענת עליו. */
 export function clientIp(req: Request): string {
-  const fwd = (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim()
-  return fwd || req.socket.remoteAddress || 'unknown'
+  return req.ip ?? req.socket.remoteAddress ?? 'unknown'
 }
 export function ipHash(ip: string): string {
   return createHash('sha256').update(ip).digest('hex').slice(0, 16)
@@ -73,11 +75,11 @@ export function releaseFlight(key: string): void {
   inFlight.delete(key)
 }
 
-/* ── ניטור עלויות: לוג + התראת סף יומי ── */
-let alertedFor = '' /* תאריך שכבר נשלחה עליו התראה (בזיכרון) */
-
+/* ── ניטור עלויות: יומן הפעולות בתשלום ──
+   event: 'generate' (שיעור חדש), 'claim' (העברת שיעורים לחשבון), ושאר הפעולות בתשלום
+   ('image', 'variant', 'refine', 'enhance', 'shorten', 'objectives'; ראו lib/paidBudget.ts). */
 export async function logGeneration(entry: {
-  event?: 'generate' | 'claim'
+  event?: string
   actorType: 'anon' | 'staff' | 'guest'
   actorId: string
   ip?: string
@@ -93,27 +95,13 @@ export async function logGeneration(entry: {
       quest_id: entry.questId ?? null,
       est_cost_agorot: entry.costAgorot ?? (entry.event === 'claim' ? 0 : EST_COST_AGOROT),
     })
-    if ((entry.event ?? 'generate') === 'generate') void checkDailyCostAlert()
   } catch (err) {
     logError('[genGuard] רישום gen_log נכשל:', err instanceof Error ? err.message : String(err))
   }
 }
 
-async function checkDailyCostAlert(): Promise<void> {
-  const threshold = Number(process.env.COST_ALERT_THRESHOLD_AGOROT ?? 0)
-  if (!threshold) return
-  const today = new Date().toISOString().slice(0, 10)
-  if (alertedFor === today) return
-  const { data } = await supabaseAdmin
-    .from('gen_log')
-    .select('est_cost_agorot')
-    .eq('event', 'generate')
-    .gte('created_at', today + 'T00:00:00Z')
-  const total = (data ?? []).reduce((a, r) => a + ((r as { est_cost_agorot: number }).est_cost_agorot ?? 0), 0)
-  if (total < threshold) return
-  alertedFor = today
-  const msg = `HoloAcademy: עלות היצירה היומית חצתה את הסף — ₪${(total / 100).toFixed(2)} (סף: ₪${(threshold / 100).toFixed(2)})`
-  /* ערוץ 1: מייל דרך Resend (אם הוגדר); ערוץ 2: webhook גנרי (Slack/Zapier→מייל) */
+/* שליחת התראת עלות: מייל דרך Resend (אם הוגדר) ו/או webhook כללי (Slack, Zapier). בלי ערוץ: שורה בלוג. */
+export function notifyCost(msg: string): void {
   const email = process.env.COST_ALERT_EMAIL?.trim()
   const resend = process.env.RESEND_API_KEY?.trim()
   if (email && resend) {
@@ -127,5 +115,5 @@ async function checkDailyCostAlert(): Promise<void> {
   if (hook) {
     void fetch(hook, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: msg }) }).catch(() => {})
   }
-  if (!hook && !(email && resend)) warn('[genGuard] סף העלות נחצה אך לא הוגדר ערוץ התראה:', msg)
+  if (!hook && !(email && resend)) warn('[genGuard] התראת עלות, ולא הוגדר ערוץ התראה:', msg)
 }

@@ -8,12 +8,22 @@ import { extractJson } from '../lib/questSchemas.js'
 import { useGeminiForFacts, callGeminiText } from '../lib/gemini.js'
 import { engineFor } from '../lib/modelRouter.js'
 import { warn } from '../lib/log.js'
+import { requireCreator } from '../lib/creatorAccess.js'
+import { rateLimitByUser } from '../middleware/rateLimit.js'
+import { chargePaid } from '../lib/paidBudget.js'
+import { LESSON_TITLE_MAX, LESSON_CONTENT_MAX, TITLE_TOO_LONG, CONTENT_TOO_LONG } from '../../../src/shared/lib/lessonLimits.js'
+
+/* שדה ארוך מדי מקבל הודעה למורה; כל שגיאה אחרת בגוף הבקשה היא שגיאת לקוח */
+function badRequest(error: z.ZodError): AppError {
+  const tooBig = error.issues.find((i) => i.code === 'too_big')
+  return new AppError(400, tooBig ? tooBig.message : 'בקשה לא תקינה')
+}
 
 export const aiRouter = Router()
 
 const enhanceSchema = z.object({
-  title: z.string().optional(),
-  content: z.string(),
+  title: z.string().max(LESSON_TITLE_MAX, TITLE_TOO_LONG).optional(),
+  content: z.string().max(LESSON_CONTENT_MAX, CONTENT_TOO_LONG),
   writingLevel: z.number().int().min(1).max(16).optional(),
   questType: z.string().optional(),
 })
@@ -63,12 +73,14 @@ ${questTypeGuidance(p.questType)}
 אל תוסיף כותרות, מספור, סימני רשימה או טקסט מעבר לשני החלקים האלה.`
 }
 
-/* POST /api/ai/enhance-content — העשרת תוכן הלימוד הגולמי, מותאם לרמה ולסוג ההדמיה */
-aiRouter.post('/enhance-content', async (req, res, next) => {
+/* POST /api/ai/enhance-content — העשרת תוכן הלימוד הגולמי, מותאם לרמה ולסוג ההדמיה.
+   פתוח כמו היצירה עצמה (מורה, או מבקר עם עוגיית הדפדפן), עם הגבלת קצב ותקרה יומית: כל קריאה היא קריאה למודל. */
+aiRouter.post('/enhance-content', requireCreator, rateLimitByUser('enhance-content', 10), async (req, res, next) => {
   try {
     const parsed = enhanceSchema.safeParse(req.body)
-    if (!parsed.success) throw new AppError(400, 'בקשה לא תקינה')
+    if (!parsed.success) throw badRequest(parsed.error)
     const prompt = buildEnhancePrompt(parsed.data)
+    await chargePaid(req, 'enhance')
 
     /* "שפר עם AI" מבקש "עובדות מסקרנות" על הנושא — ולכן על נושא אזוטרי Claude יבדה
        (כמו ביצירה). כשהעיגון מופעל (GROUNDING=1) — Gemini מעשיר (כיסוי זנב-ארוך);
@@ -81,7 +93,7 @@ aiRouter.post('/enhance-content', async (req, res, next) => {
     }
     if (!enhanced) {
       const response = await claude.messages.create({
-        model: 'claude-sonnet-4-5',
+        model: 'claude-sonnet-4-6', /* היה claude-sonnet-4-5, שכבר לא זמין ב-API (404): הנתיב הזה נכשל בכל פעם ש-Gemini לא ענה */
         max_tokens: 1500,
         messages: [{ role: 'user', content: prompt }],
       })
@@ -100,16 +112,17 @@ aiRouter.post('/enhance-content', async (req, res, next) => {
    הנושא ותוכן הלימוד (haiku — משימת חילוץ זולה). משמש את כפתור "חלץ אוטומטית"
    בטופס היצירה; המורה עורך את התוצאה לפני היצירה. */
 const extractObjectivesSchema = z.object({
-  title: z.string().optional(),
-  curriculum: z.string().default(''),
+  title: z.string().max(LESSON_TITLE_MAX, TITLE_TOO_LONG).optional(),
+  curriculum: z.string().max(LESSON_CONTENT_MAX, CONTENT_TOO_LONG).default(''),
 })
 
-aiRouter.post('/extract-objectives', requireStaff, async (req, res, next) => {
+aiRouter.post('/extract-objectives', requireStaff, rateLimitByUser('extract-objectives', 10), async (req, res, next) => {
   try {
     const parsed = extractObjectivesSchema.safeParse(req.body)
-    if (!parsed.success) throw new AppError(400, 'בקשה לא תקינה')
+    if (!parsed.success) throw badRequest(parsed.error)
     const { title, curriculum } = parsed.data
     if (!title?.trim() && !curriculum.trim()) throw new AppError(400, 'נדרש נושא או תוכן לימוד')
+    await chargePaid(req, 'objectives')
 
     const instruction = `אתה יועץ פדגוגי. חלץ מהנושא ותוכן הלימוד הבאים 3-5 יעדי למידה מדידים.
 

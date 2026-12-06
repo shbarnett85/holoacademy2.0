@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { labMoodsOf } from '../../../src/shared/lib/holoMoods.js'
 import { isSubjectCode } from '../../../src/shared/lib/subjects.js'
+import { LESSON_TITLE_MAX, LESSON_CONTENT_MAX, LESSON_LENGTH_MAX, TITLE_TOO_LONG, CONTENT_TOO_LONG } from '../../../src/shared/lib/lessonLimits.js'
 
 /* ── סכמות zod לולידציה של ה-GameData המוחזר מ-Claude ── */
 
@@ -238,9 +239,9 @@ export type GameData = z.infer<typeof gameDataSchema>
 
 export const generateRequestSchema = z.object({
   turnstileToken: z.string().optional(), /* אימות אנושי בלתי-נראה — נבדק בשרת */
-  title: z.string().min(1),
-  curriculum: z.string().default(''),
-  questLength: z.number().int().positive(),
+  title: z.string().min(1).max(LESSON_TITLE_MAX, TITLE_TOO_LONG),
+  curriculum: z.string().max(LESSON_CONTENT_MAX, CONTENT_TOO_LONG).default(''),
+  questLength: z.number().int().positive().max(LESSON_LENGTH_MAX),
   puzzlePreferences: z
     .object({
       types: z.record(z.string(), z.boolean()).optional(),

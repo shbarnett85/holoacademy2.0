@@ -1,7 +1,7 @@
 import { callClaude, callHaiku } from './claudeCalls.js'
 import { callGeminiText, callGeminiJSON } from './gemini.js'
 import { engineFor } from './modelRouter.js'
-import { extractJson, puzzleObjectSchema, type GameData, type PuzzleObj } from './questSchemas.js'
+import { extractJson, puzzleObjectSchema, shuffleAnswerPositions, type GameData, type PuzzleObj } from './questSchemas.js'
 import { nakdan } from './dicta.js'
 import { clampLevel, scaleHangman, scaleFinalQuiz, narrativeStyleSpec, maxSentenceWords } from '../../../src/shared/lib/difficultyScaling.js'
 import { levelToGradeLabel } from '../../../src/shared/lib/difficultyCalibration.js'
@@ -235,39 +235,156 @@ function puzzleValidForType(p: PuzzleObj): boolean {
   }
 }
 
-/* ייצור מחדש של תוכן האתגרים לרמת היעד (Sonnet, קריאה אחת לכל האתגרים).
-   שומר על אותו נושא/מושג ותשובה נכונה, אך מתאים מספר מסיחים/זוגות/פריטים/חללים, עומק
-   מושגי ורמת תעתוע לפי הרמה. tileSwap מדולג (אין תוכן — רק תמונת הסצנה). best-effort:
-   אתגר שלא עבר ולידציה נשאר במקור. */
-async function regeneratePuzzles(
-  gd: GameData,
-  perPuzzleLevel: Record<string, number>,
-  textLevel: number,
-  form: FormOfAddress,
-  moralLevel: number,
-): Promise<void> {
-  const scenes = gd.scenes as unknown as LooseScene[]
-  const jobs: { idx: number; type: string; level: number; fqCount: number }[] = []
-  scenes.forEach((sc, idx) => {
+const normType = (t: unknown): string => (t === 'slidingPuzzle' ? 'tileSwap' : typeof t === 'string' ? t : '')
+const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T
+
+/* ── גרסה מותאמת לתלמיד, בחלקים ──
+   הגרסה של תלמיד מורכבת מחלקים, וכל חלק נכתב לפי הרמה של עצמו:
+   · טקסט הסיפור (הנרטיב, דברי ד"ר הולו, הבחירות והסיומים): לפי רמת הטקסט של התלמיד.
+   · כל אתגר: לפי הרמה של התלמיד בסוג האתגר הזה, והניסוח שלו ברמת הקריאה של אותה רמה.
+   חלק שנכתב לרמה מסוימת מתאים לכל תלמיד באותה רמה, ולכן הוא נכתב פעם אחת ומשותף
+   (השיתוף והמטמון: lib/variantShare.ts). כאן: מה תלמיד צריך, כתיבה של חלק אחד, וההרכבה. */
+export type TextPart = Record<string, string>
+export type PuzzlePart = Record<string, unknown>
+export interface VariantLevels { textLevel: number; perPuzzleLevel: Record<string, number>; moralLevel: number }
+
+/* אתגר אחד בגרסה של תלמיד */
+export interface PuzzleNeed {
+  sceneId: string
+  type: string
+  /* הרמה שהאתגר ישוחק בה. null: לסוג הזה אין רמה בפרופיל, והאתגר נשאר כמו בשיעור */
+  level: number | null
+  /* צריך תוכן שנכתב לרמה הזאת. false: האתגר של השיעור משמש כמו שהוא (פאזל התמונה, שיש לו רק רמה;
+     או אתגר שכבר כתוב בשיעור בדיוק ברמה הזאת) */
+  regen: boolean
+  fqCount: number
+}
+
+export function puzzleNeeds(base: GameData, lv: VariantLevels): PuzzleNeed[] {
+  const out: PuzzleNeed[] = []
+  for (const sc of base.scenes as unknown as LooseScene[]) {
     const p = sc.puzzle
-    if (!p?.type) return
-    const type = p.type === 'slidingPuzzle' ? 'tileSwap' : p.type
-    if (type === 'tileSwap') return /* אין תוכן לחדש — הרשת נגזרת מהקושי בצד הקליינט */
-    const level = type === 'moralDilemma' ? moralLevel : (perPuzzleLevel[type] ?? Math.round((textLevel / 16) * 10))
-    const fqCount = type === 'finalQuiz' ? (p.questions?.length ?? 5) : 0
-    jobs.push({ idx, type, level: clampLevel(level), fqCount })
+    if (!p?.type) continue
+    const type = normType(p.type)
+    if (type === 'tileSwap') {
+      /* אין תוכן לכתוב: הרשת נגזרת מהרמה בצד הלקוח */
+      const l = lv.perPuzzleLevel[type]
+      out.push({ sceneId: sc.id, type, level: typeof l === 'number' ? clampLevel(l) : null, regen: false, fqCount: 0 })
+      continue
+    }
+    const level = clampLevel(type === 'moralDilemma' ? lv.moralLevel : (lv.perPuzzleLevel[type] ?? Math.round((lv.textLevel / 16) * 10)))
+    const sameAsLesson = typeof p.difficulty === 'number' && clampLevel(p.difficulty) === level
+    out.push({ sceneId: sc.id, type, level, regen: !sameAsLesson, fqCount: type === 'finalQuiz' ? (p.questions?.length ?? 5) : 0 })
+  }
+  return out
+}
+
+/* טקסט הסיפור של שיעור: כל מה שהתלמיד קורא מחוץ לאתגרים */
+export function storyTextOf(gd: GameData): TextPart {
+  return collectVariantText(gd, { puzzles: false })
+}
+
+/* עותק של השיעור בלי האתגרים, ואם ניתן טקסט סיפור: איתו. כל מה שנאסף מהעותק, נכתב אליו או נבדק בו הוא טקסט הסיפור בלבד */
+export function storyOnly(base: GameData, text?: TextPart): GameData {
+  const work = clone(base)
+  for (const sc of work.scenes as unknown as { puzzle?: unknown }[]) delete sc.puzzle
+  if (text) applyVariantText(work, text)
+  return work
+}
+
+/* הרמה שבה השיעור עצמו כתוב (נקבעת ביצירה). null: שיעור ישן בלי רמה שמורה */
+export function baseTextLevel(gd: GameData): number | null {
+  const r = (gd as unknown as { readingScale?: unknown }).readingScale
+  return typeof r === 'number' && Number.isFinite(r) ? clampLevel(r) : null
+}
+
+/* שדות הטקסט של אתגר אחד שעוברים ניסוח וניקוד (השאלה, ההסברים, המשפט, שאלות המבחן, הדילמה) */
+export function puzzleTextOf(puzzle: PuzzlePart): Record<string, string> {
+  return collectVariantText({ scenes: [{ id: 'p', puzzle }] } as unknown as GameData, { puzzles: true })
+}
+
+/* שדות הטקסט של אתגר להגהה: כל מה שהתלמיד קורא באתגר, כולל אפשרויות התשובה, הזוגות והפריטים.
+   בלי מה שהמשחק נבנה ממנו אות אחרי אות (מילות התפזורת, המילה של זיהוי הקוד, התשובות של השלמת המילים),
+   ובלי "נכון" / "לא נכון" של חידת נכון/לא נכון. */
+type ProofPuzzle = {
+  type?: string; question?: string; explanationCorrect?: string; explanationIncorrect?: string; retryHint?: string; sentence?: string; situation?: string
+  choices?: { id: string; text: string }[]
+  questions?: { question?: string; options?: string[]; explanationCorrect?: string; explanationIncorrect?: string }[]
+  pairs?: { a: string; b: string }[]
+  items?: { id: string; text: string }[]
+  moralChoices?: { text: string; consequence: string }[]
+}
+const PROOF_FIELDS = ['question', 'explanationCorrect', 'explanationIncorrect', 'retryHint', 'sentence', 'situation'] as const
+
+export function puzzleProofText(puzzle: PuzzlePart): Record<string, string> {
+  const p = puzzle as ProofPuzzle
+  const out: Record<string, string> = {}
+  const put = (k: string, v: unknown) => { if (typeof v === 'string' && v.trim()) out[k] = v }
+  for (const f of PROOF_FIELDS) put(f, p[f])
+  if (normType(p.type) !== 'trueFalse') (p.choices ?? []).forEach((c) => put(`choice:${c.id}`, c.text))
+  ;(p.questions ?? []).forEach((q, i) => {
+    put(`quiz${i}:question`, q.question)
+    ;(q.options ?? []).forEach((o, j) => put(`quiz${i}:option${j}`, o))
+    put(`quiz${i}:explanationCorrect`, q.explanationCorrect)
+    put(`quiz${i}:explanationIncorrect`, q.explanationIncorrect)
   })
-  if (jobs.length === 0) return
+  ;(p.pairs ?? []).forEach((pr, i) => { put(`pair${i}:a`, pr.a); put(`pair${i}:b`, pr.b) })
+  ;(p.items ?? []).forEach((it) => put(`item:${it.id}`, it.text))
+  ;(p.moralChoices ?? []).forEach((c, i) => { put(`moral${i}:text`, c.text); put(`moral${i}:consequence`, c.consequence) })
+  return out
+}
 
-  const genderLine = STUDENT_ADDRESS_RULE
-  const avgLevel = Math.round(jobs.reduce((a, j) => a + j.level, 0) / jobs.length)
+/* עותק של האתגר עם שדות טקסט מתוקנים (המפתחות של puzzleProofText). מפתח לא מוכר או ערך ריק לא משנים דבר,
+   והמבנה, המזהים והתשובה המסומנת לא משתנים. משפט של השלמת מילים חייב לשמור על מספר החללים שלו. */
+export function withPuzzleProofText(puzzle: PuzzlePart, fix: Record<string, string>): PuzzlePart {
+  const copy = clone(puzzle)
+  const p = copy as ProofPuzzle
+  const known = puzzleProofText(copy)
+  const get = (k: string): string | null => (k in known && typeof fix[k] === 'string' && fix[k].trim() ? fix[k].trim() : null)
+  const blanks = (s: string): number => s.split('___').length - 1
+  for (const f of PROOF_FIELDS) {
+    const v = get(f)
+    if (!v) continue
+    if (f === 'sentence' && blanks(v) !== blanks(p.sentence ?? '')) continue
+    p[f] = v
+  }
+  ;(p.choices ?? []).forEach((c) => { const v = get(`choice:${c.id}`); if (v) c.text = v })
+  ;(p.questions ?? []).forEach((q, i) => {
+    const qq = get(`quiz${i}:question`); if (qq) q.question = qq
+    ;(q.options ?? []).forEach((_, j) => { const v = get(`quiz${i}:option${j}`); if (v && q.options) q.options[j] = v })
+    const ec = get(`quiz${i}:explanationCorrect`); if (ec) q.explanationCorrect = ec
+    const ei = get(`quiz${i}:explanationIncorrect`); if (ei) q.explanationIncorrect = ei
+  })
+  ;(p.pairs ?? []).forEach((pr, i) => { const a = get(`pair${i}:a`); if (a) pr.a = a; const b = get(`pair${i}:b`); if (b) pr.b = b })
+  ;(p.items ?? []).forEach((it) => { const v = get(`item:${it.id}`); if (v) it.text = v })
+  ;(p.moralChoices ?? []).forEach((c, i) => { const t = get(`moral${i}:text`); if (t) c.text = t; const co = get(`moral${i}:consequence`); if (co) c.consequence = co })
+  return copy
+}
 
-  /* ── system מקושש (cache_control): כללי הזהב הקבועים + האתגרים המקוריים — זהים בין כל
-     התלמידים של אותה הדמיה, כך שבייצוא פר-תלמיד הקריאה ה-2+ פוגעת ב-cache. ── */
-  const originalsBlock = jobs
-    .map((j, n) => `### אתגר ${n} (type="${j.type}")\n${JSON.stringify(scenes[j.idx].puzzle, null, 0)}`)
+export interface PuzzleJob { sceneId: string; type: string; level: number; fqCount: number }
+
+const LOW_ANCHOR = `• **אתגר שרמת היעד שלו 3 ומטה — קריטי**: שאל על **הרעיון הכי בסיסי בתוך הנושא**, לא על אותו רעיון מתוחכם עם מסיחים מטופשים. רמה 1 = עובדה/הגדרה יסודית יחידה; **אפס הפשטה, אפס ניואנס**. מוטב פשוט מדי מאשר קשה מדי.`
+const HIGH_ANCHOR = `• **אתגר שרמת היעד שלו 8 ומעלה — קריטי**: הקושי בא מ**עומק מושגי**, לא מאוצר מילים. שאלה שדורשת הסקה רב-שלבית/הפשטה/ניואנס/קישור בין רעיונות — לא עובדה ישירה. מסיחים כמעט-נכונים. אם פישוט הניסוח הופך אותה לקלה — העמק את הרעיון במקום.`
+
+/* כתיבה מחדש של אתגרים לרמת היעד של כל אחד (Sonnet, קריאה אחת לכל האתגרים שביקשו).
+   שומר על אותו נושא/מושג ותשובה נכונה, אך מתאים מספר מסיחים/זוגות/פריטים/חללים, עומק מושגי ורמת תעתוע
+   לפי הרמה. הניסוח ברמת הקריאה של רמת היעד, ולכן התוצאה לא תלויה בתלמיד: היא מתאימה לכל מי שבאותה רמה.
+   מחזיר רק אתגרים שעברו ולידציה; מי שלא עבר נשאר אצל הקורא כמו בשיעור. */
+export async function buildPuzzleParts(base: GameData, jobs: PuzzleJob[]): Promise<Map<string, PuzzlePart>> {
+  const made = new Map<string, PuzzlePart>()
+  const scenes = base.scenes as unknown as LooseScene[]
+  /* כל האתגרים שיש להם תוכן, בסדר קבוע: החלק הזה של הפרומפט זהה בכל הקריאות לאותו שיעור */
+  const all = scenes.filter((sc) => sc.puzzle?.type && normType(sc.puzzle.type) !== 'tileSwap')
+  const indexOf = new Map(all.map((sc, n) => [sc.id, n]))
+  const asked = jobs.filter((j) => indexOf.has(j.sceneId)).map((j) => ({ ...j, level: clampLevel(j.level) }))
+  if (asked.length === 0) return made
+
+  /* ── system (cache_control): כללי הזהב הקבועים + האתגרים המקוריים. זהה בכל הקריאות לאותו שיעור,
+     כך שהקריאה השנייה ואילך (רמה אחרת, אתגר אחר) פוגעת במטמון של המודל. ── */
+  const originalsBlock = all
+    .map((sc, n) => `### אתגר ${n} (type="${normType(sc.puzzle?.type)}")\n${JSON.stringify(sc.puzzle, null, 0)}`)
     .join('\n\n')
-  const cachedSystem = `אתה מתאים אתגרים בשיעור חינוכי בעברית לרמת הקושי של תלמיד ספציפי, לפי הכללים והאתגרים המקוריים הבאים.
+  const cachedSystem = `אתה מתאים אתגרים בשיעור חינוכי בעברית לרמת קושי נתונה, לפי הכללים והאתגרים המקוריים הבאים.
 
 ## כללי הזהב (קבועים)
 • **שמור על אותו נושא/תחום לימוד** (למשל: השקעות, מלחמת סיני, מחזור המים) — אך **שנה את עומק השאלה עצמה לפי הרמה**, לא רק את המסיחים. אל תמציא נושא חדש, אבל כן שנה איזו שאלה בתוך הנושא נשאלת.
@@ -281,42 +398,55 @@ async function regeneratePuzzles(
 ## האתגרים המקוריים (לפי אינדקס — שמור על אותו נושא/מושג ועל אותה תשובה נכונה תוכנית):
 ${originalsBlock}`
 
-  const lowAnchor = avgLevel <= 3
-    ? `\n• **רמת היעד נמוכה (≤3) — קריטי**: שאל על **הרעיון הכי בסיסי בתוך הנושא**, לא על אותו רעיון מתוחכם עם מסיחים מטופשים. רמה 1 = עובדה/הגדרה יסודית יחידה; **אפס הפשטה, אפס ניואנס**. מוטב פשוט מדי מאשר קשה מדי.`
-    : ''
-  const highAnchor = avgLevel >= 8
-    ? `\n• **רמת היעד גבוהה (≥8) — קריטי**: הקושי בא מ**עומק מושגי**, לא מאוצר מילים. שאלה שדורשת הסקה רב-שלבית/הפשטה/ניואנס/קישור בין רעיונות — לא עובדה ישירה. מסיחים כמעט-נכונים. אם פישוט הניסוח הופך אותה לקלה — העמק את הרעיון במקום.`
-    : ''
-  /* ── user משתנה (פר-תלמיד): רמת קריאה/מגדר/עוגנים + יעדי הרמה לכל אתגר ── */
+  const avgLevel = Math.round(asked.reduce((a, j) => a + j.level, 0) / asked.length)
+  const levels = [...new Set(asked.map((j) => j.level))].sort((a, b) => a - b)
+  const anchors = [asked.some((j) => j.level <= 3) ? LOW_ANCHOR : '', asked.some((j) => j.level >= 8) ? HIGH_ANCHOR : ''].filter(Boolean)
+  /* ── user (משתנה): אילו אתגרים, ולאיזו רמה כל אחד ── */
   const user = `${difficultyHeader(avgLevel)}
-• **רמת קריאה: ${readingLevelDescriptor(textLevel)}** ${genderLine}${lowAnchor}${highAnchor}
+${STUDENT_ADDRESS_RULE}
+${anchors.join('\n')}
 
-## יעדי הרמה לכל אתגר — התאם את האתגר המקורי (באותו אינדקס שב-system) לרמה:
-${jobs.map((j, n) => `### אתגר ${n} → רמת יעד ${j.level}/20. מפרט: ${specForPuzzle(j.type, j.level, j.fqCount)}`).join('\n')}
+## רמת הקריאה: כל אתגר מנוסח ברמת הקריאה של רמת היעד שלו
+${levels.map((l) => `• רמת יעד ${l}/20: ${readingLevelDescriptor(l)}`).join('\n')}
 
-החזר **מערך JSON בלבד** באורך ${jobs.length} בדיוק (באותו סדר), כל איבר הוא אובייקט ה-puzzle המלא והמחודש (כולל "type"). ללא טקסט נוסף וללא עטיפת markdown.`
+## האתגרים להתאמה (רק אלה; האינדקס הוא של האתגר המקורי שב-system):
+${asked.map((j) => `### אתגר ${indexOf.get(j.sceneId)} → רמת יעד ${j.level}/20. מפרט: ${specForPuzzle(j.type, j.level, j.fqCount)}`).join('\n')}
+
+החזר **מערך JSON בלבד** באורך ${asked.length} בדיוק (באותו סדר של הרשימה הזאת), כל איבר הוא אובייקט ה-puzzle המלא והמחודש (כולל "type"). ללא טקסט נוסף וללא עטיפת markdown.`
 
   try {
     const t0 = Date.now()
-    debug('[variant:puzzles] calling sonnet, jobs:', jobs.length, 'levels:', jobs.map((j) => `${j.type}:${j.level}`).join(','))
-    const out = engineFor('variantPuzzles') === 'gemini' ? await callGeminiJSON(cachedSystem ?? '', user, 12000) : await callClaude([{ role: 'user', content: user }], cachedSystem)
+    debug('[variant:puzzles] calling sonnet, jobs:', asked.length, 'levels:', asked.map((j) => `${j.type}:${j.level}`).join(','))
+    const out = engineFor('variantPuzzles') === 'gemini' ? await callGeminiJSON(cachedSystem, user, 12000) : await callClaude([{ role: 'user', content: user }], cachedSystem)
     const parsed = extractJson(out)
-    if (!Array.isArray(parsed)) { logError('[variant:puzzles] התגובה אינה מערך'); return }
-    let applied = 0
-    jobs.forEach((j, n) => {
-      const cand = parsed[n]
+    if (!Array.isArray(parsed)) { logError('[variant:puzzles] התגובה אינה מערך'); return made }
+    asked.forEach((j, n) => {
+      const cand: unknown = parsed[n]
       if (!cand || typeof cand !== 'object') return
       const res = puzzleObjectSchema.safeParse({ ...(cand as object), type: j.type })
       if (!res.success || !puzzleValidForType(res.data)) return
-      const merged: Record<string, unknown> = { ...res.data, type: j.type, difficulty: j.level }
+      const merged: PuzzlePart = { ...res.data, type: j.type, difficulty: j.level }
       if (j.type === 'hangman') merged.maxWrong = scaleHangman(j.level).maxWrong
-      ;(scenes[j.idx] as { puzzle?: unknown }).puzzle = merged
-      applied++
+      made.set(j.sceneId, merged)
     })
-    debug('[variant:puzzles] done', Date.now() - t0, 'ms, applied:', applied, '/', jobs.length)
+    debug('[variant:puzzles] done', Date.now() - t0, 'ms, made:', made.size, '/', asked.length)
   } catch (err) {
     logError('[variant:puzzles] נכשל:', err instanceof Error ? err.message : err)
+    return made
   }
+
+  /* ערבוב מיקומי התשובות, כמו ביצירת שיעור: המודל נוטה לשים את התשובה הנכונה באותו מקום.
+     נעשה פעם אחת, בכתיבה, ולכן כל מי שמקבל את האתגר הזה רואה את אותו סדר */
+  shuffleAnswerPositions({ scenes: [...made].map(([id, puzzle]) => ({ id, puzzle })) } as unknown as GameData)
+
+  /* ולידציית ניסוח: כל אתגר מול רמת הקריאה של הרמה שלו (קריאה אחת לכל רמה שיש בה משפט ארוך מדי) */
+  for (const level of levels) {
+    const group = asked.filter((j) => j.level === level && made.has(j.sceneId))
+    if (group.length === 0) continue
+    const tmp = { scenes: group.map((j) => ({ id: j.sceneId, puzzle: made.get(j.sceneId) })) } as unknown as GameData
+    await enforceNarrativePhrasing(tmp, level, 'plural') /* משנה את האתגרים שב-made במקום */
+  }
+  return made
 }
 
 /* אורך המשפט הארוך ביותר (במילים) בקטע טקסט — לוולידציית ניסוח */
@@ -362,31 +492,20 @@ ${JSON.stringify(offending, null, 0)}`
   }
 }
 
-/* יצירת game_data מותאמת-תלמיד: כוונון קושי + ייצור מחדש של אתגרים (Sonnet) + שכתוב נרטיב (haiku). תמונות לא מחודשות. */
-export async function buildStudentVariant(
-  base: GameData,
-  textLevel: number,
-  form: FormOfAddress,
-  perPuzzleLevel: Record<string, number>,
-  moralLevel: number,
-): Promise<GameData> {
-  const variant = JSON.parse(JSON.stringify(base)) as GameData
+/* כתיבה מחדש של טקסט הסיפור (הנרטיב, דברי ד"ר הולו, הבחירות והסיומים) לרמת קריאה אחת.
+   נכתב ב-Sonnet: הטקסט נכתב פעם אחת לרמה ומגיע לכל התלמידים באותה רמה, ולכן שווה את המודל שכותב עברית טובה
+   (כשהטקסט נכתב לכל תלמיד בנפרד הוא נכתב ב-haiku, ובבדיקה יצאו ממנו שגיאות כמו "מול אתכם" ו"זורחת אור").
+   התוצאה לא תלויה בתלמיד: היא מתאימה לכל מי שברמת הטקסט הזאת. בלי ניקוד (הניקוד הוא צעד נפרד, niqqudTextPart).
+   null: הכתיבה נכשלה או לא שינתה דבר, והקורא נשאר עם הטקסט של השיעור. */
+export async function buildTextPart(base: GameData, textLevel: number): Promise<TextPart | null> {
+  const texts = storyTextOf(base)
+  const srcKeys = Object.keys(texts)
+  if (srcKeys.length === 0) return null
 
-  applyDifficultyOverrides(variant, perPuzzleLevel)
+  const header = `אתה מתאים את הנרטיב של שיעור חינוכי בעברית לרמת קריאה נתונה.
 
-  /* ייצור מחדש של תוכן האתגרים לרמת היעד (Sonnet) — לפני שכתוב הנרטיב */
-  await regeneratePuzzles(variant, perPuzzleLevel, textLevel, form, moralLevel)
-
-  /* שכתוב נרטיב/דיאלוג/בחירות/סיומים בלבד — תוכן האתגרים כבר נוצר מחדש ב-Sonnet */
-  const texts = collectVariantText(variant, { puzzles: false })
-  /* ── DIAG ── */
-  debug('[variant:build]', { textLevel, form, textCount: Object.keys(texts).length, willCallHaiku: Object.keys(texts).length > 0 })
-  /* ── /DIAG ── */
-  if (Object.keys(texts).length > 0) {
-    const genderLine = `\n${STUDENT_ADDRESS_RULE}`
-    const header = `אתה מתאים את הנרטיב של שיעור חינוכי בעברית לתלמיד ספציפי.
-
-**רמת הקריאה: ${readingLevelDescriptor(textLevel)}**${genderLine}
+**רמת הקריאה: ${readingLevelDescriptor(textLevel)}**
+${STUDENT_ADDRESS_RULE}
 
 לפניך JSON של מקטעי טקסט עלילתי (key→טקסט). שכתב **כל** ערך לפי הכללים:
 • שמור על אותן עובדות, שמות ומשמעות — אל תוסיף, אל תשמיט.
@@ -396,58 +515,124 @@ export async function buildStudentVariant(
 • **אסור לעוות מונחים**: מונח מקצועי (פיננסי/מדעי/היסטורי וכו') חייב להישאר מדויק. אל "תפשט" מונח לג'יבריש (למשל "נייר ערך לטווח ארוך" → לעולם לא "נייר לנשום ארוך"). אם מונח מורכב מדי — השאר את המונח הנכון והוסף הסבר קצר ופשוט לידו, או החלף במונח פשוט **ונכון** במשמעותו. בשום אופן לא ביטוי חסר-משמעות.
 • שנה רק רמת הניסוח ושמור על פנייה בלשון רבים בלבד — לא תוכן, לא שמות, לא עובדות.`
 
-    /* שכתוב מפה של key→טקסט. מחזיר את המפה המשוכתבת (best-effort). */
-    const rewriteBatch = async (batch: Record<string, string>): Promise<Record<string, string>> => {
-      const instruction = `${header}
+  /* שכתוב מפה של key→טקסט. מחזיר את המפה המשוכתבת (best-effort). */
+  const rewriteBatch = async (batch: Record<string, string>): Promise<Record<string, string>> => {
+    const instruction = `${header}
 
 החזר JSON תקין עם **כל ${Object.keys(batch).length} ה-keys בדיוק** (אל תשמיט אף אחד). ללא טקסט נוסף.
 
 ${JSON.stringify(batch, null, 0)}`
-      const out = engineFor('variantText') === 'gemini' ? await callGeminiText(instruction, 12000, true) : await callHaiku([{ role: 'user', content: instruction }], 12000)
-      const rew = extractJson(out)
-      return rew && typeof rew === 'object' ? (rew as Record<string, string>) : {}
-    }
-
-    try {
-      const t0 = Date.now()
-      debug('[variant:haiku] calling haiku, promptLen:', JSON.stringify(texts).length)
-      const rew = await rewriteBatch(texts)
-      if (Object.keys(rew).length > 0) applyVariantText(variant, rew)
-
-      /* מעבר שני ממוקד: מפתחות שהושמטו או נשארו זהים (haiku נוטה "להתעצל" בסוף הרשימה) */
-      const srcKeys = Object.keys(texts)
-      const leftover: Record<string, string> = {}
-      for (const k of srcKeys) {
-        const r = rew[k]
-        if (typeof r !== 'string' || !r.trim() || r.trim() === texts[k]) leftover[k] = texts[k]
-      }
-      const firstChanged = srcKeys.length - Object.keys(leftover).length
-      if (Object.keys(leftover).length > 0) {
-        debug('[variant:haiku] retry leftover:', Object.keys(leftover).length, '/', srcKeys.length)
-        const rew2 = await rewriteBatch(leftover)
-        if (Object.keys(rew2).length > 0) applyVariantText(variant, rew2)
-        const stillSame = Object.keys(leftover).filter((k) => {
-          const r = rew2[k]
-          return typeof r !== 'string' || !r.trim() || r.trim() === texts[k]
-        }).length
-        debug('[variant:merge]', { total: srcKeys.length, firstPass: firstChanged, retried: Object.keys(leftover).length, stillSame })
-      } else {
-        debug('[variant:merge]', { total: srcKeys.length, firstPass: firstChanged, retried: 0, stillSame: 0 })
-      }
-      debug('[variant:haiku] done', Date.now() - t0, 'ms')
-    } catch (err) {
-      logError('[variant] שכתוב טקסט נכשל:', err instanceof Error ? err.message : err)
-    }
+    const out = engineFor('variantText') === 'gemini' ? await callGeminiText(instruction, 12000, true) : await callClaude([{ role: 'user', content: instruction }])
+    const rew = extractJson(out)
+    return rew && typeof rew === 'object' && !Array.isArray(rew) ? (rew as Record<string, string>) : {}
   }
 
+  const work = storyOnly(base)
+
+  try {
+    const t0 = Date.now()
+    debug('[variant:text] calling sonnet, level:', textLevel, 'promptLen:', JSON.stringify(texts).length)
+    const rew = await rewriteBatch(texts)
+    if (Object.keys(rew).length > 0) applyVariantText(work, rew)
+
+    /* מעבר שני ממוקד: רק מקטעים שהושמטו מהתשובה. מקטע שחזר זהה למקור נשאר: משפט קצר ופשוט לא צריך ניסוח אחר */
+    const leftover: Record<string, string> = {}
+    for (const k of srcKeys) {
+      const r = rew[k]
+      if (typeof r !== 'string' || !r.trim()) leftover[k] = texts[k]
+    }
+    if (Object.keys(leftover).length > 0) {
+      debug('[variant:text] retry leftover:', Object.keys(leftover).length, '/', srcKeys.length)
+      const rew2 = await rewriteBatch(leftover)
+      if (Object.keys(rew2).length > 0) applyVariantText(work, rew2)
+    }
+    debug('[variant:text] done', Date.now() - t0, 'ms')
+  } catch (err) {
+    logError('[variant] שכתוב טקסט נכשל:', err instanceof Error ? err.message : err)
+    return null
+  }
+
+  const written = storyTextOf(work)
+  if (!srcKeys.some((k) => written[k] !== texts[k])) return null /* שום דבר לא השתנה: זו לא גרסה של הרמה */
+
   /* ולידציית ניסוח — מתקן מקטעים שעדיין מורכבים מדי לרמת הקריאה */
-  await enforceNarrativePhrasing(variant, textLevel, form)
+  await enforceNarrativePhrasing(work, textLevel, 'plural')
+  return storyTextOf(work)
+}
 
-  /* ניקוד מלא ומדויק (Dicta) לתלמיד ברמת קריאה נמוכה (≤6) */
-  if (textLevel <= 6) await applyNiqqudToGameData(variant)
+/* ── ניקוד (Dicta, בלי עלות) לקוראים מתחילים: צעד נפרד מהכתיבה, כדי שטקסט שנכתב לא ילך לאיבוד כש-Dicta לא זמין ── */
+const POINT_MARKS = /[ְ-ׇֽֿׁׂ]/g
+const HEBREW_LETTERS = /[א-ת]/g
 
-  /* רמת קריאה אישית (1-20) — קצב אפקט ההקלדה בקליינט לפי רמת התלמיד */
-  ;(variant as unknown as { readingScale?: number }).readingScale = textLevel
+/* האם הטקסט מנוקד בפועל (ניקוד מלא נותן כמעט סימן לכל אות; סימן בודד שהמודל הוסיף לא נחשב) */
+export function isPointed(texts: Record<string, string>): boolean {
+  const all = Object.values(texts).join(' ')
+  const letters = (all.match(HEBREW_LETTERS) ?? []).length
+  if (letters === 0) return false
+  return (all.match(POINT_MARKS) ?? []).length / letters >= 0.3
+}
 
+async function niqqudMap(texts: Record<string, string>): Promise<Record<string, string>> {
+  const keys = Object.keys(texts)
+  const out: Record<string, string> = {}
+  let i = 0
+  const worker = async () => {
+    while (i < keys.length) {
+      const k = keys[i++]
+      out[k] = await nakdan(texts[k])
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(6, keys.length) }, worker))
+  return out
+}
+
+const stripPoints = (texts: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(Object.entries(texts).map(([k, v]) => [k, v.replace(POINT_MARKS, '')]))
+
+export async function niqqudTextPart(part: TextPart): Promise<TextPart> {
+  return niqqudMap(part)
+}
+
+const withPuzzleText = (puzzle: PuzzlePart, texts: Record<string, string>): PuzzlePart => {
+  const tmp = { scenes: [{ id: 'p', puzzle: clone(puzzle) }] } as unknown as GameData
+  applyVariantText(tmp, texts)
+  return (tmp.scenes[0] as unknown as { puzzle: PuzzlePart }).puzzle
+}
+
+export async function niqqudPuzzlePart(puzzle: PuzzlePart): Promise<PuzzlePart> {
+  return withPuzzleText(puzzle, await niqqudMap(puzzleTextOf(puzzle)))
+}
+
+/* הצורה הלא מנוקדת של חלק מנוקד (כשרק הצורה המנוקדת נשמרה) */
+export function stripTextNiqqud(part: TextPart): TextPart {
+  return stripPoints(part)
+}
+export function stripPuzzleNiqqud(puzzle: PuzzlePart): PuzzlePart {
+  return withPuzzleText(puzzle, stripPoints(puzzleTextOf(puzzle)))
+}
+
+/* הרכבת הגרסה של תלמיד: השיעור, עם רמת הקושי של כל אתגר, האתגרים שנכתבו לרמות שלו, והטקסט של רמת הטקסט שלו.
+   אתגר שאין לו חלק נשאר כמו בשיעור (עם רמת הקושי של התלמיד); text=null: הטקסט של השיעור. תמונות לא משתנות. */
+export function composeVariant(
+  base: GameData,
+  lv: VariantLevels,
+  text: TextPart | null,
+  puzzles: Map<string, { part: PuzzlePart; level: number | null }>,
+): GameData {
+  const variant = clone(base)
+  applyDifficultyOverrides(variant, lv.perPuzzleLevel)
+  for (const sc of variant.scenes as unknown as { id: string; puzzle?: PuzzlePart }[]) {
+    const got = puzzles.get(sc.id)
+    if (!got || !sc.puzzle) continue
+    const p = clone(got.part)
+    if (got.level !== null) {
+      p.difficulty = got.level
+      if (normType(p.type) === 'hangman') p.maxWrong = scaleHangman(got.level).maxWrong
+    }
+    sc.puzzle = p
+  }
+  if (text) applyVariantText(variant, text)
+  /* רמת הקריאה של התלמיד (1-20) */
+  ;(variant as unknown as { readingScale?: number }).readingScale = lv.textLevel
   return variant
 }

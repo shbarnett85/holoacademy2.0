@@ -16,6 +16,7 @@ import BrandIcon from '../../shared/ui/BrandIcon'
 import { TT, TT_PUZZLE, TT_SIM, TT_ART } from './tooltips'
 import StylePreview, { STYLE_PREVIEW_SRC, isCoarsePointer, preloadStylePreviews } from './StylePreview'
 import { fieldStyle, infoChip, panelAi, panelInner, panelWrong } from '../../styles/ui'
+import { LESSON_TITLE_MAX, LESSON_CONTENT_MAX } from '../../shared/lib/lessonLimits'
 
 /* שכבת-גיל לפי רמה (סקאלת 1-20) — מקור יחיד מ-difficultyCalibration */
 function gradeLabel(level: number): string {
@@ -107,13 +108,17 @@ function Studio() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: s.title, content: original, writingLevel: s.writingLevel, questType: s.questType }),
       })
-      if (!res.ok) throw new Error()
+      if (!res.ok) {
+        /* תקרה יומית, קצב או טקסט ארוך מדי: ההודעה של השרת כתובה למורה. כל כישלון אחר: ההודעה הכללית */
+        const body = res.status === 429 || res.status === 400 ? await res.json().catch(() => null) : null
+        throw new Error(body?.error ?? '')
+      }
       const { enhanced } = await res.json()
       if (!enhanced) throw new Error()
       if (wasEmpty) s.set({ curriculum: enhanced })
       else setComparison({ original, enhanced })
-    } catch {
-      setEnhanceError('השיפור נכשל, נסה שוב')
+    } catch (e) {
+      setEnhanceError(e instanceof Error && e.message ? e.message : 'השיפור נכשל, נסה שוב')
     } finally {
       setEnhancing(false)
     }
@@ -276,7 +281,7 @@ function Studio() {
                 <label style={fieldLabel}>נושא השיעור</label>
                 <Tooltip text={TT.title} block>
                   {/* שינוי הנושא מנקה את תוכן הלימוד — כדי שתוכן (מועשר) על נושא ישן לא יישאר ויבלבל */}
-                  <input className="cf-in" style={inputBase} value={s.title} onChange={(e) => s.set({ title: e.target.value, curriculum: '', focusedMisconceptionId: null, focusedNote: null })} placeholder="למשל: מסע אל מערכת השמש" />
+                  <input className="cf-in" style={inputBase} maxLength={LESSON_TITLE_MAX} value={s.title} onChange={(e) => s.set({ title: e.target.value, curriculum: '', focusedMisconceptionId: null, focusedNote: null })} placeholder="למשל: מסע אל מערכת השמש" />
                 </Tooltip>
               </div>
               <div style={{ flex: '0 0 170px', position: 'relative' }}>
@@ -301,7 +306,7 @@ function Studio() {
               </Tooltip>
             </div>
             <Tooltip text={TT.curriculum} block>
-              <textarea className="cf-in" style={{ ...inputBase, marginBottom: 14, lineHeight: 1.55, minHeight: 110, flex: 1, resize: 'vertical' }} value={s.curriculum} onChange={(e) => s.set({ curriculum: e.target.value })} placeholder="תארו את חומר הלימוד: נושאים, מושגים, עובדות חשובות…" />
+              <textarea className="cf-in" style={{ ...inputBase, marginBottom: 14, lineHeight: 1.55, minHeight: 110, flex: 1, resize: 'vertical' }} maxLength={LESSON_CONTENT_MAX} value={s.curriculum} onChange={(e) => s.set({ curriculum: e.target.value })} placeholder="תארו את חומר הלימוד: נושאים, מושגים, עובדות חשובות…" />
             </Tooltip>
 
             {enhanceError && <p style={{ ...errorNote, marginBottom: 10 }}><BrandIcon name="alert" size={13} style={{ marginLeft: 4 }} />{enhanceError}</p>}

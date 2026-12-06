@@ -1,7 +1,7 @@
 import { SHARING_DISABLED_UI_MESSAGE } from '../../shared/lib/contact'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { apiFetch, apiJson } from '../../shared/lib/api'
+import { apiFetch, apiJson, ApiError } from '../../shared/lib/api'
 import { LESSON_DUE_TEXT, LIBRARY_ASSIGN_TEXT } from '../../shared/lib/findingsNarrative'
 import { defaultDueAt, israelDay } from '../../shared/lib/lessonState'
 import { countNoSubject, filterMine, wantsNoSubjectFilter, withNoSubjectFilter } from '../../shared/lib/libraryLinks'
@@ -258,6 +258,8 @@ function ShareModal({ quest, onClose, onDone }: {
   const [dueDay, setDueDay] = useState(() => israelDay(defaultDueAt(new Date())))
   /* אזהרות פתוחות שהשרת החזיר בניסיון שיתוף (409) — דורשות אישור מורה מפורש */
   const [shareWarnings, setShareWarnings] = useState<string[] | null>(null)
+  /* התקרה היומית התמלאה באמצע הכנת הגרסאות האישיות: ההודעה מהשרת */
+  const [limitMsg, setLimitMsg] = useState<string | null>(null)
 
   /* ── ייצוא גרסאות ── */
   const [genStudents, setGenStudents] = useState<StudentRow[]>([])
@@ -340,6 +342,7 @@ function ShareModal({ quest, onClose, onDone }: {
   async function runGeneration(list: StudentRow[]) {
     runningRef.current = true
     cancelledRef.current = false
+    setLimitMsg(null)
     for (let i = 0; i < list.length; i++) {
       if (cancelledRef.current) break
       const student = list[i]
@@ -353,7 +356,11 @@ function ShareModal({ quest, onClose, onDone }: {
         )
         setGenStatuses(prev => ({ ...prev, [student.id]: 'done' }))
         if (res.profileSnapshot) setGenSnapshots(prev => ({ ...prev, [student.id]: res.profileSnapshot! }))
-      } catch {
+      } catch (e) {
+        /* התקרה היומית מלאה: ממשיכים לשאר התלמידים. מי שהרמות שלו כבר נכתבו לתלמיד אחר מקבל גרסה בלי כתיבה חדשה, ולכן בלי חיוב */
+        if (e instanceof ApiError && e.code === 'DAILY_LIMIT') {
+          setLimitMsg(e.message + ' תלמידים בלי גרסה אישית מקבלים את השיעור בגרסה הרגילה.')
+        }
         setGenStatuses(prev => ({ ...prev, [student.id]: 'error' }))
       }
     }
@@ -563,6 +570,8 @@ function ShareModal({ quest, onClose, onDone }: {
                 )
               })}
             </div>
+
+            {limitMsg && <p role="alert" style={{ margin: '0 0 10px', fontSize: 16, lineHeight: 1.5, color: 'var(--color-ink)' }}>{limitMsg}</p>}
 
             {/* כפתורי פעולה */}
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>

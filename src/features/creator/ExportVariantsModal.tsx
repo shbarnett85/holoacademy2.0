@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { apiJson } from '../../shared/lib/api'
+import { apiJson, ApiError } from '../../shared/lib/api'
 import { glass, micro } from './studioStyles'
 import { fieldStyle, modalBackdrop, progressFill, progressTrack } from '../../styles/ui'
 
@@ -28,6 +28,8 @@ export default function ExportVariantsModal({ questId, questTitle, onClose }: Pr
   const [statuses, setStatuses] = useState<Record<string, Status>>({})
   const [snapshots, setSnapshots] = useState<Record<string, Snapshot>>({})
   const [phase, setPhase] = useState<'select' | 'running' | 'done'>('select')
+  /* התקרה היומית התמלאה באמצע ההכנה: ההודעה מהשרת */
+  const [limitMsg, setLimitMsg] = useState<string | null>(null)
   const [currentIdx, setCurrentIdx] = useState(-1)
   const [loadingStudents, setLoadingStudents] = useState(false)
   const [workMsgIdx, setWorkMsgIdx] = useState(0)
@@ -59,6 +61,7 @@ export default function ExportVariantsModal({ questId, questTitle, onClose }: Pr
     if (!list.length) return
     runningRef.current = true
     cancelledRef.current = false
+    setLimitMsg(null)
     setPhase('running')
     setStatuses(prev => {
       const next = { ...prev }
@@ -81,7 +84,11 @@ export default function ExportVariantsModal({ questId, questTitle, onClose }: Pr
         )
         setStatuses(prev => ({ ...prev, [student.id]: 'done' }))
         if (res.profileSnapshot) setSnapshots(prev => ({ ...prev, [student.id]: res.profileSnapshot! }))
-      } catch {
+      } catch (e) {
+        /* התקרה היומית מלאה: ממשיכים לשאר התלמידים. מי שהרמות שלו כבר נכתבו לתלמיד אחר מקבל גרסה בלי כתיבה חדשה, ולכן בלי חיוב */
+        if (e instanceof ApiError && e.code === 'DAILY_LIMIT') {
+          setLimitMsg(e.message + ' תלמידים בלי גרסה אישית מקבלים את השיעור בגרסה הרגילה.')
+        }
         setStatuses(prev => ({ ...prev, [student.id]: 'error' }))
       }
     }
@@ -246,6 +253,8 @@ export default function ExportVariantsModal({ questId, questTitle, onClose }: Pr
                 </button>
               </div>
             )}
+
+            {limitMsg && <p role="alert" style={{ margin: '0 0 10px', fontSize: 16, lineHeight: 1.5, color: 'var(--color-ink)' }}>{limitMsg}</p>}
 
             {/* כפתורי סיום */}
             {phase === 'done' && (

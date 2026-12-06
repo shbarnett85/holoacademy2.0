@@ -5,7 +5,10 @@ import { apiJson } from '../../shared/lib/api'
    יצירות ליום, עלות משוערת, פילוח אנונימי/רשום/אורח, ואחוז האנונימיים
    שנרשמו בסוף (המרה). הנתונים מ-gen_log — 14 הימים האחרונים. */
 interface DayRow { date: string; count: number; costAgorot: number; anon: number; registered: number; guest: number }
-interface Stats { days: DayRow[]; anonConversion: number | null; anonActors: number }
+interface Budget { enabled: boolean; limits: { staff: number; visitor: number; visitorsTotal: number; total: number }; visitorsSpent: number; totalSpent: number }
+interface Stats { days: DayRow[]; anonConversion: number | null; anonActors: number; budget?: Budget }
+
+const shekels = (agorot: number) => '₪' + (agorot / 100).toFixed(0)
 
 export default function GenStats() {
   const [stats, setStats] = useState<Stats | null>(null)
@@ -28,6 +31,14 @@ export default function GenStats() {
           </span>
         )}
       </div>
+      {stats?.budget && (
+        <p className="text-sm mb-3" data-budget-line style={{ color: 'var(--color-ink)' }}>
+          התקרה היומית{stats.budget.enabled ? '' : ' (כבויה)'}: היום נוצלו {shekels(stats.budget.totalSpent)} מתוך {shekels(stats.budget.limits.total)}
+          {' · '}בלי הרשמה: {shekels(stats.budget.visitorsSpent)} מתוך {shekels(stats.budget.limits.visitorsTotal)}
+          {' · '}מורה רשום: עד {shekels(stats.budget.limits.staff)} ביום
+          {' · '}כתובת רשת של מבקר: עד {shekels(stats.budget.limits.visitor)} ביום
+        </p>
+      )}
       {error && <p className="text-sm" style={{ color: 'var(--color-wrong)' }}>⚠️ {error}</p>}
       {!stats && !error && <p className="text-sm" style={{ color: 'var(--color-muted)' }}>טוען…</p>}
       {stats && stats.days.length === 0 && <p className="text-sm" style={{ color: 'var(--color-muted)' }}>אין יצירות בתקופה.</p>}

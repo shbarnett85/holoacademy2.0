@@ -13,6 +13,7 @@ import { DR_HOLO_PLACEHOLDER, drHoloWithExpression } from '../prompts/constants.
 import { isEstablishingScene, needsSceneImage } from '../lib/questSchemas.js'
 import { requireCreator, ensureQuestAccess } from '../lib/creatorAccess.js'
 import { rateLimitByUser } from '../middleware/rateLimit.js'
+import { chargePaid } from '../lib/paidBudget.js'
 import { COVER_SCENE_ID, COVER_SUFFIX, writeCoverPrompt } from '../lib/lessonCover.js'
 
 export const imagesRouter = Router()
@@ -244,6 +245,7 @@ imagesRouter.post('/:id/regenerate-image', requireCreator, rateLimitByUser('rege
 
     /* תמונת העטיפה של השיעור: יצירה מחדש מהפרומפט השמור (או כתיבה שלו, אם עוד אין) */
     if (sceneId === COVER_SCENE_ID) {
+      await chargePaid(req, 'image', { questId: quest.id })
       const cover = await produceCover(quest as CoverQuest, { unique: true })
       const saveErr = await saveCover(quest.id, cover)
       if (saveErr) throw new AppError(500, saveErr)
@@ -267,6 +269,8 @@ imagesRouter.post('/:id/regenerate-image', requireCreator, rateLimitByUser('rege
     const base = kind === 'scene' ? await scenePrompt(rawPromptSrc, scene.drHoloExpression, { historical: gameData.isHistorical, establishing }) : rawPromptSrc
     const extraNeg = withNegative(gameData.isHistorical ? HISTORICAL_NEGATIVE : undefined, establishing)
 
+    /* תקרה יומית: אחרי כל הבדיקות, רגע לפני הקריאה בתשלום */
+    await chargePaid(req, 'image', { questId: quest.id })
     let warning: string | undefined
     let b64: string
     if (kind === 'item') {
@@ -313,10 +317,6 @@ imagesRouter.post('/:id/generate-images', requireCreator, rateLimitByUser('gener
 
     const gameData = quest.game_data as GameDataRef
     const artStyle = (style || quest.art_style) as string | undefined
-    /* סגנון חדש נשמר מיד — כך שגם יצירה-מחדש של תמונה בודדת בהמשך תשתמש בו */
-    if (style && style !== quest.art_style) {
-      await supabaseAdmin.from('quests').update({ art_style: style }).eq('id', quest.id)
-    }
     /* בשיעור היסטורי — negative נוסף נגד הריסות מודרניות */
     const extraNegative = gameData.isHistorical ? HISTORICAL_NEGATIVE : undefined
 
@@ -354,6 +354,18 @@ imagesRouter.post('/:id/generate-images', requireCreator, rateLimitByUser('gener
       }
     }
 
+    /* תמונת העטיפה של השיעור: נוצרת יחד עם שאר התמונות (גם בשיעור קיים שעוד אין לו עטיפה) */
+    const wantCover = gameData.scenes.length > 0 && (regenerateAll || !gameData.cover?.imageUrl)
+    const total = tasks.length + (wantCover ? 1 : 0)
+
+    /* תקרה יומית: כל התמונות של הבקשה מחויבות יחד, לפני שה-SSE נפתח. תקרה מלאה: 429 ושום תמונה לא נוצרת */
+    await chargePaid(req, 'image', { units: total, questId: quest.id })
+
+    /* סגנון חדש נשמר מיד — כך שגם יצירה-מחדש של תמונה בודדת בהמשך תשתמש בו */
+    if (style && style !== quest.art_style) {
+      await supabaseAdmin.from('quests').update({ art_style: style }).eq('id', quest.id)
+    }
+
     /* פתיחת SSE */
     res.setHeader('Content-Type', 'text/event-stream')
     res.setHeader('Cache-Control', 'no-cache')
@@ -364,9 +376,6 @@ imagesRouter.post('/:id/generate-images', requireCreator, rateLimitByUser('gener
       res.write(`data: ${JSON.stringify(payload)}\n\n`)
     }
 
-    /* תמונת העטיפה של השיעור: נוצרת יחד עם שאר התמונות (גם בשיעור קיים שעוד אין לו עטיפה) */
-    const wantCover = gameData.scenes.length > 0 && (regenerateAll || !gameData.cover?.imageUrl)
-    const total = tasks.length + (wantCover ? 1 : 0)
     let completed = 0
     const warnings: string[] = []
 

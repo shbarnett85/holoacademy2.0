@@ -4,7 +4,7 @@
      לא רואה אותו, והמבקר נדחה תמיד (זה הבאג שהבדיקה נועלת).
    · אין קריאה בתשלום: ביצירה מחדש נבחרת סצנת סיום (נדחית ב-400 אחרי בדיקת הגישה), וביצירת כל התמונות שיעור בלי סצנות.
    · ההרשאה (creatorAccess) אמיתית; רק המסד מוחלף. */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => {
   const state = { quest: null as Record<string, unknown> | null, selected: [] as string[] }
@@ -31,6 +31,7 @@ vi.mock('../lib/supabase.js', () => ({ supabaseAdmin: h.client, supabaseAnon: {}
 
 import { startApp } from '../test-utils/httpHarness.js'
 import { imagesRouter } from './images.js'
+import { PAID_COST, resetPaidBudgetForTests } from '../lib/paidBudget.js'
 
 const ANON_A = '11111111-1111-4111-8111-111111111111'
 const ANON_B = '22222222-2222-4222-8222-222222222222'
@@ -43,7 +44,9 @@ beforeAll(async () => {
   close = app.close
 })
 afterAll(async () => { await close() })
+afterEach(() => { delete process.env.BUDGET_VISITOR_DAILY_AGOROT })
 beforeEach(() => {
+  resetPaidBudgetForTests()
   h.state.selected = []
   h.state.quest = { id: 'q-1', title: 'שיעור', art_style: 'comic', created_by: null, anon_id: ANON_A, game_data: { entrySceneId: 's1', scenes: [] } }
 })
@@ -56,6 +59,37 @@ const post = async (path: string, anonId: string | null, body: unknown = {}): Pr
   })
   return { status: r.status, text: await r.text() }
 }
+
+/* שיעור עם שתי סצנות שחסרה להן תמונה (סצנת הכניסה במעבדה הקבועה, בלי תמונה) ובלי עטיפה: שלוש תמונות ליצירה */
+const NEEDS_IMAGES = {
+  entrySceneId: 's1',
+  scenes: [
+    { id: 's1', title: 'פתיחה', imagePrompt: 'lab', nextSceneId: 's2' },
+    { id: 's2', title: 'יער', imagePrompt: 'a forest', nextSceneId: 's3' },
+    { id: 's3', title: 'נהר', imagePrompt: 'a river' },
+  ],
+}
+
+describe('התקרה היומית ביצירת תמונות', () => {
+  it('generate-images: כשאין מקום לכל התמונות של הבקשה, 429 לפני שה-SSE נפתח ושום תמונה לא נוצרת', async () => {
+    h.state.quest = { ...h.state.quest!, game_data: NEEDS_IMAGES }
+    process.env.BUDGET_VISITOR_DAILY_AGOROT = String(3 * PAID_COST.image - 1)
+    const r = await post('q-1/generate-images', ANON_A)
+    expect(r.status).toBe(429)
+    const body = JSON.parse(r.text) as { code?: string; error?: string }
+    expect(body.code).toBe('DAILY_LIMIT')
+    expect(body.error).toContain('בלי הרשמה')
+  })
+
+  it('regenerate-image: תקרה סגורה → 429, אחרי בדיקת הגישה ולפני הקריאה בתשלום', async () => {
+    h.state.quest = { ...h.state.quest!, game_data: NEEDS_IMAGES }
+    process.env.BUDGET_VISITOR_DAILY_AGOROT = '0'
+    expect((await post('q-1/regenerate-image', ANON_B, { sceneId: 's2' })).status).toBe(403)
+    const r = await post('q-1/regenerate-image', ANON_A, { sceneId: 's2' })
+    expect(r.status).toBe(429)
+    expect((JSON.parse(r.text) as { code?: string }).code).toBe('DAILY_LIMIT')
+  })
+})
 
 describe('יצירת תמונות למבקר בלי חשבון', () => {
   it('regenerate-image: שיעור של הדפדפן הזה עובר את בדיקת הגישה (ונעצר רק בכלל המעבדה הקבועה)', async () => {

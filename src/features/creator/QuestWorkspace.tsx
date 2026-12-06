@@ -337,7 +337,11 @@ export default function QuestWorkspace({ questId, title, subtitle, scenes, cover
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(style ? { style, regenerateAll: true } : {}),
       })
-      if (!res.ok || !res.body) throw new Error('יצירת התמונות נכשלה')
+      if (!res.ok || !res.body) {
+        /* נדחה לפני שהתחיל (למשל התקרה היומית): ההודעה של השרת */
+        const body = res.ok ? null : await res.json().catch(() => null)
+        throw new Error(body?.error ?? 'יצירת התמונות נכשלה')
+      }
 
       const reader = res.body.getReader()
       const decoder = new TextDecoder()

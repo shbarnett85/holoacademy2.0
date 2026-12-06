@@ -1,10 +1,18 @@
 import { claude } from './claude.js'
+import { modelUnavailable } from './claudeCalls.js'
 
 /* ── בקרת דיוק של תמונת סצנה אחרי היצירה ──
    מודל התמונות טועה גם כשהפרומפט נכון (שמש קטנה שמתנגשת בכוכב לכת, שני כדורי ארץ, חגורת אסטרואידים במקום הלא נכון),
    ולכן בודקים את התמונה עצמה, ולא רק את הפרומפט. נכשלת-פתוח: תקלה טכנית לא חוסמת יצירה.
-   כיבוי: IMAGE_REVIEW=0 */
-const MODEL = 'claude-sonnet-4-6'
+   כיבוי: IMAGE_REVIEW=0
+
+   המודל: Claude Haiku 5.5 (לבקשת המשתמש; היה Sonnet 4.6, והבקרה עלתה יותר מהתמונה עצמה: כ-0.85 סנט מול 0.58).
+   חזרה למודל אחר בלי דיפלוי: IMAGE_REVIEW_MODEL. ב-Haiku 5.5 החשיבה פועלת כברירת מחדל ונספרת ב-max_tokens,
+   ולכן התקרה גבוהה מהתשובה עצמה; בלי מקום לחשיבה התשובה נקטעת לפני ה-JSON, והבקרה נכשלת-פתוח בלי לבדוק דבר. */
+const DEFAULT_MODEL = 'claude-haiku-5-5'
+const reviewModel = (): string => process.env.IMAGE_REVIEW_MODEL?.trim() || DEFAULT_MODEL
+/* מפתח שלא מורשה למודל של הבקרה: הבקרה רצה על המודל הקודם, כדי שלא תיכבה בשקט */
+const FALLBACK_MODEL = 'claude-sonnet-4-6'
 
 const INSTRUCTION = `You check one background image from an educational game for children. The students learn from it, so it must not teach anything false.
 Report only clear errors that a teacher would notice:
@@ -15,6 +23,27 @@ Artistic style, dramatic light and simplification are fine. Do not report someth
 
 export interface ImageReview { ok: boolean; problems: string[] }
 
+/* אובייקט ה-JSON הראשון בתשובה. המודל מוסיף לפעמים טקסט אחרי התשובה, ו"מהסוגר הראשון עד האחרון" נשבר אז בפענוח:
+   הבקרה נכשלה-פתוח, ותמונה עם טעות נחשבה תקינה. */
+export function firstJsonObject(text: string): string | null {
+  const start = text.indexOf('{')
+  if (start < 0) return null
+  let depth = 0
+  let inString = false
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i]
+    if (inString) {
+      if (ch === '\\') i++
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') inString = true
+    else if (ch === '{') depth++
+    else if (ch === '}' && --depth === 0) return text.slice(start, i + 1)
+  }
+  return null
+}
+
 const mediaTypeOf = (b64: string): 'image/png' | 'image/jpeg' | 'image/webp' =>
   b64.startsWith('/9j/') ? 'image/jpeg' : b64.startsWith('UklG') ? 'image/webp' : 'image/png'
 
@@ -24,9 +53,9 @@ export async function reviewSceneImage(b64: string, ctx: { prompt: string; estab
     const rules = ctx.establishing
       ? `${INSTRUCTION}\n- This image is an establishing shot of a place: any person, character, crowd or animal in it is an error.`
       : INSTRUCTION
-    const res = await claude.messages.create({
-      model: MODEL,
-      max_tokens: 1200,
+    const ask = (model: string) => claude.messages.create({
+      model,
+      max_tokens: 4000,
       messages: [{
         role: 'user',
         content: [
@@ -36,9 +65,17 @@ export async function reviewSceneImage(b64: string, ctx: { prompt: string; estab
         ],
       }],
     })
+    const model = reviewModel()
+    const res = await ask(model).catch((err: unknown) => {
+      if (model === FALLBACK_MODEL || !modelUnavailable(err)) throw err
+      console.warn(`[images] ${model} לא זמין למפתח הזה, הבקרה רצה על ${FALLBACK_MODEL}`)
+      return ask(FALLBACK_MODEL)
+    })
     const block = res.content.find((b) => b.type === 'text')
     const text = block && block.type === 'text' ? block.text : ''
-    const parsed = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)) as { problems?: unknown }
+    const json = firstJsonObject(text)
+    if (!json) throw new Error('אין JSON בתשובה')
+    const parsed = JSON.parse(json) as { problems?: unknown }
     const problems = Array.isArray(parsed.problems) ? parsed.problems.filter((p): p is string => typeof p === 'string' && !!p.trim()) : []
     return { ok: problems.length === 0, problems }
   } catch (err) {
