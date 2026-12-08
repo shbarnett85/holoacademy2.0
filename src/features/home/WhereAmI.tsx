@@ -8,15 +8,15 @@ import { modalBackdrop, panelStudent } from '../../styles/ui'
 const PARTS: { id: string; icon: ReactNode; title: string; text: string }[] = [
   {
     id: 'library', icon: <BrandIcon name="compass" size={24} />, title: 'הספרייה ההולוגרפית',
-    text: 'בספרייה הזאת כל שיעור הוא ספר, והפורטל שבמרכז פותח אותו. צוללים פנימה וקוראים עמוד אחרי עמוד: סיפור, תמונות ואתגרים.',
+    text: 'מאחורי כל שיעור כאן מסתתר עולם שלם שמחכה שתגלו אותו. ברגע שצוללים דרך הפורטל שבמרכז, נוחתים ישר לתוך הסיפור — עם סצנות מאוירות, חידות ואתגרים שדרכם לומדים באמת.',
   },
   {
     id: 'holo', icon: <BrandIcon name="spark" size={24} />, title: 'ד״ר הולו',
-    text: 'ד״ר הולו הוא המדריך של הספרייה. הוא עותק וירטואלי, ולכן הוא תמיד הולוגרמה. הוא פותח כל שיעור, ומסכם אותו איתכם בסוף.',
+    text: 'המדריך והמלווה שלכם במסע. ד״ר הולו הוא הולוגרמה חכמה וסקרנית שמזניקה אתכם לכל הרפתקה, נותנת רמז כשנתקעים, וחוגגת איתכם את מה שגיליתם בסוף הדרך.',
   },
   {
     id: 'system', icon: <BrandLogo variant="mark" height={26} clear={false} />, title: 'HoloAcademy',
-    text: 'מערכת של שיעורים אינטראקטיביים בהדמיה. מורים מתארים את חומר הלימוד, וד״ר הולו יוצר ממנו שיעור עם סיפור ואתגרים. תלמידים נכנסים עם קוד כיתה ואוספים גבישי הבנה, והמורים רואים את ההתקדמות.',
+    text: 'פלטפורמת למידה שבה מורים הופכים כל נושא — או אפילו צילום מדף ספר — לשיעור הרפתקה מותאם לגיל. אתם נכנסים עם קישור או קוד מהמורה, פותרים אתגרים ואוספים גבישי הבנה, והמורים רואים איך הכיתה מתקדמת בזמן אמת.',
   },
 ]
 
@@ -48,7 +48,7 @@ export default function WhereAmI({ onClose }: { onClose: () => void }) {
         className="where-panel" onClick={(e) => e.stopPropagation()} style={{ ...panelStudent, borderRadius: 20 }}
       >
         <h2 id="where-title" className="where-title">איפה אני?</h2>
-        <p className="where-lead">ברוכים הבאים לספרייה ההולוגרפית של HoloAcademy.</p>
+        <p className="where-lead">הגעתם לספרייה ההולוגרפית — המקום שבו שיעורים קמים לחיים.</p>
         <ul className="where-parts">
           {PARTS.map((p) => (
             <li key={p.id} className="where-part" data-where-part={p.id}>
