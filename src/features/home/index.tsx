@@ -35,8 +35,8 @@ interface ShowcaseQuest {
 function HomeMark() {
   return (
     <div data-home-mark style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-      <BrandLogo height="var(--logo-h, 96px)" />
-      <div aria-hidden="true" dir="ltr" style={{ fontFamily: 'var(--font-display)', fontWeight: 900, fontSize: 'var(--fs-wordmark, 46px)', lineHeight: 1, letterSpacing: '.04em', color: 'var(--color-ink)' }}>HOLO</div>
+      <BrandLogo height="var(--logo-h, 96px)" clear={false} />
+      <div aria-hidden="true" dir="ltr" style={{ fontFamily: 'var(--font-display)', fontWeight: 900, fontSize: 'var(--fs-wordmark, 46px)', lineHeight: 1, letterSpacing: '.04em', color: 'var(--color-ink)', marginTop: 6 }}>HOLO</div>
       <div aria-hidden="true" dir="ltr" style={{ fontFamily: 'var(--font-display)', fontWeight: 600, fontSize: 'calc(var(--fs-wordmark, 46px) * .3)', lineHeight: 1, letterSpacing: '.52em', marginInlineEnd: '-.52em', marginTop: 4, color: 'var(--color-machine-deep)' }}>ACADEMY</div>
     </div>
   )

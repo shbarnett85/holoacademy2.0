@@ -62,8 +62,8 @@ export default function Splash({ onDone }: { onDone: () => void }) {
       <div className="splash-disc" aria-hidden="true" />
       <div className="splash-ring" aria-hidden="true" />
       <div className="splash-body">
-        <div className="splash-gem" aria-hidden="true">
-          <BrandLogo height="var(--splash-logo-h)" />
+        <div className="splash-gem" aria-hidden="true" style={{ marginBottom: 10 }}>
+          <BrandLogo height="var(--splash-logo-h)" clear={false} />
           {SPARKS.map((p, i) => (
             <span key={i} className="splash-spark" style={{
               ['--dx' as string]: `${p.dx}px`, ['--dy' as string]: `${p.dy}px`, ['--s' as string]: `${p.size}px`,

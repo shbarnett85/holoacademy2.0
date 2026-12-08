@@ -65,7 +65,7 @@ function checkLogos(where: string, logos: LogoInfo[], expect: 'full' | 'mark'): 
     check(l.variant === 'full' ? l.h >= 40 : l.h < 40, `${where}: ${l.variant === 'full' ? 'הלוגו המלא בגובה 40 ומעלה' : 'האייקון רק מתחת ל-40'} (${l.h.toFixed(1)})`)
     check(l.pad + 0.6 >= l.w / 4, `${where}: שטח נקי של רבע מהרוחב מכל צד (${l.pad.toFixed(1)} מתוך ${(l.w / 4).toFixed(1)})`)
     check(LIGHT_GROUNDS.has(l.ground), `${where}: על לבן או על לוונדר (rgb ${l.ground})`)
-    const ratio = l.variant === 'full' ? 168 / 204 : 1
+    const ratio = l.variant === 'full' ? 132 / 136 : 1
     check(Math.abs(l.w / l.h - ratio) < 0.01, `${where}: הפרופורציות של הקובץ נשמרות`)
   }
 }

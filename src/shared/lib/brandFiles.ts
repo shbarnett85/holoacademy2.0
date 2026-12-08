@@ -1,6 +1,6 @@
 /* שני קובצי הלוגו שב-public והיחס (רוחב לגובה) של כל אחד, מה-viewBox שלו. הרכיב: shared/ui/BrandLogo */
 export const BRAND_FILES = {
-  full: { src: '/holoacademy-logo.svg', ratio: 168 / 204 },
+  full: { src: '/holoacademy-logo.svg', ratio: 132 / 136 },
   mark: { src: '/holoacademy-mark.svg', ratio: 1 },
 } as const
 
