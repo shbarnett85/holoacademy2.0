@@ -8,6 +8,7 @@
    כל המידות ביחידות של רוחב הקונסולה (cqw), ולכן היא נראית אותו דבר בכל גודל. הרוחב נקבע מבחוץ (.home4-now).
    הסגנון כאן ולא ב-index.css, כמו שאר הפורטל: זה חלק מהעולם של החדר (זוהר וצבעי ניאון), ולא מהממשק. */
 import type { HTMLAttributes, ReactNode } from 'react'
+import BrandIcon from '../../../shared/ui/BrandIcon'
 import SwapSlide from '../../../shared/ui/SwapSlide'
 import { subjectTagColors } from '../../../shared/lib/subjects'
 import { PORTAL_TEXT } from '../gameFeel/text'
@@ -82,7 +83,9 @@ const CSS = `
 /* השדה הלבן: פס המקצוע לאורך הקצה העליון, ומתחתיו שם השיעור */
 .pcon__field { position: absolute; ${box(AT.field)} border-radius: 1.5cqw; overflow: hidden; }
 .pcon__field .swap-slide { width: 100%; height: 100%; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; }
-.pcon__subject { flex: 0 0 auto; height: 3cqw; display: flex; align-items: center; justify-content: center; font-size: 2.1cqw; font-weight: 800; line-height: 1; letter-spacing: .03em; white-space: nowrap; }
+.pcon__subject { position: relative; flex: 0 0 auto; height: 3.1cqw; display: flex; align-items: center; justify-content: center; padding: 0 1.4cqw; font-size: 2.1cqw; font-weight: 800; line-height: 1; letter-spacing: .03em; white-space: nowrap; }
+.pcon__narration { position: absolute; inset-inline-end: 1cqw; display: inline-flex; align-items: center; gap: .45cqw; padding: .24cqw .85cqw; border-radius: 999px; background: var(--color-surface); color: var(--color-ink); border: 1.5px solid var(--color-ink); font-size: 1.65cqw; font-weight: 800; line-height: 1; letter-spacing: 0; }
+.pcon__narration > svg { width: 2.1cqw; height: 2.1cqw; flex: none; }
 .pcon__title-box { flex: 1 1 0; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 1.6cqw; }
 .pcon__title { color: var(--color-ink); font-size: 3.7cqw; font-weight: 800; line-height: 1.12; text-align: center; text-wrap: balance;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -91,10 +94,12 @@ const CSS = `
 .pcon__field[data-plain] .pcon__title[data-long] { font-size: 3.4cqw; }
 `
 
-export default function PortalConsole({ title, subjectCode, swapKey, dir, onPrev, onNext, onLaunch, launchLabel, fieldProps, titleProps, prevProps, nextProps, children }: {
+export default function PortalConsole({ title, subjectCode, hasNarration = false, swapKey, dir, onPrev, onNext, onLaunch, launchLabel, fieldProps, titleProps, prevProps, nextProps, children }: {
   title: string
   /* בלי ערך (undefined): בלי פס מקצוע. null: "לא סווג" */
   subjectCode?: string | null
+  /* האם בשיעור קיימת קריינות מוקלטת (TTS) — מציג תגית רמקול קטנה בפס המקצוע */
+  hasNarration?: boolean
   /* כשהמפתח מתחלף (שיעור אחר) השם מתחלף בהחלקה */
   swapKey: string
   dir?: 1 | -1
@@ -129,7 +134,17 @@ export default function PortalConsole({ title, subjectCode, swapKey, dir, onPrev
       {onPrev && <button type="button" className="pcon__key pcon__key--prev" onClick={onPrev} aria-label={PORTAL_TEXT.prev} {...prevProps} />}
       <div className="pcon__field" aria-live="polite" data-plain={subject ? undefined : ''} {...fieldProps}>
         <SwapSlide swapKey={swapKey} dir={dir}>
-          {subject && <span className="pcon__subject" data-subject-tag={subject.code} style={{ background: subject.bg, color: subject.fg }}>{subject.label}</span>}
+          {subject && (
+            <span className="pcon__subject" data-subject-tag={subject.code} style={{ background: subject.bg, color: subject.fg }}>
+              <span>{subject.label}</span>
+              {hasNarration && (
+                <span className="pcon__narration" data-portal-narration title="שיעור עם הקראה קולית">
+                  <BrandIcon name="voiceRead" size={14} strokeWidth={2.2} />
+                  <span>קריינות</span>
+                </span>
+              )}
+            </span>
+          )}
           <span className="pcon__title-box">
             <span className="pcon__title" data-long={title.length > LONG_TITLE ? '' : undefined} {...titleProps}>{title}</span>
           </span>

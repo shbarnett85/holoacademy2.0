@@ -21,6 +21,10 @@ const SAFETY_MODEL = process.env.GEMINI_SAFETY_MODEL || 'gemini-2.5-flash-lite'
 /* circuit breaker ל-Google Search Grounding כש-Free Tier מחזיר 429 limit: 0 */
 let googleSearchCooldownUntil = 0
 
+export function isGoogleSearchAvailable(): boolean {
+  return Date.now() >= googleSearchCooldownUntil
+}
+
 let cachedClient: GoogleGenAI | null = null
 let cachedKey = ''
 

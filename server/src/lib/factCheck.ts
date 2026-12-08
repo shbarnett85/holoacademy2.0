@@ -161,6 +161,9 @@ export async function scopedFactFix(gameData: GameData, errors: FactError[]): Pr
     if (s.narrative) fields.push(`narrative: ${s.narrative}`)
     if (s.drHoloDialog) fields.push(`drHoloDialog: ${s.drHoloDialog}`)
     if (s.puzzle?.question) fields.push(`question: ${s.puzzle.question}`)
+    if (s.puzzle?.type !== 'trueFalse' && s.puzzle?.choices?.length) {
+      fields.push(`choices: ${JSON.stringify(s.puzzle.choices.map((c) => ({ id: c.id, text: c.text, isCorrect: c.isCorrect })))}`)
+    }
     if (s.puzzle?.explanationCorrect) fields.push(`explanationCorrect: ${s.puzzle.explanationCorrect}`)
     if (s.puzzle?.explanationIncorrect) fields.push(`explanationIncorrect: ${s.puzzle.explanationIncorrect}`)
     if (s.puzzle?.pairs?.length) fields.push(`pairs: ${JSON.stringify(s.puzzle.pairs)}`)
@@ -181,8 +184,8 @@ export async function scopedFactFix(gameData: GameData, errors: FactError[]): Pr
   const allBlocks = [blocks, endingBlocks].filter(Boolean).join('\n\n')
 
 
-  const instruction = `תקן אך ורק את השגיאות העובדתיות והלשוניות שסומנו (בלבול מילים דומות-צליל / אי-התאמת מין-מספר-זמן / סמיכות מאולצת / משפט שבור-חסר-נושא / בחירת-מילה שגויה / צירוף מתורגם-מילולית / **דליפת אותיות מכתב זר (ערבית/קירילית/יוונית) בתוך מילה עברית** — החלף את המילה לכתיב עברי מלא ותקין בלבד / **מילה במשלב ספרותי** — בזו החלף אך ורק את המילה שסומנה בחלופה היומיומית שצוינה, בהטיה הדקדוקית המתאימה למשפט) בשדות הטקסט של הסצנות הבאות. **המטרה: הטקסט המתוקן חייב להביע בדיוק את מה שהטקסט המקורי ניסה להביע — רק בעברית תקינה** — שנה אך ורק את מקור הטעות עצמה, אל תשנה את המשמעות, העלילה, האורך או הסגנון. **שמר על הניקוד אם קיים** (הוא תקין). אל תיגע במבנה, בחידות, בתשובות או במזהים.
-החזר JSON תקין בלבד במבנה: { "<sceneId>": { "title"?, "narrative"?, "drHoloDialog"?, "takeaway"?, "question"?, "explanationCorrect"?, "explanationIncorrect"?, "pairs"?: [{"a":"...","b":"..."}] } } — כלול אך ורק שדות שבאמת השתנו (ב-pairs שמור בדיוק על אותו מספר זוגות ואותו סדר).
+  const instruction = `תקן אך ורק את השגיאות העובדתיות והלשוניות שסומנו (בלבול מילים דומות-צליל / אי-התאמת מין-מספר-זמן / סמיכות מאולצת / משפט שבור-חסר-נושא / בחירת-מילה שגויה / צירוף מתורגם-מילולית / **דליפת אותיות מכתב זר (ערבית/קירילית/יוונית) בתוך מילה עברית** — החלף את המילה לכתיב עברי מלא ותקין בלבד / **מילה במשלב ספרותי** — בזו החלף אך ורק את המילה שסומנה בחלופה היומיומית שצוינה, בהטיה הדקדוקית המתאימה למשפט) בשדות הטקסט של הסצנות הבאות. **המטרה: הטקסט המתוקן חייב להביע בדיוק את מה שהטקסט המקורי ניסה להביע — רק בעברית תקינה ונכונה עובדתית** — שנה אך ורק את מקור הטעות עצמה, אל תשנה את המשמעות, העלילה, האורך או הסגנון. **שמר על הניקוד אם קיים** (הוא תקין). אל תיגע במזהים, ב-isCorrect או במספר האפשרויות.
+החזר JSON תקין בלבד במבנה: { "<sceneId>": { "title"?, "narrative"?, "drHoloDialog"?, "takeaway"?, "question"?, "choices"?: [{"id":"...","text":"..."}], "explanationCorrect"?, "explanationIncorrect"?, "pairs"?: [{"a":"...","b":"..."}] } } — כלול אך ורק שדות שבאמת השתנו (ב-choices שמור בדיוק על אותם מזהים ואותו סדר, וב-pairs שמור על אותו מספר זוגות וסדר).
 
 ${allBlocks}`
 
@@ -196,7 +199,8 @@ ${allBlocks}`
     const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
     /* snapshot לפני — לשחזור אם התיקון יצר סתירה תשובה/הסבר */
     const snap = { title: s.title, narrative: s.narrative, drHoloDialog: s.drHoloDialog,
-      question: s.puzzle?.question, ec: s.puzzle?.explanationCorrect, ei: s.puzzle?.explanationIncorrect }
+      question: s.puzzle?.question, ec: s.puzzle?.explanationCorrect, ei: s.puzzle?.explanationIncorrect,
+      choices: s.puzzle?.choices?.map((c) => ({ ...c })) }
     let changed = false
     const t = str(fix.title); if (t && t !== s.title) { s.title = t; changed = true }
     const n = str(fix.narrative); if (n && s.narrative !== undefined && n !== s.narrative) { s.narrative = n; changed = true }
@@ -205,6 +209,22 @@ ${allBlocks}`
       const q = str(fix.question); if (q && q !== s.puzzle.question) { s.puzzle.question = q; changed = true }
       const ec = str(fix.explanationCorrect); if (ec && ec !== s.puzzle.explanationCorrect) { s.puzzle.explanationCorrect = ec; changed = true }
       const ei = str(fix.explanationIncorrect); if (ei && ei !== s.puzzle.explanationIncorrect) { s.puzzle.explanationIncorrect = ei; changed = true }
+      if (s.puzzle.type !== 'trueFalse' && Array.isArray(fix.choices) && s.puzzle.choices && fix.choices.length === s.puzzle.choices.length) {
+        const byId = new Map<string, string>()
+        let valid = true
+        for (const ch of fix.choices as unknown[]) {
+          if (!ch || typeof ch !== 'object' || typeof (ch as { id?: unknown }).id !== 'string' || typeof (ch as { text?: unknown }).text !== 'string' || !(ch as { text: string }).text.trim()) {
+            valid = false; break
+          }
+          byId.set((ch as { id: string }).id, (ch as { text: string }).text.trim())
+        }
+        if (valid && s.puzzle.choices.every((c) => byId.has(c.id))) {
+          for (const c of s.puzzle.choices) {
+            const next = byId.get(c.id)!
+            if (next !== c.text) { c.text = next; changed = true }
+          }
+        }
+      }
       if (Array.isArray(fix.pairs) && s.puzzle.pairs && fix.pairs.length === s.puzzle.pairs.length) {
         const cleanPairs = fix.pairs.every(
           (pr: unknown): pr is { a: string; b: string } =>
@@ -230,6 +250,7 @@ ${allBlocks}`
         if (snap.question !== undefined) s.puzzle.question = snap.question
         if (snap.ec !== undefined) s.puzzle.explanationCorrect = snap.ec
         if (snap.ei !== undefined) s.puzzle.explanationIncorrect = snap.ei
+        if (snap.choices) s.puzzle.choices = snap.choices
       }
       reverted.push(s.id)
     } else {

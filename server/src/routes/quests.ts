@@ -220,7 +220,7 @@ questsRouter.get('/showcase', async (_req, res, next) => {
     const pool = officials.length > 0 ? officials : rows
     const showcaseThumbs = await thumbsFor(pool)
     const mapped = pool.map((r) => {
-      const gd = r.game_data as { scenes?: { id: string; imageUrl?: string }[]; entrySceneId?: string } | null
+      const gd = r.game_data as { scenes?: { id: string; imageUrl?: string; audioUrl?: string }[]; entrySceneId?: string } | null
       const scenes = gd?.scenes ?? []
       /* התמונה הממוזערת — lib/lessonThumb (הסצנה השנייה, לא מעבדת הפתיחה) */
       return {
@@ -231,6 +231,7 @@ questsRouter.get('/showcase', async (_req, res, next) => {
         gradeMax: r.grade_max ?? null,
         sceneCount: scenes.length,
         thumbUrl: showcaseThumbs.get(r.id) ?? null,
+        hasNarration: scenes.some((s) => Boolean(s.audioUrl)),
       }
     }).filter((q) => q.sceneCount > 0)
     /* גיוון מקצועות במדף: קודם החדשה-ביותר מכל מקצוע (כל מורה רואה את המקצוע שלו),
@@ -241,7 +242,7 @@ questsRouter.get('/showcase', async (_req, res, next) => {
     const rest = mapped.filter((q) => !firstPerSubject.includes(q))
     /* סדר תצוגה מוסדר לבאנר — רץ אחרי מעבר הגיוון (שהופך את הרשימה); מיון יציב:
        מי שלא ברשימה נשאר אחרי המוסדרים, בסדר הגיוון */
-    const SHOWCASE_ORDER = ['לאונרדו', 'דוד וג', 'מסע בין כוכבים', 'ציידי ההנחות']
+    const SHOWCASE_ORDER = ['לאונרדו', 'מסע טיפת המים', 'דוד וג', 'ציידי ההנחות', 'לונדון', 'תעלומת כתב', 'יש לי זכות']
     const orderOf = (t: string) => { const i = SHOWCASE_ORDER.findIndex((k) => t.includes(k)); return i === -1 ? SHOWCASE_ORDER.length : i }
     const payload = { quests: [...firstPerSubject, ...rest].sort((a, b) => orderOf(a.title) - orderOf(b.title)) }
     showcaseCache = { at: Date.now(), payload }
@@ -577,6 +578,7 @@ questsRouter.post('/:id/share', requireStaff, requireCanShare, async (req, res, 
     }
     const { error: upErr } = await supabaseAdmin.from('quests').update(patch).eq('id', quest.id)
     if (upErr) throw new AppError(500, 'שגיאה בשיתוף: ' + upErr.message)
+    showcaseCache = null
     res.json({ ok: true, is_public: true })
   } catch (err) {
     next(err)

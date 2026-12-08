@@ -9,19 +9,19 @@
 
    מדידה (זרח ברנט): +~14ש׳ לטנציה, +~$0.006/הדמיה; ביטל את ה-confabulation. */
 import { info, warn } from './log.js'
-import { useGeminiForFacts, callGeminiText, hasGeminiKey } from './gemini.js'
+import { useGeminiForFacts, callGeminiText, hasGeminiKey, isGoogleSearchAvailable } from './gemini.js'
 import type { QuestGenerationParams } from '../prompts/questPrompt.js'
 
 /* השער משותף עם "שפר עם AI" — GROUNDING=1 + GEMINI_API_KEY (ראו lib/gemini.ts). */
 export const groundingEnabled = useGeminiForFacts
 
 const BRIEF_PROMPT = (title: string, curriculum: string) =>
-  `אתה חוקר עובדתי מדייק המסייע ביצירת שיעור לילדים. לפניך נושא. אם הוא כולל דמות, מקום, אירוע או נתון היסטורי/עובדתי ספציפי — ספק תדריך של 4-8 עובדות **מאומתות**:
+  `אתה חוקר עובדתי מדייק המסייע ביצירת שיעור לילדים. לפניך נושא. אם הוא כולל דמות, מקום, אירוע או נתון היסטורי/עובדתי ספציפי — **חפש ואמת כל פרט באמצעות Google Search** לפני הכתיבה, וספק תדריך של 4-8 עובדות **מאומתות מהחיפוש**:
 - שנת לידה ושנת פטירה, **וגיל בפטירה** אם ניתן לחשב.
-- מקומות — **הבחן בין מקום לידה, מקומות שאליהם עבר במהלך חייו, ומקום פטירה** (אנשים עוברים דירה; אל תניח שחיו כל חייהם במקום אחד).
-- **העיסוק והתחום המרכזי המדויק** — הצג במפורש את תחום הפעילות (כלכלן / אמן / פעיל שוק-חופשי / מדען / פעיל סביבה וכו'), ותרומתו ההיסטורית. התמקד בעיקר, והימנע מפרטים שוליים שעלולים להטעות לגבי תחום הפעילות.
-- אם ידועים לך **בוודאות**: שפות שדיבר/ה, השכלה, רקע משפחתי רלוונטי — כלול אותם (הם סוגרים "חורים" שמודל-היצירה עלול למלא בניחוש). אם אינם ידועים בוודאות — **השמט לגמרי** (אל תכתוב "כנראה").
-עובדות ודאיות בלבד. אם אינך בטוח בפרט מסוים — **במיוחד מקום לידה מדויק של דמות אזוטרית** — אל תכלול אותו או ציין "אינו ודאי", ולעולם אל תנחש/תמציא. אם הנושא מופשט או מיומנות כללית (שברים, דקדוק, מחזור המים) וללא עובדות ספציפיות לאמת — החזר בדיוק את המילה: NONE\n\nכותרת: ${title}\nתוכן: ${curriculum}`
+- מקומות — **הבחן בין מקום לידה המדויק (עיר + ארץ/אימפריה באותה תקופה), מקומות שאליהם עבר במהלך חייו, ומקום פטירה** (אנשים עוברים דירה; אל תניח שחיו כל חייהם במקום אחד).
+- **העיסוק והתחום המרכזי המדויק** — הצג במפורש את תחום הפעילות (כלכלן / אמן / חלוץ / מדען / פעיל סביבה וכו'), ותרומתו ההיסטורית. התמקד בעיקר, והימנע מפרטים שוליים שעלולים להטעות לגבי תחום הפעילות.
+- אם אומתו בחיפוש **בוודאות**: שפות שדיבר/ה, השכלה, רקע משפחתי רלוונטי — כלול אותם (הם סוגרים "חורים" שמודל-היצירה עלול למלא בניחוש). אם אינם מאומתים בוודאות — **השמט לגמרי** (אל תכתוב "כנראה").
+עובדות מאומתות מהחיפוש בלבד. אם לא מצאת אימות ודאי לפרט מסוים — **במיוחד מקום לידה מדויק של דמות פחות מוכרת** — אל תכלול אותו או ציין "אינו ודאי", ולעולם אל תנחש/תמציא. אם הנושא מופשט או מיומנות כללית (שברים, דקדוק, מחזור המים) וללא עובדות ספציפיות לאמת — החזר בדיוק את המילה: NONE\n\nכותרת: ${title}\nתוכן: ${curriculum}`
 
 /* מחזיר params עם תוכנית-לימוד מועשרת בעובדות מאומתות. כבוי / כשל / נושא-מופשט → params כמו שהם. */
 export async function groundCurriculum(params: QuestGenerationParams): Promise<QuestGenerationParams> {
@@ -30,9 +30,17 @@ export async function groundCurriculum(params: QuestGenerationParams): Promise<Q
     info(`[grounding] מדולג · GROUNDING=${JSON.stringify(process.env.GROUNDING ?? null)} · מפתח Gemini=${hasGeminiKey() ? 'קיים' : 'חסר'}`)
     return params
   }
+  if (!isGoogleSearchAvailable()) {
+    warn('[grounding] Google Search ב-cooldown — מדלג על factBrief כדי לא להזריק ניחוש בלתי-מאומת')
+    return params
+  }
   const t0 = Date.now()
   try {
-    const brief = await callGeminiText(BRIEF_PROMPT(params.title, params.curriculum))
+    const brief = await callGeminiText(BRIEF_PROMPT(params.title, params.curriculum), 4000, false, { googleSearch: true })
+    if (!isGoogleSearchAvailable()) {
+      warn('[grounding] Google Search נכשל תוך כדי קריאה — מתעלם מתשובה לא-מעוגנת כדי למנוע הזיות')
+      return params
+    }
     if (!brief || /^NONE\b/i.test(brief)) {
       info(`[grounding] אין עובדות ספציפיות לעגן (${Date.now() - t0}ms) — ממשיך כרגיל`)
       return params

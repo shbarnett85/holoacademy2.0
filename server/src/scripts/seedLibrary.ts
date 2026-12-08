@@ -24,6 +24,8 @@ interface Topic {
   writingLevel: number
   questLength: number
   artStyle?: string
+  /* קריינות עברית (Gemini TTS) — מיועד בעיקר לשיעורי כיתות צעירות */
+  narration?: boolean
   curriculum: string
   objectives: string[]
   /* סוגי חידות לנושא; ברירת המחדל מעדיפה tileSwap על wordSearch (העדפת מוצר —
@@ -107,6 +109,36 @@ async function generateImages(id: string, token: string): Promise<{ completed: n
   return last
 }
 
+/* צריכת ה-SSE של יצירת הקריינות הקולית (Gemini TTS) עד סיום */
+async function generateAudio(id: string, token: string): Promise<{ completed: number; total: number; warnings: string[] }> {
+  const res = await fetch(`${SERVER}/api/quests/${id}/generate-audio`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: '{}',
+  })
+  if (!res.ok || !res.body) return { completed: 0, total: 0, warnings: [`בקשת הקריינות נכשלה (${res.status})`] }
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let last = { completed: 0, total: 0, warnings: [] as string[] }
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const events = buffer.split('\n\n')
+    buffer = events.pop() ?? ''
+    for (const block of events) {
+      const line = block.split('\n').find((l) => l.startsWith('data: '))
+      if (!line) continue
+      const ev = JSON.parse(line.slice(6))
+      if (typeof ev.completed === 'number') last = { ...last, completed: ev.completed, total: ev.total }
+      if (ev.done && Array.isArray(ev.warnings)) last.warnings = ev.warnings
+      if (ev.error) last.warnings.push(String(ev.error))
+    }
+  }
+  return last
+}
+
 async function main() {
   const file = resolve(process.cwd(), 'seed/libraryTopics.json')
   const { topics } = JSON.parse(readFileSync(file, 'utf8')) as { topics: Topic[] }
@@ -120,15 +152,15 @@ async function main() {
     if (produced >= LIMIT) break
     if (ONLY && !ONLY.includes(t.title)) continue
 
-    /* idempotent — דילוג על נושא שכבר נוצר (אלא אם --rewrite) */
-    const { data: existing } = await supabaseAdmin.from('quests').select('id').eq('title', t.title).limit(1)
-    const oldId = existing && existing.length > 0 ? (existing[0] as { id: string }).id : null
-    if (oldId && !REWRITE) {
+    /* idempotent — דילוג על נושא שכבר קיים ציבורית (אלא אם --rewrite) */
+    const { data: existing } = await supabaseAdmin.from('quests').select('id').eq('title', t.title).eq('is_public', true)
+    const oldIds = (existing ?? []).map((r) => (r as { id: string }).id)
+    if (oldIds.length > 0 && !REWRITE) {
       console.log(`↷ קיים, מדלג: ${t.title}`)
       results.push({ title: t.title, status: 'קיים (דולג)', secs: '-' })
       continue
     }
-    if (oldId) console.log(`↻ rewrite: ${t.title} — הישנה (${oldId.slice(0, 8)}) תודח רק אם החדשה תצליח`)
+    if (oldIds.length > 0) console.log(`↻ rewrite: ${t.title} — ${oldIds.length} ישנות יודחו רק אם החדשה תצליח`)
 
     const t0 = Date.now()
     console.log(`\n▶ יוצר: ${t.title} (${t.subject} · כיתות ${t.gradeMin}-${t.gradeMax})`)
@@ -166,6 +198,12 @@ async function main() {
 
     const img = await generateImages(questId, token)
     console.log(`  ✓ תמונות: ${img.completed}/${img.total}${img.warnings.length ? ` · אזהרות: ${img.warnings.join(' ; ')}` : ''}`)
+
+    if (t.narration) {
+      console.log('  ▶ מייצר קריינות קולית (TTS)…')
+      const aud = await generateAudio(questId, token)
+      console.log(`  ✓ קריינות: ${aud.completed}/${aud.total}${aud.warnings.length ? ` · אזהרות: ${aud.warnings.join(' ; ')}` : ''}`)
+    }
     console.log(`  מזהה: ${questId}`)
 
     /* מטא שכבות + סימון רשמי (דיפנסיבי — אם המיגרציה טרם רצה, מדלגים בשקט) */
@@ -189,13 +227,13 @@ async function main() {
 
     /* --rewrite: החדשה הצליחה במלואה — מדיחים את הישנה מה-showcase ומהספרייה.
        לא מוחקים: sessions/events מפנים אליה והאנליטיקה ההיסטורית נשמרת. */
-    if (oldId && SHARE) {
+    if (oldIds.length > 0 && SHARE) {
       const { error: demoteErr } = await supabaseAdmin
         .from('quests')
         .update({ is_public: false, is_official: false })
-        .eq('id', oldId)
+        .in('id', oldIds)
       if (demoteErr) console.log(`  ⚠ הדחת הישנה נכשלה: ${demoteErr.message}`)
-      else console.log(`  ✓ הישנה (${oldId.slice(0, 8)}) הודחה — החדשה היא הרשמית`)
+      else console.log(`  ✓ ${oldIds.length} ישנות הודחו — החדשה היא הרשמית`)
     }
 
     produced++

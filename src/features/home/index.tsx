@@ -28,6 +28,7 @@ interface ShowcaseQuest {
   gradeMax: number | null
   sceneCount: number
   thumbUrl: string | null
+  hasNarration?: boolean
 }
 
 /* סימן הבית: הלוגו המלא (holoacademy-logo.svg, כמו שהוא) ומתחתיו שם המותג באותיות בדיו, כי בלוגו עצמו אין אותיות.
@@ -182,7 +183,7 @@ export default function Home({ staticBg = false, pausedExternally = false }: { s
         }}
         under={<>
           {featured && (
-            <PortalConsole title={featured.title} subjectCode={featured.subject ? legacySubjectToCode(featured.subject) : undefined} swapKey={featured.id} dir={dir}
+            <PortalConsole title={featured.title} subjectCode={featured.subject ? legacySubjectToCode(featured.subject) : undefined} hasNarration={featured.hasNarration} swapKey={featured.id} dir={dir}
               onPrev={n > 1 ? () => step(-1) : undefined} onNext={n > 1 ? () => step(1) : undefined}
               onLaunch={play} launchLabel={`${PORTAL_TEXT.launch} ${featured.title}`} fieldProps={{ 'data-home-lesson': '' }} />
           )}
