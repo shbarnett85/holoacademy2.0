@@ -6,6 +6,7 @@ import { FailPips } from './failUi'
 import { triggerErrorFlash } from './errorFlash'
 import type { PuzzleTelemetry } from '../../../shared/lib/answerTelemetry'
 import { MathText } from '../../../shared/ui/MathText'
+import { isLtrText } from '../../../shared/lib/bidi'
 import { fieldStyle } from '../../../styles/ui'
 
 interface Props {
@@ -27,6 +28,7 @@ function norm(s: string): string {
    מספר החללים, גודל הבנק ומספר הניסיונות נקבעים לפי הרמה (scaleWordCompletion). */
 export default function WordCompletionChallenge({ puzzle, onResult, tel }: Props) {
   const sentence = puzzle.sentence ?? puzzle.question
+  const isLtrSentence = isLtrText(sentence)
   /* רשימת התשובות לפי סדר החללים — answers (רב-חללי) או answer בודד (תאימות לאחור) */
   const answers = puzzle.answers && puzzle.answers.length > 0
     ? puzzle.answers
@@ -125,7 +127,7 @@ export default function WordCompletionChallenge({ puzzle, onResult, tel }: Props
 
       {/* המשפט עם החללים — החלל הפעיל מודגש; חללים מלאים נעולים (נכונים תמיד) */}
       {/* משטח בתוך משטח: בלי צל, קו דק. הרקע לבן, כדי שמילה ב-correct תהיה קריאה (AA) */}
-      <div key={shake} className={`holo-panel text-lg leading-loose ${wrong > 0 && !locked ? 'wc-shake' : ''}`} style={{ padding: '1rem', boxShadow: 'none', border: '1px solid var(--color-line-strong)' }}>
+      <div key={shake} dir={isLtrSentence ? 'ltr' : undefined} className={`holo-panel text-lg leading-loose ${wrong > 0 && !locked ? 'wc-shake' : ''}`} style={{ padding: '1rem', boxShadow: 'none', border: '1px solid var(--color-line-strong)' }}>
         {parts.map((seg, i) => {
           /* מילה שאושרה כנכונה (מהבנק, אחרי בדיקה מוצלחת, או תשובה שנחשפה): correct עם ✓. מילה שעדיין מוקלדת: בדיו */
           const confirmed = failed || (!!values[i] && (bankMode || locked))
@@ -178,6 +180,7 @@ export default function WordCompletionChallenge({ puzzle, onResult, tel }: Props
             {values.map((v, i) => (
               <input
                 key={i}
+                dir={isLtrSentence ? 'ltr' : undefined}
                 value={v}
                 onChange={(e) => setBlank(i, e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && submitTyped()}

@@ -21,8 +21,6 @@ const CSS = `
 .si-clip { overflow: hidden; }
 .si-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 45%; }
 .si-empty { position: absolute; inset: 0; background: var(--color-machine-tint); }
-/* אותו כיסוי כמו .holo-stage-scrim, כדי שהתמונה היוצאת לא תשנה גוון לפני הסריקה */
-.si-dim { position: absolute; inset: 0; background: color-mix(in srgb, var(--color-machine-bg) 84%, transparent); }
 .si-shade { position: absolute; inset: 0; background: var(--color-machine-bg); opacity: 0; }
 .si-skip { position: absolute; inset: 0; z-index: 3; cursor: pointer; }
 
@@ -73,7 +71,7 @@ function waitForImage(src: string | undefined): Promise<void> {
   return Promise.race([decoded, new Promise<void>((r) => window.setTimeout(r, IMAGE_WAIT_MS))]).then(() => undefined)
 }
 
-export default function SceneImageStage({ sceneId, src, trigger, dir, wormhole, dimmed, fromLab = false, onComplete }: {
+export default function SceneImageStage({ sceneId, src, trigger, dir, wormhole, fromLab = false, onComplete }: {
   sceneId: string
   src?: string
   /* עולה בכל מעבר (engine.transitionKey) */
@@ -81,8 +79,8 @@ export default function SceneImageStage({ sceneId, src, trigger, dir, wormhole, 
   dir: 'forward' | 'back'
   /* חור-התולעת מכסה את כל המסך ומדווח על סיומו בעצמו: מתחתיו מחליפים בלי אנימציה */
   wormhole: boolean
-  /* האתגר עדיין פתוח על התמונה: התמונה היוצאת שומרת על ההכהיה, כדי שלא תבהיק לרגע לפני הסריקה */
-  dimmed: boolean
+  /* שמור לתאימות קוראים (בעבר עמעם את התמונה מאחורי אתגר) */
+  dimmed?: boolean
   /* המעבר הזה הוא היציאה מהמעבדה (צלילה לפורטל): צליל הפורטל המקורי, ולא צליל הדפדוף */
   fromLab?: boolean
   onComplete: () => void
@@ -90,14 +88,9 @@ export default function SceneImageStage({ sceneId, src, trigger, dir, wormhole, 
   const keys = useRef(1)
   const [current, setCurrent] = useState<Layer>({ key: 0, sceneId, src })
   const [run, setRun] = useState<{ layer: Layer; kind: SceneSwapKind; ms: number } | null>(null)
-  const [outDim, setOutDim] = useState(false)
   const finishRef = useRef<() => void>(() => {})
   const onCompleteRef = useRef(onComplete)
   useEffect(() => { onCompleteRef.current = onComplete })
-  /* ההכהיה של הרנדר הקודם: בסצנה החדשה האתגר כבר לא על המסך */
-  const dimmedRef = useRef(dimmed)
-  const wasDimmed = useRef(false)
-  useEffect(() => { wasDimmed.current = dimmedRef.current; dimmedRef.current = dimmed }, [dimmed])
   const dirRef = useRef(dir)
   const fromLabRef = useRef(fromLab)
   useEffect(() => { dirRef.current = dir; fromLabRef.current = fromLab })
@@ -140,7 +133,6 @@ export default function SceneImageStage({ sceneId, src, trigger, dir, wormhole, 
       if (cancelled) return
       const ms = sceneSwapMs(feelLevel())
       if (newPage) pageSound()
-      setOutDim(wasDimmed.current || dimmedRef.current)
       setRun({ layer: next, kind, ms })
       timers.push(window.setTimeout(finish, ms + 40))
     })
@@ -153,13 +145,12 @@ export default function SceneImageStage({ sceneId, src, trigger, dir, wormhole, 
   const scan = run?.kind === 'scan'
   const vars = run ? ({ ['--si-ms' as string]: `${run.ms}ms`, ['--si-ease' as string]: 'cubic-bezier(.62,.02,.24,1)', ['--si-from' as string]: fromLeft ? '-100%' : '100%' }) : undefined
   /* אותו עץ לתמונה נכנסת ולתמונה שעל המסך: בסוף המעבר הנכנסת הופכת לנוכחית בלי להיבנות מחדש, והזום שלה לא קופץ */
-  const layer = (l: Layer, cls: string, dim: boolean) => (
+  const layer = (l: Layer, cls: string) => (
     <div key={l.key} className={`si-layer ${cls}`}>
       <div className="si-clip"><div className="si-unclip"><div className="si-settle"><div className="si-push">
         {l.src
           ? <img className="si-img" src={l.src} alt="" style={{ animation: kenBurns(l.sceneId) }} />
           : <div className="si-empty" />}
-        {dim && <div className="si-dim" />}
       </div></div></div></div>
       <div className="si-shade" />
     </div>
@@ -168,8 +159,8 @@ export default function SceneImageStage({ sceneId, src, trigger, dir, wormhole, 
   return (
     <div className="holo-image-fill" style={vars} data-scene-image={current.sceneId} data-scene-swap={run?.kind ?? 'idle'}>
       <style>{CSS}</style>
-      {layer(current, scan ? 'si-out--scan' : '', !!run && outDim)}
-      {run && layer(run.layer, scan ? 'si-run--scan' : 'si-run--fade', false)}
+      {layer(current, scan ? 'si-out--scan' : '')}
+      {run && layer(run.layer, scan ? 'si-run--scan' : 'si-run--fade')}
       {scan && (
         <div className="si-scan" aria-hidden>
           <div className={`si-beam ${fromLeft ? 'si-beam--fwd' : 'si-beam--back'}`}><div className="si-wash" /><div className="si-edge" /></div>

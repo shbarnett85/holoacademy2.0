@@ -326,11 +326,11 @@ export default function PuzzleModal({ puzzle, imageUrl, onSolve, onClose, onCont
         if (puzzle.choices && puzzle.choices.length > 0) {
           return (
             <>
-              <h3 className="text-xl font-bold mt-4">{puzzle.question}</h3>
+              <h3 className="text-xl font-bold mt-4"><MathText text={puzzle.question} /></h3>
               {choiceButtons()}
               {wrongChoiceId && (
                 <p ref={revealEl} className="text-start mt-3 leading-relaxed" data-retry-hint style={{ color: 'var(--color-human-deep)' }}>
-                  {puzzle.retryHint ?? retryHint(puzzle.explanationIncorrect, correctChoiceText)} {RETRY_TEXT.tryAgain}
+                  <MathText text={puzzle.retryHint ?? retryHint(puzzle.explanationIncorrect, correctChoiceText)} /> {RETRY_TEXT.tryAgain}
                 </p>
               )}
             </>
@@ -339,7 +339,7 @@ export default function PuzzleModal({ puzzle, imageUrl, onSolve, onClose, onCont
         /* חידה ללא נתונים תקינים — דילוג בטוח */
         return (
           <>
-            <h3 className="text-xl font-bold mt-4">{puzzle.question}</h3>
+            <h3 className="text-xl font-bold mt-4"><MathText text={puzzle.question} /></h3>
             <p className="mt-3" style={{ color: 'var(--color-muted)' }}>לא ניתן להציג אתגר זה.</p>
             <button className="holo-button mt-4" onClick={() => handleResult({ correct: true })}>המשך ←</button>
           </>
@@ -379,7 +379,7 @@ export default function PuzzleModal({ puzzle, imageUrl, onSolve, onClose, onCont
             לא מפוצלת בין עמוד הטקסט לאתגר. רב-ברירה ונכון/לא-נכון מציגים את
             השאלה בעצמם למטה, ולכן שם הכותרת הזו מושמטת כדי לא לכפול אותה. */}
         {placement === 'stage' && puzzle.question && type !== 'multipleChoice' && type !== 'trueFalse' && (
-          <h3 data-solution-hide className="holo-stage-instruction">{puzzle.question}</h3>
+          <h3 data-solution-hide className="holo-stage-instruction"><MathText text={puzzle.question} /></h3>
         )}
 
         {type === 'moralDilemma' ? (
@@ -403,7 +403,7 @@ export default function PuzzleModal({ puzzle, imageUrl, onSolve, onClose, onCont
           <>
             {/* בחירה מרובה: האפשרויות נשארות על המסך, והנכונה מסומנת */}
             {!!presented && <>
-              <h3 className="text-lg font-bold mt-3">{puzzle.question}</h3>
+              <h3 className="text-lg font-bold mt-3"><MathText text={puzzle.question} /></h3>
               {choiceButtons()}
             </>}
             {renderResult(result)}

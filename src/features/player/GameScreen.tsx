@@ -470,33 +470,35 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
         saved={saved}
         onPlayAgain={() => onPlayAgain?.(saved)}
         onHome={handleExit}
+        secondaryAction={visitorMode ? (
+          <button
+            type="button"
+            className="holo-button"
+            style={{ padding: '0.55rem 1.4rem' }}
+            onClick={() => {
+              trackFunnel('cta_whatsapp')
+              const url = window.location.href
+              const text = `🎮 "${questTitle}" — שיעור למידה אינטראקטיבי ב-HoloAcademy. שחקו:\n${url}`
+              navigator.clipboard?.writeText(url).catch(() => {})
+              window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener')
+            }}
+          >
+            שתפו בוואטסאפ 💬
+          </button>
+        ) : undefined}
         footer={visitorMode ? (
-          <>
-            <div className="flex justify-center gap-3 flex-wrap">
-              <button
-                className="holo-button"
-                onClick={() => {
-                  trackFunnel('cta_whatsapp')
-                  const url = window.location.href
-                  const text = `🎮 "${questTitle}" — שיעור למידה אינטראקטיבי ב-HoloAcademy. שחקו:\n${url}`
-                  navigator.clipboard?.writeText(url).catch(() => {})
-                  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener')
-                }}
-              >
-                שתפו בוואטסאפ 💬
-              </button>
+          /* פוטר המרה למבקרים — הרגע חוו את ה-wow; זו נקודת ההצטרפות הטבעית של מורה */
+          <div className="text-start" style={{ padding: '14px 16px', borderRadius: 12, background: 'var(--color-human-tint)', border: '2px solid var(--color-human-deep)', color: 'var(--color-ink)', width: '100%' }}>
+            <div style={{ fontWeight: 800, fontSize: '0.86rem', color: 'var(--color-human-deep)' }}>מורים — דמיינו הרפתקה כזו על חומר הלימוד שלכם 🚀</div>
+            <div style={{ fontSize: '0.76rem', marginTop: 4, lineHeight: 1.55 }}>
+              מתארים את חומר הלימוד במשפט-שניים, וד״ר הולו יוצר שיעור שלם — סצנות, אתגרים ותמונות — תוך דקות.
             </div>
-            {/* פוטר המרה למבקרים — הרגע חוו את ה-wow; זו נקודת ההצטרפות הטבעית של מורה */}
-            <div className="text-start" style={{ padding: '14px 16px', borderRadius: 12, background: 'var(--color-human-tint)', border: '2px solid var(--color-human-deep)', color: 'var(--color-ink)', width: '100%' }}>
-              <div style={{ fontWeight: 800, fontSize: 14.5, color: 'var(--color-human-deep)' }}>מורים — דמיינו הרפתקה כזו על חומר הלימוד שלכם 🚀</div>
-              <div style={{ fontSize: 12.5, marginTop: 4, lineHeight: 1.6 }}>
-                מתארים את חומר הלימוד במשפט-שניים, וד״ר הולו יוצר שיעור שלם — סצנות, אתגרים ותמונות — תוך דקות.
-              </div>
-              <button className="holo-button" style={{ marginTop: 10, fontSize: 13.5 }} onClick={() => { trackFunnel('cta_create'); navigate('/staff/login') }}>
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 10 }}>
+              <button className="holo-button" style={{ fontSize: '0.82rem' }} onClick={() => { trackFunnel('cta_create'); navigate('/staff/login') }}>
                 צרו שיעור משלכם — חינם ✨
               </button>
             </div>
-          </>
+          </div>
         ) : undefined}
       />
     )
@@ -783,7 +785,7 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
             trigger={engine.transitionKey}
             dir={engine.transitionDir}
             wormhole={engine.transitionType === 'wormhole'}
-            dimmed={onStage || choicesOnStage}
+            dimmed={false}
             fromLab={fromLab}
             /* הטקסט לא מחכה לתמונה: הדפדוף של עמודת הטקסט מתוזמן כאן (pageTurn), והתמונה מסיימת את המעבר שלה בעמודה שלה */
             onComplete={noop}
@@ -804,8 +806,6 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
             />
           )}
 
-          {/* שכבת כהיה **מקומית** למלבן — האתגר קריא, והתמונה נשארת נוכחת מאחוריו */}
-          {onStage && <div key={`scrim-${scene.id}`} className="holo-stage-scrim" />}
           {onStage && (
             <div key={`stage-${scene.id}`} className="holo-stage">
               <ChallengeErrorBoundary
@@ -827,7 +827,6 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
               </ChallengeErrorBoundary>
             </div>
           )}
-          {choicesOnStage && <div key={`choices-scrim-${scene.id}`} className="holo-stage-scrim" />}
           {choicesOnStage && (
             <div key={`choices-${scene.id}`} className="holo-stage" data-choices-stage>
               <div className="holo-panel text-center" style={{ width: '100%', maxWidth: '30rem' }}>

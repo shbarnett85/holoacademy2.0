@@ -4,6 +4,7 @@
    לא נוגע בתאריכים ובביטויים עם שני לוכסנים ("12/5/2024"), ולא בלוכסן בין מילים ("נכון/לא נכון"). */
 import type { CSSProperties, ReactNode } from 'react'
 import { splitFractions } from '../lib/fractions'
+import { splitBidiSpans } from '../lib/bidi'
 
 const WRAP: CSSProperties = {
   display: 'inline-flex', flexDirection: 'column', alignItems: 'center', verticalAlign: 'middle',
@@ -21,9 +22,29 @@ export function Fraction({ num, den, label }: { num: string; den: string; label?
   )
 }
 
-/* טקסט עם שברים מוצגים כשבר אמיתי. טקסט בלי שבר מוחזר כמו שהוא */
+function renderTextWithBidi(text: string, keyPrefix: string): ReactNode {
+  const spans = splitBidiSpans(text)
+  if (spans.length === 1 && spans[0].kind === 'text') return text
+  return (
+    <>
+      {spans.map((s, j) =>
+        s.kind === 'ltr' ? <bdi key={`${keyPrefix}-b${j}`} dir="ltr">{s.text}</bdi> : <span key={`${keyPrefix}-t${j}`}>{s.text}</span>,
+      )}
+    </>
+  )
+}
+
+/* טקסט עם שברים מוצגים כשבר אמיתי ובידוד כיווניות לקטעי אנגלית (LTR) בתוך RTL */
 export function MathText({ text }: { text: string }): ReactNode {
   const parts = splitFractions(text)
-  if (parts.length === 1 && parts[0].kind === 'text') return text
-  return <>{parts.map((p, i) => (p.kind === 'fraction' ? <Fraction key={i} num={p.num!} den={p.den!} /> : <span key={i}>{p.text}</span>))}</>
+  if (parts.length === 1 && parts[0].kind === 'text') return renderTextWithBidi(text, '0')
+  return (
+    <>
+      {parts.map((p, i) =>
+        p.kind === 'fraction'
+          ? <Fraction key={i} num={p.num!} den={p.den!} />
+          : <span key={i}>{renderTextWithBidi(p.text ?? '', String(i))}</span>,
+      )}
+    </>
+  )
 }

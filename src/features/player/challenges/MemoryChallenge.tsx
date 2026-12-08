@@ -47,6 +47,22 @@ const RESERVE_BELOW = 124 /* כפתור הוויתור + ריפוד הפאנל �
 const BASE_FONT = 15
 const MIN_FONT = 10 /* מתחת לזה לא יורדים — עדיף חיתוך עם … מקלף שגדל */
 
+/* פלטת צבעים מובחנים לזוגות שנחשפים בסוף משחק זיכרון שלא הושלם (ללא ירוק — ששמור לזוגות שהותאמו) */
+const REVEAL_PAIR_COLORS = [
+  'var(--subject-other)',
+  'var(--subject-music)',
+  'var(--subject-art)',
+  'var(--subject-hebrew)',
+  'var(--subject-history)',
+  'var(--subject-computers)',
+  'var(--subject-english)',
+  'var(--subject-geography)',
+  'var(--subject-bible)',
+  'var(--subject-literature)',
+  'var(--subject-pe)',
+  'var(--subject-math)',
+] as const
+
 /* הפונט הגדול ביותר שבו **כל** הטקסטים נכנסים לקלף (מדידת canvas, גלישת
    מילים חמדנית). לא נמצא גם במינימום → מחזירים את המינימום, וה-line-clamp
    שעל הקלף חותך עם אליפסיס במקום להרחיב. */
@@ -62,9 +78,10 @@ function fitFontSize(texts: string[], innerW: number, innerH: number, family: st
       let cur = 0
       for (const w of t.split(/\s+/).filter(Boolean)) {
         const ww = ctx.measureText(w).width
-        if (ww > innerW) lines += Math.ceil(ww / innerW) - 1 /* מילה ארוכה מרוחב הקלף — נשברת */
-        if (cur > 0 && cur + space + ww > innerW) { lines++; cur = Math.min(ww, innerW) }
-        else cur += (cur ? space : 0) + Math.min(ww, innerW)
+        /* מילה בודדת לא אמורה להיחתך לרוחב הקלף — מקטינים פונט עד שכל מילה נכנסת שלמה */
+        if (ww > innerW) return false
+        if (cur > 0 && cur + space + ww > innerW) { lines++; cur = ww }
+        else cur += (cur ? space : 0) + ww
       }
       return lines * lineH <= innerH
     })
@@ -155,16 +172,34 @@ export default function MemoryChallenge({ puzzle, onResult, tel }: Props) {
     const h = box?.h ?? 320
     const { cols, rows } = memoryGrid(deck.length, w, h)
     const cardW = Math.floor((w - GAP * (cols - 1)) / cols)
-    const cardH = Math.min(Math.floor((h - GAP * (rows - 1)) / rows), CARD_MAX_H)
+    /* תקרת פרופורציה לקלף: לעולם לא גבוה וצר מדי (מקסימום 1.15 מהרוחב), כדי שהטקסט יהיה קריא ורחב */
+    const cardH = Math.min(Math.floor((h - GAP * (rows - 1)) / rows), Math.round(cardW * 1.15), CARD_MAX_H)
     return { cols, cardW, cardH, boardW: w }
   }, [deck.length, box])
 
   /* פונט אחיד לכל הלוח — נקבע פעם אחת לפי הטקסט הארוך ביותר במידות הקלף */
   const font = useMemo(() => {
     const family = wrapRef.current ? getComputedStyle(wrapRef.current).fontFamily : 'Rubik, sans-serif'
-    const size = fitFontSize(deck.map((c) => c.text), layout.cardW - 12, layout.cardH - 8, family, Math.max(BASE_FONT, Math.min(MAX_FONT, Math.round(layout.cardH * 0.22))))
-    return { size, clampLines: Math.max(1, Math.floor((layout.cardH - 8) / (size * 1.25))) }
+    const size = fitFontSize(deck.map((c) => c.text), layout.cardW - 20, layout.cardH - 12, family, Math.max(BASE_FONT, Math.min(MAX_FONT, Math.round(layout.cardH * 0.22))))
+    return { size, clampLines: Math.max(1, Math.floor((layout.cardH - 12) / (size * 1.25))) }
   }, [deck, layout])
+
+  /* בחשיפת הזוגות שלא הותאמו: כל זוג מקבל צבע ומספר משלו, כך שהתלמיד רואה מיד מי שייך למי */
+  const unmatchedPairIndex = useMemo(() => {
+    const map = new Map<number, number>()
+    if (!revealAll) return map
+    const matchedPairs = new Set<number>()
+    matched.forEach((idx) => {
+      if (deck[idx]) matchedPairs.add(deck[idx].pairId)
+    })
+    let next = 0
+    for (const card of deck) {
+      if (!matchedPairs.has(card.pairId) && !map.has(card.pairId)) {
+        map.set(card.pairId, next++)
+      }
+    }
+    return map
+  }, [revealAll, matched, deck])
 
   return (
     <div className="mt-4" data-board-root>
@@ -174,7 +209,7 @@ export default function MemoryChallenge({ puzzle, onResult, tel }: Props) {
         .mem-inner { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform .38s cubic-bezier(.3,.8,.4,1); }
         .mem-inner.up { transform: rotateY(180deg); }
         /* קו דיו 2px במקום 1px, והריפוד קטן ב-1px: השטח הפנימי של הקלף (שלפיו נבחר הפונט) לא השתנה */
-        .mem-side { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 3px 5px; border-radius: 0.6rem; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; border: 2px solid var(--color-ink); }
+        .mem-side { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px 8px; border-radius: 0.6rem; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; border: 2px solid var(--color-ink); }
         /* קלף סגור = לחיץ: המתכון של כפתור. קלף פתוח כבר לא לחיץ: משטח לבן. זוג שנמצא: correct עם ✓ */
         .mem-side.back { background: var(--color-action); box-shadow: var(--shadow-button); }
         .mem-card:active .mem-side.back { background: var(--color-action-pressed); }
@@ -205,12 +240,15 @@ export default function MemoryChallenge({ puzzle, onResult, tel }: Props) {
             {deck.map((card, idx) => {
               const isUp = revealAll || matched.has(idx) || flipped.includes(idx)
               const isMatched = matched.has(idx)
+              const revealIdx = !isMatched && revealAll ? unmatchedPairIndex.get(card.pairId) : undefined
+              const revealColor = revealIdx !== undefined ? REVEAL_PAIR_COLORS[revealIdx % REVEAL_PAIR_COLORS.length] : undefined
               return (
                 <button
                   key={card.id}
                   onClick={() => flip(idx)}
                   className={`mem-card ${isMatched ? 'mem-matched' : ''}`}
                   data-mem-state={isMatched ? 'matched' : isUp ? 'up' : 'down'}
+                  data-reveal-pair={revealIdx !== undefined ? revealIdx + 1 : undefined}
                   style={{
                     /* מידות קבועות — שני צידי הקלף זהים, התוכן לעולם לא מרחיב */
                     height: '100%',
@@ -228,11 +266,43 @@ export default function MemoryChallenge({ puzzle, onResult, tel }: Props) {
                     <span className="mem-side back">
                       <span style={{ fontSize: Math.min(22, layout.cardH - 12) }}>❔</span>
                     </span>
-                    <span className={`mem-side front ${isMatched ? 'is-correct' : ''}`}>
+                    <span
+                      className={`mem-side front ${isMatched ? 'is-correct' : ''}`}
+                      style={revealColor ? {
+                        background: `color-mix(in srgb, ${revealColor} 28%, var(--color-surface))`,
+                        border: `4px solid ${revealColor}`,
+                        padding: '2px 6px',
+                      } : undefined}
+                    >
                       {/* זוג שנמצא: הסימן ✓ בפינה, לא צבע לבד (מחוץ לזרימת הטקסט, כדי שהפונט שנבחר לא ישתנה) */}
                       {isMatched && <span aria-hidden style={{ position: 'absolute', top: 2, insetInlineEnd: 5, fontSize: 12, lineHeight: 1, fontWeight: 700 }}>✓</span>}
+                      {/* זוג שנחשף אחרי כישלון/ויתור: מספר זוג תואם בצבע המסגרת (גישה ברורה גם לעיוורי צבעים) */}
+                      {revealColor && revealIdx !== undefined && (
+                        <span
+                          aria-hidden
+                          style={{
+                            position: 'absolute',
+                            top: 3,
+                            insetInlineEnd: 4,
+                            minWidth: 18,
+                            height: 18,
+                            padding: '0 4px',
+                            borderRadius: 999,
+                            background: 'var(--color-surface)',
+                            border: `2px solid ${revealColor}`,
+                            color: 'var(--color-ink)',
+                            fontSize: 11,
+                            lineHeight: '14px',
+                            fontWeight: 800,
+                            textAlign: 'center',
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                        >
+                          {revealIdx + 1}
+                        </span>
+                      )}
                       {/* line-clamp = רשת ביטחון: טקסט שגם בפונט המינימלי לא נכנס נחתך עם … */}
-                      <span style={{ display: '-webkit-box', WebkitLineClamp: font.clampLines, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                      <span style={{ display: '-webkit-box', WebkitLineClamp: font.clampLines, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>
                         {isUp ? <MathText text={card.text} /> : ''}
                       </span>
                     </span>

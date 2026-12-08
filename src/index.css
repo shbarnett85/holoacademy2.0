@@ -900,16 +900,6 @@ html.holo-playing body { overflow-y: auto; }
 .holo-scene-band--lab .holo-stage { position: absolute; inset-block: var(--hud-h, 4rem) 0; inset-inline-start: calc(var(--lab-page-w) + 2rem); inset-inline-end: 0; }
 /* גוף מלא: עיגון בתחתית התמונה, בצד, כ-80% מגובה התמונה. במסך נמוך הדמות גדלה, כדי שהפנים יהיו קריאים, ולא נחתכת */
 
-/* שכבת כהיה מקומית — רק בתוך מלבן התמונה, לא על כל המסך. האתגר קריא
-   והתמונה נשארת נוכחת מאחוריו כהקשר. */
-.holo-stage-scrim {
-  position: absolute; inset: 0; z-index: 1; pointer-events: none;
-  background: color-mix(in srgb, var(--color-machine-bg) 84%, transparent);
-  animation: holo-scrim-in .3s ease both;
-}
-@keyframes holo-scrim-in { from { opacity: 0 } to { opacity: 1 } }
-@media (prefers-reduced-motion: reduce) { .holo-stage-scrim { animation: none } }
-
 /* ── האתגר: תמיד במרכז עמוד התמונה, לכל הסוגים ── */
 .holo-stage {
   position: relative;
