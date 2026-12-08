@@ -1,4 +1,9 @@
-/* ולידציה תכנותית של מבנה ה-Hub בקווסט עם מפתחות */
+/* ולידציה תכנותית של מבנה מפתחות ודלתות בקווסט:
+   - בדיוק N מפתחות ייחודיים (collectableItem) ובדיוק N דלתות נעולות (requiredItemIds)
+   - כל דלת נעולה דורשת **מפתח אחד בלבד** (requiredItemIds.length === 1) — אסור דלת שדורשת יותר ממפתח אחד
+   - התאמה חד-חד-ערכית (1:1) בין המפתחות לדלתות
+   - שער נעול יושב בסצנת מכשול ייעודית — לעולם לא על סצנת Hub עם 2+ בחירות פתוחות
+   - פתירות מלאה (סימולציית BFS): מנקודת הפתיחה אפשר לאסוף את כל N המפתחות, לפתוח את כל N הדלתות ולהגיע לסצנת השיא ללא מבוי סתום */
 
 interface NavChoice {
   id: string
@@ -37,46 +42,67 @@ function lockedChoicesOf(scene: SceneNode): NavChoice[] {
   return (scene.choices ?? []).filter((c) => (c.requiredItemIds?.length ?? 0) > 0)
 }
 
-/* הליכה לאורך מסלול מסצנת פתיחה עד חזרה ל-Hub (או מבוי סתום) */
-function walkPath(
-  startId: string,
-  hubId: string,
+/* סימולציית נגישות מלאה (BFS עם איסוף מפתחות): מתחיל מ-entrySceneId בלי מפתחות,
+   אוסף כל collectableItem בסצנה נגישה, ופותח כל דלת שהמפתח היחיד שלה כבר בתיק. */
+function simulateReachability(
+  gameData: { scenes: SceneNode[]; entrySceneId: string },
   sceneById: Map<string, SceneNode>,
-): { sceneIds: string[]; keyIds: string[]; returnsToHub: boolean; hitsLockedChoice: boolean } {
-  const sceneIds: string[] = []
-  const keyIds: string[] = []
-  let hitsLockedChoice = false
-  let currentId: string | null | undefined = startId
-  const seen = new Set<string>()
+): { reachableScenes: Set<string>; collectedKeys: Set<string>; unlockedChoiceIds: Set<string> } {
+  const reachableScenes = new Set<string>()
+  const collectedKeys = new Set<string>()
+  const unlockedChoiceIds = new Set<string>()
 
-  while (currentId && currentId !== hubId && !seen.has(currentId) && sceneIds.length < 20) {
-    seen.add(currentId)
-    const scene = sceneById.get(currentId)
-    if (!scene) break
-    sceneIds.push(currentId)
-    if (scene.collectableItem) keyIds.push(scene.collectableItem.id)
-    if (lockedChoicesOf(scene).length > 0) hitsLockedChoice = true
+  const start = sceneById.has(gameData.entrySceneId)
+    ? gameData.entrySceneId
+    : gameData.scenes[0]?.id
+  if (!start) return { reachableScenes, collectedKeys, unlockedChoiceIds }
 
-    /* ממשיכים: nextSceneId, או הבחירה הלא-נעולה הראשונה */
-    if (scene.nextSceneId) {
-      currentId = scene.nextSceneId
-    } else if (scene.choices?.length) {
-      const open = openChoicesOf(scene)[0]
-      currentId = open?.nextSceneId ?? null
-    } else {
-      currentId = null
+  reachableScenes.add(start)
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const sid of [...reachableScenes]) {
+      const s = sceneById.get(sid)
+      if (!s) continue
+      if (s.collectableItem?.id && !collectedKeys.has(s.collectableItem.id)) {
+        collectedKeys.add(s.collectableItem.id)
+        changed = true
+      }
+      if (s.nextSceneId && sceneById.has(s.nextSceneId) && !reachableScenes.has(s.nextSceneId)) {
+        reachableScenes.add(s.nextSceneId)
+        changed = true
+      }
+      for (const c of s.choices ?? []) {
+        const req = c.requiredItemIds ?? []
+        if (req.length === 0) {
+          if (c.nextSceneId && sceneById.has(c.nextSceneId) && !reachableScenes.has(c.nextSceneId)) {
+            reachableScenes.add(c.nextSceneId)
+            changed = true
+          }
+        } else if (req.every((k) => collectedKeys.has(k))) {
+          if (!unlockedChoiceIds.has(c.id)) {
+            unlockedChoiceIds.add(c.id)
+            changed = true
+          }
+          if (c.nextSceneId && sceneById.has(c.nextSceneId) && !reachableScenes.has(c.nextSceneId)) {
+            reachableScenes.add(c.nextSceneId)
+            changed = true
+          }
+        }
+      }
     }
   }
 
-  return { sceneIds, keyIds, returnsToHub: currentId === hubId, hitsLockedChoice }
+  return { reachableScenes, collectedKeys, unlockedChoiceIds }
 }
 
 /**
- * בדיקת מבנה Hub:
- * - Hub עם N+1 בחירות פתוחות (N מסלולי מפתח + מעבר לסצנת המכשול)
- * - השער הנעול יושב בסצנת מכשול ייעודית — לעולם לא על ה-Hub
- * - כל מסלול מעניק מפתח ייחודי וחוזר ל-Hub
- * - בחירה נעולה אחת דורשת את כל המפתחות
+ * בדיקת מבנה מפתחות ודלתות (יחס 1:1 קשיח):
+ * - בדיוק expectedKeys מפתחות ייחודיים ובדיוק expectedKeys דלתות נעולות
+ * - כל דלת דורשת בדיוק מפתח אחד (requiredItemIds.length === 1)
+ * - התאמה 1:1 בין מפתחות לדלתות (אין מפתח מיותר ואין שתי דלתות על אותו מפתח)
+ * - שער נעול יושב בסצנת מכשול נפרדת (לא על סצנת Hub עם 2+ בחירות פתוחות)
+ * - מ-entrySceneId ניתן לאסוף את כל המפתחות, לפתוח את כל הדלתות ולהגיע לסצנת שיא
  */
 export function validateHubStructure(
   gameData: { scenes: SceneNode[]; entrySceneId: string },
@@ -88,122 +114,146 @@ export function validateHubStructure(
   const allKeyIds = gameData.scenes
     .filter((s) => s.collectableItem)
     .map((s) => s.collectableItem!.id)
+  const uniqueKeyIds = new Set(allKeyIds)
+  if (uniqueKeyIds.size !== allKeyIds.length) {
+    errors.push('נמצאו שני מפתחות עם אותו מזהה (id) — לכל מפתח חייב להיות מזהה ייחודי')
+  }
 
-  /* סצנות עם בחירות נעולות */
+  /* כל הבחירות הנעולות בקווסט */
   const lockedScenes = gameData.scenes.filter((s) => lockedChoicesOf(s).length > 0)
-  if (lockedScenes.length === 0) {
-    errors.push(
-      'לא נמצאה בחירת ניווט נעולה עם requiredItemIds — חובה סצנת מכשול עם שער נעול',
-    )
-    return { ok: false, errors }
-  }
-
-  /* איסור: בחירה נעולה על סצנה עם 2+ בחירות פתוחות (כלומר על Hub) */
-  for (const s of lockedScenes) {
-    if (openChoicesOf(s).length >= 2) {
-      errors.push(
-        `הבחירה הנעולה "${lockedChoicesOf(s)[0].text}" יושבת על סצנת ה-Hub ("${s.title}") — העבר אותה לסצנת מכשול ייעודית ונפרדת, שאליה מובילה בחירה פתוחה מה-Hub`,
-      )
-    }
-  }
-
-  /* הבחירה הנעולה שדורשת את כל המפתחות */
   const allLockedChoices = lockedScenes.flatMap((s) =>
     lockedChoicesOf(s).map((c) => ({ scene: s, choice: c })),
   )
-  const exit = allLockedChoices.find(({ choice }) => {
-    const req = new Set(choice.requiredItemIds)
-    return allKeyIds.every((k) => req.has(k))
-  })
-  if (!exit) {
-    errors.push(
-      `אין בחירת יציאה הנעולה בכל ${expectedKeys} המפתחות (${allKeyIds.join(', ')})`,
-    )
-  }
 
-  /* איתור ה-Hub: הסצנה עם הכי הרבה בחירות פתוחות (לפחות 2) */
-  const hubCandidates = gameData.scenes
-    .filter((s) => openChoicesOf(s).length >= 2 && lockedChoicesOf(s).length === 0)
-    .sort((a, b) => openChoicesOf(b).length - openChoicesOf(a).length)
-
-  const hub = hubCandidates[0]
-  if (!hub) {
+  if (allLockedChoices.length === 0) {
     errors.push(
-      `לא נמצאה סצנת Hub: נדרשת סצנה עם ${expectedKeys + 1} בחירות פתוחות (${expectedKeys} מסלולים + מעבר לסצנת המכשול) ובלי בחירות נעולות`,
+      `לא נמצאה אף דלת נעולה (requiredItemIds) — נדרשות בדיוק ${expectedKeys} דלתות נעולות, אחת לכל מפתח`,
     )
     return { ok: false, errors }
   }
 
-  const openChoices = openChoicesOf(hub)
-  if (openChoices.length < expectedKeys + 1) {
-    errors.push(
-      `ב-Hub ("${hub.title}") יש רק ${openChoices.length} בחירות פתוחות במקום ${expectedKeys + 1} (${expectedKeys} מסלולי מפתח + מעבר לסצנת המכשול)`,
-    )
-  }
-
-  /* הליכה בכל מסלול פתוח מה-Hub */
-  const paths: HubInfo['paths'] = []
-  const keysFound = new Map<string, string>() /* keyId → choice text */
-  let gatePathFound = false
-
-  for (const choice of openChoices) {
-    if (!choice.nextSceneId) {
-      errors.push(`הבחירה "${choice.text}" ב-Hub לא מובילה לאף סצנה (חסר nextSceneId)`)
-      continue
-    }
-    const walk = walkPath(choice.nextSceneId, hub.id, sceneById)
-    const titles = walk.sceneIds.map((id) => sceneById.get(id)?.title ?? id)
-
-    if (walk.hitsLockedChoice) {
-      /* זהו המסלול אל סצנת המכשול — לא מסלול מפתח */
-      gatePathFound = true
-      paths.push({ entryChoiceText: choice.text, sceneTitles: titles, keyId: null })
-      continue
-    }
-
-    if (walk.keyIds.length === 0) {
-      errors.push(`המסלול "${choice.text}" (${titles.join(' ← ')}) לא מעניק אף מפתח`)
-    }
-    for (const keyId of walk.keyIds) {
-      if (keysFound.has(keyId)) {
-        errors.push(
-          `המפתח "${keyId}" מוענק גם במסלול "${keysFound.get(keyId)}" וגם במסלול "${choice.text}" — כל מפתח חייב מסלול משלו`,
-        )
-      } else {
-        keysFound.set(keyId, choice.text)
-      }
-    }
-    if (!walk.returnsToHub) {
-      errors.push(`המסלול "${choice.text}" לא חוזר אל ה-Hub בסופו`)
-    }
-
-    paths.push({
-      entryChoiceText: choice.text,
-      sceneTitles: titles,
-      keyId: walk.keyIds[0] ?? null,
-    })
-  }
-
-  if (!gatePathFound && exit) {
-    errors.push(
-      `סצנת המכשול ("${exit.scene.title}") אינה נגישה בבחירה פתוחה ישירות מה-Hub — הוסף ב-Hub בחירה שמובילה אליה`,
-    )
-  }
-
-  /* בדיקה: כל מפתח מושג ממסלול ישיר מה-Hub */
-  for (const keyId of allKeyIds) {
-    if (!keysFound.has(keyId)) {
+  /* איסור מוחלט: דלת שדורשת יותר ממפתח אחד */
+  for (const { scene, choice } of allLockedChoices) {
+    const reqCount = choice.requiredItemIds?.length ?? 0
+    if (reqCount > 1) {
       errors.push(
-        `המפתח "${keyId}" לא נגיש ישירות מה-Hub — ייתכן שהוא נמצא במסלול שנגיש רק דרך מסלול אחר. חבר אותו ישירות ל-Hub`,
+        `הדלת "${choice.text}" בסצנה "${scene.title}" דורשת ${reqCount} מפתחות (${choice.requiredItemIds!.join(', ')}) — אסור! כל דלת חייבת לדרוש מפתח אחד בלבד`,
       )
     }
   }
+
+  /* מספר הדלתות חייב להיות זהה למספר המפתחות */
+  if (allLockedChoices.length !== expectedKeys) {
+    errors.push(
+      `מספר הדלתות הנעולות (${allLockedChoices.length}) אינו זהה למספר המפתחות (${expectedKeys}) — נדרשות בדיוק ${expectedKeys} דלתות נעולות (דלת אחת לכל מפתח)`,
+    )
+  }
+
+  /* איסור: בחירה נעולה על סצנת Hub (סצנה עם 2+ בחירות פתוחות) */
+  for (const s of lockedScenes) {
+    if (openChoicesOf(s).length >= 2) {
+      errors.push(
+        `הדלת הנעולה "${lockedChoicesOf(s)[0].text}" יושבת על סצנת צומת/Hub ("${s.title}") — העבר אותה לסצנת מכשול ייעודית ונפרדת`,
+      )
+    }
+    if (lockedChoicesOf(s).length > 1) {
+      errors.push(
+        `בסצנת המכשול "${s.title}" יש ${lockedChoicesOf(s).length} דלתות נעולות — כל דלת נעולה חייבת סצנת מכשול ייעודית משלה`,
+      )
+    }
+  }
+
+  /* התאמה חד-חד-ערכית 1:1 בין מפתחות לדלתות */
+  const doorByKey = new Map<string, string>()
+  for (const { scene, choice } of allLockedChoices) {
+    const req = choice.requiredItemIds ?? []
+    if (req.length !== 1) continue
+    const keyId = req[0]
+    if (!uniqueKeyIds.has(keyId)) {
+      errors.push(
+        `הדלת "${choice.text}" בסצנה "${scene.title}" דורשת מפתח לא קיים ("${keyId}")`,
+      )
+      continue
+    }
+    if (doorByKey.has(keyId)) {
+      errors.push(
+        `המפתח "${keyId}" נדרש בשתי דלתות שונות ("${doorByKey.get(keyId)}" ו-"${choice.text}") — כל מפתח פותח דלת אחת בלבד`,
+      )
+    } else {
+      doorByKey.set(keyId, choice.text)
+    }
+  }
+  for (const keyId of uniqueKeyIds) {
+    if (!doorByKey.has(keyId)) {
+      errors.push(
+        `המפתח "${keyId}" אינו פותח אף דלת נעולה — חייבת להיות דלת אחת ייחודית לכל מפתח`,
+      )
+    }
+  }
+
+  /* אימות יעד של כל דלת נעולה */
+  for (const { scene, choice } of allLockedChoices) {
+    if (!choice.nextSceneId || !sceneById.has(choice.nextSceneId)) {
+      errors.push(
+        `הדלת הנעולה "${choice.text}" בסצנה "${scene.title}" אינה מובילה לסצנה קיימת (nextSceneId חסר או שגוי)`,
+      )
+    }
+  }
+
+  /* סימולציית פתירות מלאה (BFS): אין מבוי סתום או נעילה מעגלית */
+  const sim = simulateReachability(gameData, sceneById)
+  for (const keyId of uniqueKeyIds) {
+    if (!sim.collectedKeys.has(keyId)) {
+      errors.push(
+        `המפתח "${keyId}" אינו נגיש מהפתיחה (נעילה מעגלית או מסלול מנותק) — ודא שכל מפתח נאסף לפני הדלת שדורשת אותו`,
+      )
+    }
+  }
+  for (const { scene, choice } of allLockedChoices) {
+    if (!sim.unlockedChoiceIds.has(choice.id)) {
+      errors.push(
+        `לא ניתן לפתוח את הדלת "${choice.text}" בסצנה "${scene.title}" במהלך המשחק — בדוק את סדר הנגישות של המפתחות`,
+      )
+    }
+  }
+
+  /* בדיקה שסצנת שיא (ללא nextSceneId וללא choices) נגישה אחרי פתיחת הדלתות */
+  const hasReachableClimax = [...sim.reachableScenes].some((sid) => {
+    const s = sceneById.get(sid)
+    return !!s && !s.nextSceneId && !(s.choices?.length)
+  })
+  if (!hasReachableClimax) {
+    errors.push(
+      'לא נמצאה סצנת שיא נגישה בסוף המסע (סצנה ללא nextSceneId וללא choices שאליה מובילה הדלת האחרונה)',
+    )
+  }
+
+  /* איתור ה-Hub המרכזי לדיווח HubInfo (הסצנה עם הכי הרבה בחירות פתוחות) */
+  const hubCandidates = gameData.scenes
+    .filter((s) => openChoicesOf(s).length >= 2 && lockedChoicesOf(s).length === 0)
+    .sort((a, b) => openChoicesOf(b).length - openChoicesOf(a).length)
+  const hub = hubCandidates[0]
+  if (!hub) {
+    errors.push(
+      `לא נמצאה סצנת צומת (Hub) עם בחירות פתוחות שמחברת בין מסלולי המפתחות לדלתות הנעולות`,
+    )
+    return { ok: false, errors }
+  }
+
+  const paths: HubInfo['paths'] = openChoicesOf(hub).map((c) => {
+    const target = c.nextSceneId ? sceneById.get(c.nextSceneId) : undefined
+    return {
+      entryChoiceText: c.text,
+      sceneTitles: target ? [target.title] : [],
+      keyId: target?.collectableItem?.id ?? null,
+    }
+  })
 
   const hubInfo: HubInfo = {
     hubSceneId: hub.id,
     hubTitle: hub.title,
     paths,
-    lockedChoiceText: exit?.choice.text ?? '',
+    lockedChoiceText: allLockedChoices.map(({ choice }) => choice.text).join(' · '),
   }
 
   return { ok: errors.length === 0, errors, hub: hubInfo }

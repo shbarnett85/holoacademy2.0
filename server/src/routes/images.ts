@@ -453,13 +453,14 @@ imagesRouter.post('/:id/generate-images', requireCreator, rateLimitByUser('gener
        regenerateAll — כולן (יצירה-מחדש בסגנון חדש). */
     const tasks: ImageTask[] = []
     for (const scene of gameData.scenes) {
-      if (scene.imagePrompt && !isFixedLabScene(scene, gameData) && (regenerateAll || !scene.imageUrl)) {
+      const scenePrompt = scene.imagePrompt?.trim() || [scene.title, scene.narrative].filter(Boolean).join(' — ').trim()
+      if (scenePrompt && !isFixedLabScene(scene, gameData) && (regenerateAll || !scene.imageUrl)) {
         tasks.push({
           kind: 'scene',
           title: scene.title,
           establishing: isEstablishingScene(scene, gameData),
           sceneId: scene.id,
-          prompt: scene.imagePrompt,
+          prompt: scenePrompt,
           drHoloExpression: scene.drHoloExpression,
           width: 1280,
           height: 720,
