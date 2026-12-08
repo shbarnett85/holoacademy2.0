@@ -1,7 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { entryOpensFresh, holdEntryOpen, resetEntryFlow } from './entryMotion'
 import Home from '../../features/home'
 import BrandLogo from './BrandLogo'
+
+/* כשהדף הראשי כבר מרונדר חי מתחת ל-Outlet (HomeEntryLayout ב-App.tsx),
+   EntryShell לא מרנדר עותק שני שלו — כך ד"ר הולו והפורטל לא נטענים מחדש ברקע */
+export const HomeBgContext = createContext(false)
 
 /* הלוגו המלא בראש כל חלון כניסה (החלון לבן). הריפוד שלו הוא השטח הנקי.
    במסך נמוך (index.css, .entry-logo / .entry-panel) הלוגו קטן יותר והריפוד של החלון מצטמצם, כדי שהחלון לא יתארך */
@@ -19,6 +23,7 @@ export function EntryLogo() {
    התנהגות אחידה: Escape וקליק מחוץ לחלון סוגרים (כשמוגדר onClose), פוקוס
    מקלדת כלוא בחלון וחוזר למקומו בסגירה, והדף שמתחת לא נגלל (overflow hidden). */
 export default function EntryShell({ children, onClose, bare = false }: { children: ReactNode; onClose?: () => void; bare?: boolean }) {
+  const hasLiveHomeBg = useContext(HomeBgContext)
   const panelRef = useRef<HTMLDivElement>(null)
   const prevFocus = useRef<HTMLElement | null>(null)
   const closeRef = useRef<(() => void) | undefined>(undefined)
@@ -50,11 +55,13 @@ export default function EntryShell({ children, onClose, bare = false }: { childr
   }, [])
 
   return (
-    <div dir="rtl" data-entry-in={fresh ? '' : undefined} style={{ position: 'fixed', inset: 0, overflow: 'hidden', fontFamily: 'var(--font-display)' }}>
-      {/* הדף הראשי — חי, מוקפא לאינטראקציה ולפוקוס */}
-      <div aria-hidden ref={(el) => { el?.setAttribute('inert', '') }} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 0 /* stacking context — כולא את ה-z-index הפנימיים של הבית מתחת לשכבה */ }}>
-        <Home />
-      </div>
+    <div dir="rtl" data-entry-in={fresh ? '' : undefined} style={{ position: 'fixed', inset: 0, zIndex: 100, overflow: 'hidden', fontFamily: 'var(--font-display)' }}>
+      {/* גיבוי כש-EntryShell מורכב ישירות בלי HomeEntryLayout (למשל בבדיקות): מוקפא ובלי אנימציית פתיחה */}
+      {!hasLiveHomeBg && (
+        <div aria-hidden ref={(el) => { el?.setAttribute('inert', '') }} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 0 /* stacking context — כולא את ה-z-index הפנימיים של הבית מתחת לשכבה */ }}>
+          <Home staticBg pausedExternally />
+        </div>
+      )}
       {/* שכבת ההכהיה: שטוחה, מטוקן */}
       <div onClick={() => closeRef.current?.()} className="entry-scrim" style={{ position: 'absolute', inset: 0, zIndex: 1, background: 'var(--color-scrim)' }} />
       {/* החלון — ממורכז; קליקים בתוכו לא זולגים לשכבת הסגירה. במצב bare (WelcomeBurst): ישירות על המסך בלי clipping */}

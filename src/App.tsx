@@ -1,7 +1,8 @@
-import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Outlet, useLocation } from 'react-router-dom'
 import { createElement, lazy, Suspense, useEffect, useState } from 'react'
 import Splash from './features/home/Splash'
 import StaffLogin from './features/auth/StaffLogin'
+import { HomeBgContext } from './shared/ui/EntryShell'
 import LeaveTransition from './shared/ui/LeaveTransition'
 import { loadPlayer, loadedPlayer } from './shared/lib/playerChunk'
 import MemoryDevHarness from './features/player/MemoryDevHarness'
@@ -61,6 +62,33 @@ function Loader() {
   )
 }
 
+/* פריסת דף הבית ומסכי הכניסה הצפים מעליו: דף הבית נשאר מורכב וחי מתחת ל-Outlet,
+   כך שפתיחה וסגירה של חלון "מורים ומנהלים", הרשמה או כניסת תלמיד לא מרנדרים מחדש את
+   ד"ר הולו והפורטל ברקע, ואנימציית הכניסה של החלון רצה חלק מהפריים הראשון */
+function HomeEntryLayout() {
+  const { pathname } = useLocation()
+  const hasOverlay = pathname !== '/'
+  const [startedWithOverlay] = useState(hasOverlay)
+  return (
+    <HomeBgContext.Provider value={true}>
+      <div
+        aria-hidden={hasOverlay || undefined}
+        ref={(el) => {
+          if (!el) return
+          if (hasOverlay) el.setAttribute('inert', '')
+          else el.removeAttribute('inert')
+        }}
+        style={{ position: 'relative', zIndex: 0, pointerEvents: hasOverlay ? 'none' : undefined }}
+      >
+        <Home staticBg={startedWithOverlay} pausedExternally={hasOverlay} />
+      </div>
+      <Suspense fallback={null}>
+        <Outlet />
+      </Suspense>
+    </HomeBgContext.Provider>
+  )
+}
+
 export default function App() {
   /* ספלאש פתיחה — פעם אחת לכל טעינת לשונית (sessionStorage), לא בכל ניווט.
      קישור ישיר לשיעור (/play/:id, למשל מוואטסאפ) או למסמך משפטי נפתח ישר, בלי הספלאש. */
@@ -84,14 +112,16 @@ export default function App() {
         {/* בלי דהייה אחרי הספלאש: הספלאש נפתח כמו פורטל וחושף את העמוד שכבר מרונדר מתחתיו */}
         <div>
         <Routes>
-          <Route path="/"                element={<Home />} />
-          <Route path="/class/:urlCode"  element={<ClassEntry />} />
-          <Route path="/join"            element={<QuickJoinPage />} />
-          <Route path="/join/:code"      element={<QuickJoinPage />} />
-          <Route path="/staff/login"     element={<StaffLogin />} />
-          <Route path="/staff/signup"    element={<StaffSignup />} />
-          <Route path="/staff/forgot"    element={<Forgot />} />
-          <Route path="/staff/reset"     element={<Reset />} />
+          <Route element={<HomeEntryLayout />}>
+            <Route path="/"                element={null} />
+            <Route path="/class/:urlCode"  element={<ClassEntry />} />
+            <Route path="/join"            element={<QuickJoinPage />} />
+            <Route path="/join/:code"      element={<QuickJoinPage />} />
+            <Route path="/staff/login"     element={<StaffLogin />} />
+            <Route path="/staff/signup"    element={<StaffSignup />} />
+            <Route path="/staff/forgot"    element={<Forgot />} />
+            <Route path="/staff/reset"     element={<Reset />} />
+          </Route>
           {/* היצירה פתוחה לכולם — הרשמה נדרשת רק לשיתוף לכיתה */}
           <Route path="/creator"         element={<Creator />} />
           <Route path="/creator/library" element={<Library />} />

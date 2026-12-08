@@ -80,9 +80,9 @@
    ועלייה קטנה. EntryShell: data-entry-in; חלון קוד הכיתה בעמוד הפתיחה: .entry-in-scrim / .entry-in-pop.
    תנועה מופחתת: דהייה בלבד */
 [data-entry-in] > .entry-scrim, .entry-in-scrim { animation: entry-scrim-in .22s ease-out both; }
-[data-entry-in] .entry-dialog, .entry-in-pop { animation: entry-pop-in .3s cubic-bezier(.2, .9, .3, 1) both; }
+[data-entry-in] .entry-dialog, .entry-in-pop { animation: entry-pop-in .32s cubic-bezier(.2, .95, .3, 1) both; }
 @keyframes entry-scrim-in { from { opacity: 0; } }
-@keyframes entry-pop-in { from { opacity: 0; transform: translateY(14px) scale(.97); } }
+@keyframes entry-pop-in { from { opacity: 0; transform: translateY(20px) scale(.95); } }
 @keyframes entry-fade-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   [data-entry-in] .entry-dialog, .entry-in-pop { animation: entry-fade-in .18s ease-out both; }
@@ -427,15 +427,17 @@ html[data-launch]::view-transition-old(launch-bar):only-child { animation: launc
 }
 .home4-how-link { display: none; }
 /* הפס העליון */
-.home4-strip { flex: 0 0 auto; position: relative; z-index: 3; box-sizing: border-box; min-height: 38px; padding: 4px clamp(12px, 1.6vw, 26px); display: flex; align-items: center; justify-content: space-between; gap: 14px; background: var(--color-machine-bg); border-bottom: var(--border-student); }
-.home4-strip-brand { flex: 0 0 auto; font-family: var(--font-mono); font-size: var(--fs-foot); letter-spacing: .18em; text-transform: uppercase; color: var(--color-muted); white-space: nowrap; }
-.home4-strip-chips { list-style: none; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 8px; }
+.home4-strip { flex: 0 0 auto; position: relative; z-index: 3; box-sizing: border-box; min-height: 42px; padding: 5px clamp(12px, 1.6vw, 26px); display: flex; align-items: center; justify-content: space-between; gap: 14px; background: var(--color-machine-bg); border-bottom: var(--border-student); }
+.home4-strip-chips { list-style: none; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 6px 8px; }
 .home4-strip-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 12px; border-radius: 9px; font-size: var(--fs-chip); font-weight: 600; white-space: nowrap; }
 .home4-strip-link { flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 28px; padding: 0; border: 0; background: none; cursor: pointer; font-family: inherit; font-size: var(--fs-chip); font-weight: 600; white-space: nowrap; }
-.home4-strip-actions { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 10px; }
+.home4-strip-actions { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 12px; }
+.home4-strip-signup { flex: 0 0 auto; font-family: inherit; font-size: var(--fs-chip); font-weight: 800; line-height: 1.2; padding: 4px 16px; white-space: nowrap; }
 .home4-panel-links { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .home4-door--cta .home4-door-icon { background: var(--color-surface); color: var(--color-ink); }
-.home4-legal-bar { flex: 0 0 auto; position: relative; z-index: 2; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 14px; padding: 2px 16px 8px; font-size: 12px; color: var(--color-muted); }
+.home4-legal-bar { flex: 0 0 auto; position: relative; z-index: 2; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 14px; padding: 2px clamp(12px, 1.6vw, 26px) 8px; font-size: 12px; color: var(--color-muted); }
+.home4-legal-links { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 14px; }
+.home4-copyright { position: absolute; left: clamp(12px, 1.6vw, 26px); bottom: 8px; font-family: var(--font-mono); font-size: var(--fs-foot); letter-spacing: .14em; text-transform: uppercase; color: var(--color-muted); white-space: nowrap; }
 /* הבאנר התחתון: כותרת ושלושת השלבים */
 .home4-band { flex: 0 0 auto; box-sizing: border-box; width: 100%; padding: clamp(6px, 1.2vh, 14px) clamp(18px, 6vw, 110px) clamp(10px, 1.8vh, 20px); display: flex; flex-direction: column; align-items: stretch; gap: clamp(5px, 1vh, 12px); }
 .home4-band-title { margin: 0; text-align: center; font-size: clamp(17px, 1.5vw, 25px); font-weight: 800; color: var(--color-machine-deep); line-height: 1.25; text-wrap: balance; }
@@ -462,7 +464,8 @@ html[data-launch]::view-transition-old(launch-bar):only-child { animation: launc
   .home4-fit .home4-doors { gap: 12px; }
   .home4-how-link { display: inline-flex; }
   .home4-strip { order: 3; flex-direction: column; justify-content: center; gap: 8px; padding: 6px 14px 20px; background: none; border-bottom: none; }
-  .home4-strip-brand { order: 3; }
+  .home4-strip-chips { justify-content: center; }
+  .home4-legal-bar { order: 4; }
   .home4-band { padding: clamp(22px, 4vh, 40px) clamp(14px, 3vw, 44px) 18px; gap: 12px; }
   .home4-stage { position: relative; inset: auto; height: min(54vh, 100vw); min-height: 328px; border-bottom: var(--border-student); }
   .home4-panel { position: relative; inset: auto; top: auto; transform: none; width: min(460px, calc(100% - 28px)); max-height: none; margin: -22px auto 22px; animation: none; }
@@ -481,6 +484,7 @@ html[data-launch]::view-transition-old(launch-bar):only-child { animation: launc
   .home3-step-row { flex-direction: column; }
   .home3-step { flex-direction: column; align-items: stretch; }
   .home3-step-arrow { align-self: center; transform: rotate(-90deg); }
+  .home4-copyright { position: static; width: 100%; text-align: left; }
 }
 @media (prefers-reduced-motion: reduce) {
   .home4-panel, .home4-holo-action, .home4-now { animation: none; }

@@ -7,6 +7,7 @@ import { useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import BrandIcon from '../../shared/ui/BrandIcon'
 import EntryClose from '../../shared/ui/EntryClose'
+import { holdEntryOpen, resetEntryFlow } from '../../shared/ui/entryMotion'
 import { BILLING, BILLING_TEXT } from '../../shared/lib/billing'
 import { modalBackdrop, panelStudent } from '../../styles/ui'
 
@@ -27,11 +28,13 @@ const INCLUDED = [
 export default function Pricing({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate()
   const panelRef = useRef<HTMLDivElement>(null)
+  const close = () => { resetEntryFlow(); onClose() }
+  useEffect(() => holdEntryOpen(), [])
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null
     panelRef.current?.querySelector<HTMLElement>('[data-pricing-start]')?.focus()
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { onClose(); return }
+      if (e.key === 'Escape') { resetEntryFlow(); onClose(); return }
       if (e.key === 'Tab' && panelRef.current) {
         const f = [...panelRef.current.querySelectorAll<HTMLElement>('button')]
         const first = f[0], last = f[f.length - 1]
@@ -44,10 +47,10 @@ export default function Pricing({ onClose }: { onClose: () => void }) {
   }, [onClose])
 
   return (
-    <div className="fixed inset-0 flex items-center justify-center" style={{ zIndex: 100, padding: 16, ...modalBackdrop }} onClick={onClose}>
+    <div className="fixed inset-0 flex items-center justify-center entry-in-scrim" style={{ zIndex: 100, padding: 16, ...modalBackdrop }} onClick={close}>
       <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="pricing-title" data-pricing
-        className="where-panel pricing-panel" onClick={(e) => e.stopPropagation()} style={{ ...panelStudent, borderRadius: 20, position: 'relative' }}>
-        <EntryClose onClose={onClose} />
+        className="where-panel pricing-panel entry-in-pop" onClick={(e) => e.stopPropagation()} style={{ ...panelStudent, borderRadius: 20, position: 'relative' }}>
+        <EntryClose onClose={close} />
         <h2 id="pricing-title" className="where-title">יצירת חשבון</h2>
         <p className="where-lead">חשבון אישי למורה: שיעורים אינטראקטיביים בהדמיה, על חומר הלימוד שלכם.</p>
         <p className="pricing-trial" data-pricing-trial>

@@ -70,7 +70,7 @@ const PORTAL_ROTATE_MS = 7000
    שלושת השלבים. במסך צר או נמוך מדי העמוד נגלל כמו קודם: הבמה, החלון, השלבים, ובסוף היתרונות (index.css: .home4-fit).
    שיעורי ההתנסות מוצגים רק בפורטל (היה גם מדף מתחתיו; הוסר לבקשת המשתמש, כי הוא הציג את אותם שיעורים פעם שנייה).
    הלוגיקה נשמרת: תלמיד → מודאל קוד כיתה → /class/:code; מורה → /staff/login; שיעור התנסות → /play/:id. */
-export default function Home() {
+export default function Home({ staticBg = false, pausedExternally = false }: { staticBg?: boolean; pausedExternally?: boolean } = {}) {
   const navigate = useNavigate()
   const { busy: leaving, loading, launch } = useLessonLaunch()
   const swap = useScreenSwap()
@@ -101,11 +101,11 @@ export default function Home() {
   const n = showcase.length
   const featured: ShowcaseQuest | undefined = n ? showcase[cur % n] : undefined
   useEffect(() => {
-    /* גם כשחלון "איפה אני?" פתוח: השיעור שבפורטל לא מתחלף מאחוריו */
-    if (n < 2 || paused || showWhere || leaving || reduceMotion) return
+    /* גם כשחלון צף פתוח מעל הבית: השיעור שבפורטל לא מתחלף מאחוריו */
+    if (n < 2 || paused || pausedExternally || showWhere || showPricing || showCodeModal || leaving || reduceMotion) return
     const t = window.setInterval(() => setCur((c) => (c + 1) % n), PORTAL_ROTATE_MS)
     return () => window.clearInterval(t)
-  }, [n, paused, showWhere, leaving])
+  }, [n, paused, pausedExternally, showWhere, showPricing, showCodeModal, leaving])
   /* הכיוון של ההחלפה האחרונה: קובע את כיוון המעבר בפורטל ובשם השיעור. החלפה אוטומטית היא תמיד קדימה */
   const [dir, setDir] = useState<1 | -1>(1)
   const step = (d: 1 | -1) => { setDir(d); setCur((c) => (c + d + n) % n) }
@@ -143,9 +143,8 @@ export default function Home() {
   return (
     <div dir="rtl" className="home4 home4-fit" data-home-fit data-home-ready={showcaseReady ? '' : undefined}>
 
-      {/* ── פס עליון דק: היתרונות, והקישור למחירים למורים (במסך צר: בסוף העמוד) ── */}
+      {/* ── פס עליון דק: היתרונות, כניסת מורים וכפתור הרשמה (במסך צר: בסוף העמוד) ── */}
       <div className="home4-strip" data-home-strip>
-        <span className="home4-strip-brand" dir="ltr">© 2026 HoloAcademy</span>
         <ul className="home4-strip-chips">
           {['עברית מלאה וניקוד לגיל', 'העלאת PDF / צילום ספר', 'שיתוף בקישור ללא טלפונים', 'בדיקת עובדות ובטיחות תוכן'].map((c) => (
             <li key={c} style={infoChip} className="home4-strip-chip"><BrandIcon name="check" size={11} /> {c}</li>
@@ -155,9 +154,8 @@ export default function Home() {
           <button type="button" className="holo-link home4-strip-link" onClick={() => navigate('/staff/login')}>
             כניסת מורים
           </button>
-          <span aria-hidden="true" style={{ color: 'var(--color-line-strong)' }}>·</span>
-          <button type="button" className="holo-link home4-strip-link" onClick={() => setShowPricing(true)} data-home-pricing aria-haspopup="dialog">
-            <BrandIcon name="brief" size={14} style={{ marginLeft: 5 }} />מחירים למורים
+          <button type="button" className="holo-button holo-button--main holo-button--sm home4-strip-signup" onClick={() => setShowPricing(true)} data-home-pricing aria-haspopup="dialog">
+            הרשמה
           </button>
         </div>
       </div>
@@ -172,6 +170,7 @@ export default function Home() {
         onPortalHover={setPaused}
         loading={loading}
         ready={showcaseReady}
+        staticBg={staticBg}
         holoAction={
           <button className="holo-button home4-where" onClick={() => setShowWhere(true)} data-home-where aria-haspopup="dialog" aria-label={PORTAL_TEXT.whereAmI} title={PORTAL_TEXT.whereAmI}>
             <span aria-hidden="true">?</span>
@@ -254,13 +253,16 @@ export default function Home() {
       </section>
 
       <footer className="home4-legal-bar" aria-label="קישורים משפטיים ויצירת קשר">
-        <a href="/privacy" onClick={(e) => { e.preventDefault(); navigate('/privacy') }} style={{ color: 'inherit', textDecoration: 'none' }}>מדיניות פרטיות</a>
-        <span aria-hidden="true">·</span>
-        <a href="/terms" onClick={(e) => { e.preventDefault(); navigate('/terms') }} style={{ color: 'inherit', textDecoration: 'none' }}>תנאי שימוש</a>
-        <span aria-hidden="true">·</span>
-        <a href="/accessibility" onClick={(e) => { e.preventDefault(); navigate('/accessibility') }} style={{ color: 'inherit', textDecoration: 'none' }}>הצהרת נגישות</a>
-        <span aria-hidden="true">·</span>
-        <a href="mailto:support@holoacademy.ai" style={{ color: 'inherit', textDecoration: 'none' }}>support@holoacademy.ai</a>
+        <div className="home4-legal-links">
+          <a href="/privacy" onClick={(e) => { e.preventDefault(); navigate('/privacy') }} style={{ color: 'inherit', textDecoration: 'none' }}>מדיניות פרטיות</a>
+          <span aria-hidden="true">·</span>
+          <a href="/terms" onClick={(e) => { e.preventDefault(); navigate('/terms') }} style={{ color: 'inherit', textDecoration: 'none' }}>תנאי שימוש</a>
+          <span aria-hidden="true">·</span>
+          <a href="/accessibility" onClick={(e) => { e.preventDefault(); navigate('/accessibility') }} style={{ color: 'inherit', textDecoration: 'none' }}>הצהרת נגישות</a>
+          <span aria-hidden="true">·</span>
+          <a href="mailto:support@holoacademy.ai" style={{ color: 'inherit', textDecoration: 'none' }}>support@holoacademy.ai</a>
+        </div>
+        <span className="home4-copyright" dir="ltr">© 2026 HoloAcademy</span>
       </footer>
 
       {showWhere && <WhereAmI onClose={() => setShowWhere(false)} />}

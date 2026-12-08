@@ -47,7 +47,7 @@ const EMERGE_HOLD_MAX_MS = 2500
 const EMERGE_IMAGE_MAX_MS = 1200
 const consoleWidth = (stageW: number, stageH: number) => Math.min(stageW - 20, Math.max(350, Math.min(740, window.innerWidth * 0.38, stageH * 0.88)))
 
-export default function PortalHero({ portalSrc, portalDir, portalNext, portalLabel, onPortalClick, onPortalHover, loading, ready = true, diving = false, onDiveEnd, holoAction, caption, captionKey, captionProps, under, underProps, panel, panelClass, top }: {
+export default function PortalHero({ portalSrc, portalDir, portalNext, portalLabel, onPortalClick, onPortalHover, loading, ready = true, staticBg = false, diving = false, onDiveEnd, holoAction, caption, captionKey, captionProps, under, underProps, panel, panelClass, top }: {
   /* התמונה שבפורטל; בלי ערך הפורטל ריק */
   portalSrc?: string
   /* כיוון המעבר כשהתמונה שבפורטל מתחלפת: 1 קדימה, -1 אחורה */
@@ -63,6 +63,8 @@ export default function PortalHero({ portalSrc, portalDir, portalNext, portalLab
   loading?: boolean
   /* השיעורים של המסך נטענו, ולכן ידוע מה מוצג בפורטל (ביציאה מהפורטל הכיסוי מחכה לזה) */
   ready?: boolean
+  /* מוצג כרקע סטטי מאחורי חלון כניסה — בלי אנימציות כניסה ובלי בנייה מחדש של ד"ר הולו */
+  staticBg?: boolean
   /* שיגור להמשך שיעור (useLessonLaunch): המצלמה צוללת לתוך הפורטל עד שהתמונה שבו ממלאת את המסך, והממשק שמסביב
      נמוג. onDiveEnd: הצלילה הסתיימה, ומנווטים אל העמוד */
   diving?: boolean
@@ -94,7 +96,7 @@ export default function PortalHero({ portalSrc, portalDir, portalNext, portalLab
   const [launchHot, setLaunchHot] = useState(false)
   /* המסך עולה בתוך מעבר תזוזה (screenSwap): החלקים שלו מגיעים למקומם מהמסך הקודם, ולכן בלי אנימציות הכניסה שלהם
      ובלי בנייה מחדש של ד"ר הולו */
-  const [arrived] = useState(() => document.documentElement.hasAttribute('data-launch'))
+  const [arrived] = useState(() => staticBg || document.documentElement.hasAttribute('data-launch'))
   /* המסך עולה אחרי יציאה מאמצע שיעור (portalExit): יוצאים מהפורטל, כמו במעבר אל מסך הסיכום. hold: הבמה נבנית מתחת
      לכיסוי, והמצלמה עומדת בתוך הפורטל; out: הכיסוי יורד והמצלמה נסוגה; null: החלון, הקונסולה והכפתורים מופיעים */
   const [emerging] = useState(() => !!pendingPortalExit())
