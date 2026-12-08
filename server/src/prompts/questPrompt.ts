@@ -17,7 +17,7 @@ import {
   narrativeStyleSpec,
 } from '../../../src/shared/lib/difficultyScaling.js'
 import { levelToGradeLabel } from '../../../src/shared/lib/difficultyCalibration.js'
-import { DIALOG_WORD_BUDGET, GRADE_BAND_LABEL, OPTION_WORD_BUDGET, QUESTION_WORD_BUDGET, gradeBandOfLevel, sceneWordBudget } from '../../../src/shared/lib/sceneText.js'
+import { DIALOG_WORD_BUDGET, GRADE_BAND_LABEL, OPTION_WORD_BUDGET, QUESTION_WORD_BUDGET, gradeBandOfLevel, storyWordBudget } from '../../../src/shared/lib/sceneText.js'
 
 export interface PuzzlePreferences {
   /* אילו סוגי חידות פעילים */
@@ -37,8 +37,10 @@ export interface LearningObjective {
 
 export interface QuestGenerationParams {
   title: string
-  /* שם המקצוע בעברית (מהרשימה המשותפת) — מוזרק לפרומפט; נגזר בשרת מ-subjectCode */
+  /* שם המקצוע בעברית (או כמה מקצועות מופרדים בפסיק בשיעור רב-תחומי) — מוזרק לפרומפט */
   subjectName?: string
+  /* כל קודי המקצועות שנבחרו (נשמרים ב-game_data.subjectCodes) */
+  subjectCodes?: string[]
   curriculum: string
   questLength: number
   puzzlePreferences?: PuzzlePreferences
@@ -181,12 +183,13 @@ export function difficultyHeader(level: number): string {
 /* בלוק רמה מאוחד — ממזג עומק-מושגי + רמת-ניסוח + אופי/תוכן-לפי-גיל לאילוצי-על מנוסחים
    פעם אחת, מגובים ב-few-shot של רגיסטר (מחליף פסקאות-כללים מילוליות). קריטי לזמן היצירה:
    פחות אילוצים חופפים = פחות "חשיבה" של המודל = יצירה מהירה יותר, ללא אובדן כיסוי. */
-/* כלל "אורך טקסט לתלמיד" (CLAUDE.md): הטקסט בסצנה נכנס במסך אחד בלי גלילה. התקציבים נגזרים מהמדידה (shared/lib/sceneText). */
+/* כלל "אורך טקסט לתלמיד": עד 2 עמודי קריאה קצרים בנגן (חלוקה אוטומטית עם "המשך ›", בלי גלילה),
+   כדי שיישאר מקום אמיתי לדמויות, דיאלוג, מתח וחיבור טבעי לחידה — לא משפט אנציקלופדי יבש. */
 export function sceneLengthBlock(level: number): string {
   const band = gradeBandOfLevel(level)
-  const budget = sceneWordBudget(band)
-  const narr = Math.max(8, budget - DIALOG_WORD_BUDGET)
-  return `**5. אורך הטקסט — כלל קשיח (הטקסט חייב להיכנס במסך אחד של התלמיד, בלי גלילה):** תיבת הטקסט קטנה (כ-8 שורות). לכן **סך הטקסט בכל סצנה — "narrative" ו-"drHoloDialog" יחד — עד ${budget} מילים** (שכבת ${GRADE_BAND_LABEL[band]}); גם בסצנת השיא ובסיומים. חלוקה מומלצת: נרטיב עד כ-${narr} מילים (משפט אחד או שניים קצרים), ד"ר הולו משפט אחד קצר (עד ${DIALOG_WORD_BUDGET} מילים) — ואם הנרטיב כבר ארוך, בלי דיבור. **רעיון אחד לסצנה, משפטים קצרים, בלי הקדמות ובלי לחזור על מה שכבר נאמר.** מה שלא נכנס הופך לסצנה נוספת — לא למשפט נוסף. שאלת אתגר ("question"): עד ${QUESTION_WORD_BUDGET.upTo4Options} מילים (עד ${QUESTION_WORD_BUDGET.fiveOrSixOptions} כשיש 5–6 תשובות); כל תשובה בבחירה מרובה: עד ${OPTION_WORD_BUDGET} מילים. ספור מילים לפני שאתה כותב — סצנה שחורגת תקוצר או תפוצל אוטומטית, ועלולה לאבד ניסוח שבחרת.`
+  const budget = storyWordBudget(band)
+  const narr = Math.max(18, budget - DIALOG_WORD_BUDGET)
+  return `**5. אורך הטקסט ואיכות הסיפור (שכבת ${GRADE_BAND_LABEL[band]}):** הנגן מחלק אוטומטית סצנה עשירה לעד 2 עמודים קצרים ("המשך ›", בלי גלילה). **תקציב מומלץ לכל סצנה — "narrative" ו-"drHoloDialog" יחד — כ-${Math.round(budget * 0.7)}–${budget} מילים** (נרטיב כ-${Math.round(narr * 0.7)}–${narr} מילים ב-2 עד 4 משפטים חיים, + ד"ר הולו משפט אחד קצר עד ${DIALOG_WORD_BUDGET} מילים). **אל תכתוב משפט בודד יבש של 15 מילים!** נצל את המקום לתיאור חושי מוחשי, דמות מקומית שמדברת או פועלת, ומתח שמוביל ישירות לחידה. שאלת אתגר ("question"): עד ${QUESTION_WORD_BUDGET.upTo4Options} מילים (עד ${QUESTION_WORD_BUDGET.fiveOrSixOptions} כשיש 5–6 תשובות); כל תשובה בבחירה מרובה: עד ${OPTION_WORD_BUDGET} מילים. סצנה שתחרוג מעל 2 עמודים תקוצר אוטומטית.`
 }
 
 function levelBlock(level: number): string {
@@ -253,7 +256,7 @@ function puzzleListText(prefs: PuzzlePreferences | undefined, level: number): st
     .map(([type]) => puzzleDataSpec(type, level))
     .filter(Boolean)
     .map((s) => `- ${s}`)
-  return `\n## סוגי אתגרים נדרשים\nשלב את האתגרים הבאים בסצנות (כל אתגר בשדה puzzle עם "type" מתאים):\n${lines.join('\n')}\n\n### מפרט נתוני האתגרים (חובה למלא בעברית, בהקשר חומר הלימוד, ובהתאמה לרמת הקושי!)\n**חובה מוחלטת: לכל puzzle — בכל סוג, ובכל סצנה כולל הסצנות המאוחרות — חייב להיות שדה "question" לא-ריק בעברית** (שאלה בחידות תוכן, או הוראה קצרה בחידות מבוססות-משחק כמו tileSwap/wordSearch/memory/matchPairs/sequenceOrder). אל תשמיט את "question" לעולם.\n**כסף: אחרי מספר כותבים "שקלים" ("60 שקלים", "20 שקלים הנחה"), לא "60 שקל". זה חל על כל טקסט: נרטיב, שאלות, תשובות והסברים.**\n${specs.join('\n')}`
+  return `\n## סוגי אתגרים נדרשים\nשלב את האתגרים הבאים בסצנות (כל אתגר בשדה puzzle עם "type" מתאים):\n${lines.join('\n')}\n\n### מפרט נתוני האתגרים (חובה למלא בעברית, בהקשר חומר הלימוד, ובהתאמה לרמת הקושי!)\n**חובה מוחלטת: לכל puzzle — בכל סוג, ובכל סצנה כולל הסצנות המאוחרות — חייב להיות שדה "question" לא-ריק בעברית** (שאלה בחידות תוכן, או הוראה קצרה בחידות מבוססות-משחק כמו tileSwap/memory/matchPairs/sequenceOrder). אל תשמיט את "question" לעולם.\n**כסף: אחרי מספר כותבים "שקלים" ("60 שקלים", "20 שקלים הנחה"), לא "60 שקל". זה חל על כל טקסט: נרטיב, שאלות, תשובות והסברים.**\n${specs.join('\n')}`
 }
 
 /* הנחיות מבחן הסיכום — אתגר finalQuiz אחד בסצנת השיא */
@@ -281,9 +284,9 @@ function labStructureInstructions(): string {
    - **לסצנת המעבדה אין imagePrompt ואין drHoloExpression**: המעבדה היא תמונה קבועה של המערכת, ובפורטל שלה מוצגת תמונה של הסצנה הבאה.
    - **סצנת התוכן הראשונה (זו שאחרי המעבדה) היא establishing shot של העולם: ב-imagePrompt שלה אסור שיהיו דמויות בכלל**. בלי אנשים, בלי בעלי חיים ובלי קהל, רק המקום עצמו. הנרטיב יכול לספר על דמויות כרגיל.
    - **קריטי: לסצנת המעבדה חייב להיות "nextSceneId" שמצביע לסצנת התוכן הראשונה** (או choices במבנה Hub). אסור שתישאר ללא קישור קדימה — אחרת המשחק ידלג ישר לסיום. כל סצנה חייבת להיות נגישה מסצנת הכניסה.
-2. **שתי סצנות סיום** בשדות "endingGood" ו-"endingBad" ברמה העליונה של ה-JSON (לא בתוך scenes). מבנה כל סיום: { "title", "narrative", "drHoloDialog" (עברית) }. **לסיומים אין imagePrompt**: הם מתרחשים במעבדה הקבועה:
-   - "endingGood" — **הסיפור נסגר** (התלמיד אסף מספיק תובנות): חזרה למעבדה — הדוקטור נרגש וחולק את התובנה/מוסר ההשכל **העמוק** של החומר.
-   - "endingBad" — **הסיפור נשאר פתוח** (חסרות עוד תובנות): חזרה למעבדה — הדוקטור חם ומעודד. מה כבר הושג בסיפור, מה עוד לא נפתר ("חסרות עוד תובנות כדי…"), והזמנה לשחק שוב. **אין כאן כישלון ואין כאן הפסד**: לא "נכשלתם", לא "הפסדתם", לא טון מאשים או קודר. אין כאן מנצחים ומפסידים — אלה סיפור שנסגר וסיפור שעוד פתוח.
+2. **שתי סצנות סיום** בשדות "endingGood" ו-"endingBad" ברמה העליונה של ה-JSON (לא בתוך scenes). **לסיומים אין imagePrompt**: הם מתרחשים במעבדה הקבועה:
+   - "endingGood" — **הסיפור נסגר** (שלושה גבישים ומעלה — התלמיד אסף מספיק תובנות): מבנה { "title", "narrative", "drHoloDialog", "takeaway" (חובה!) }. חזרה למעבדה — הדוקטור נרגש ומסכם את סגירת המשימה, ובשדה **"takeaway" (חובה בכל שיעור!)** מופיע **מוסר השכל / משפט מסכם מעורר מחשבה** (משפט אחד או שניים קצרים, 10–28 מילים) שמחבר את נושא השיעור למציאות ולחיי היומיום של התלמידים היום, או מסכם את התובנה האנושית/הערכית/המדעית העמוקה בצורה שנשארת בראש. **אסור** משפט טכני ("כל הכבוד על הפתרון") ו**אסורה** קלישאת הכרזה ("השורה התחתונה היא…", "מוסר ההשכל הוא…") — כתוב את התובנה עצמה בצורה חיה, חכמה ומותאמת לגיל, בלשון רבים ("אתם").
+   - "endingBad" — **הסיפור נשאר פתוח** (חסרות עוד תובנות): מבנה { "title", "narrative", "drHoloDialog" }. חזרה למעבדה — הדוקטור חם ומעודד. מה כבר הושג בסיפור, מה עוד לא נפתר ("חסרות עוד תובנות כדי…"), והזמנה לשחק שוב. **אין כאן כישלון ואין כאן הפסד**: לא "נכשלתם", לא "הפסדתם", לא טון מאשים או קודר. אין כאן מנצחים ומפסידים — אלה סיפור שנסגר וסיפור שעוד פתוח.
    - התייחסות לקריסטלים מותרת ורצויה בסיומים — שם זה חלק מהעלילה.
 3. **מצבי הרוח של ד"ר הולו**: בשדה "holoMoods" ברמה העליונה של ה-JSON בחר מצב רוח לכל מסך, לפי הטון של הטקסט שלו: { "opening" (סצנת המעבדה), "closed" (endingGood), "open" (endingBad) }. **רק מהרשימה הסגורה** — neutral (רגיל), happy (שמח), celebrating (חוגג), amused (משועשע), surprised (מופתע), thinking (חושב), sad (עצוב), angry (כועס), scared (מפוחד). ב-"open" תמיד sad: מבט למטה ואכזבה קלה שמזמינה לנסות שוב. ב-"closed" רק happy או celebrating.`
 }
@@ -315,19 +318,22 @@ function drHoloVoiceInstructions(form: FormOfAddress): string {
 - הכל **בדיוק בצורת הפנייה** שנקבעה למעלה.`
 }
 
-/* ── מגוון מסגורי פתיחה — שובר את תבנית "קריאת חירום" ──
-   המודל מעתיק את מסגור הפתיחה של הדוגמה שבפרומפט (few-shot anchoring): כל 14
-   הדמיות הספרייה נפתחו במילים "מעבדת ד\"ר הולו — קריאת חירום". השרת מגריל מסגור
-   אחד ומזריק הנחיה מפורשת — גיוון דטרמיניסטי עדיף על בקשה כללית "היה מגוון". */
+/* ── זרעי עלילה מגוונים — ז'אנר, דמות וקונפליקט (לא משפטים מוכנים להעתקה!) ──
+   בעבר 8 משפטים קצרים מדי גרמו למודל להעתיק מילה-במילה ("אות חדש הגיע למעבדה").
+   כל זרע כאן מגדיר כיוון דרמטי ייחודי עם דמות חיה ומתח — והפרומפט אוסר להעתיק את ניסוח הזרע. */
 export const OPENING_FLAVORS = [
-  'תעלומה: משהו לא מסתדר בנתונים או בממצאים — ד"ר הולו זקוק לעיניים חדות שיפענחו את החידה',
-  'גילוי מרעיש: ממצא/שידור/אות חדש הרגע הגיע למעבדה — יוצאים לאמת אותו מקרוב',
-  'תקלה במעבדה: הפורטל השתבש ופתח צוהר בלתי-צפוי לעולם התוכן — חייבים להיכנס ולהשיב את הסדר',
-  'בקשת עזרה: דמות מתוך עולם התוכן (מדען, תושב, בעל תפקיד בן התקופה) פנתה לד"ר הולו ומבקשת עזרה דחופה',
-  'חפץ מסתורי: חפץ/מסמך/דגימה הופיעו במעבדה ואיש אינו יודע את סודם — המסע יפענח אותו',
-  'מרוץ נגד הזמן: אירוע חשוב עומד להתרחש בעולם התוכן, וחובה להשיג ידע מכריע לפני שיקרה',
-  'שליחות הצלה: משהו או מישהו בעולם התוכן בסכנה, והידע הנלמד הוא הדרך היחידה להציל אותו',
-  'אתגר מהדוקטור: ד"ר הולו הכין מסע מבחן מיוחד ומזמין את הצוות להוכיח את עצמו — עם הפתעות בדרך',
+  'חקירה בלשית מול עד חשוד: שתי עדויות סותרות מעולם התוכן מרמזות שמישהו מסתיר עובדה מכריעה — התלמידים יוצאים לחקור עדים וראיות בשטח',
+  'מרוץ נגד מועד קריטי: אירוע דרמטי (הצבעה, מסע, ניסוי, שקיעה או סופה) עומד לקרות בעוד שעה, וטעות אחת עלולה להרוס הכול',
+  'קריאת עזרה של שוליה או דמות צעירה: נער/ה, שוליה או תושב מקומי נתקל בצרה אמיתית בעולם התוכן ופונה לעזרת הצוות',
+  'עימות במשפט או באסיפה ציבורית: אדם חף מפשע או רעיון צודק עומד להידחות — צריך לאסוף הוכחות מהעולם כדי להפוך את ההחלטה',
+  'מפה, מגילה או מכשיר קרוע שהופיעו במעבדה: חסרים בהם פרטים קריטיים ורק מסע למקור יאפשר לשחזר את החלקים האבודים',
+  'שומר או מומחה ספקן שחוסם את הגישה: דמות מקומית חושדת שהצוות מתחזים, ורק הוכחת הבנה אמיתית תזכה באמונה ותפתח דלתות',
+  'תקלת שרשרת מתפשטת: שיבוש קטן במערכת (בטבע, בגוף, בכלכלה או במעבדה) גורר תגובת שרשרת — צריך לאתר את הגורם ולעצור אותו בזמן',
+  'שליחות הצלה של רעיון או תגלית: ממצא חשוב, תרופה, כתב יד או אדם בסכנת אובדן, והידע הלימודי הוא המפתח להצלתם',
+  'מבחן חניכות מקומי: כדי להתקבל לגילדה, משלחת או מועצה בתקופה/בעולם התוכן, התלמידים עוברים סדרת משימות אמיתיות בשטח',
+  'שמועה מסוכנת שמטעה את כולם: טעות נפוצה או שמועה כוזבת מתפשטת בין התושבים ומובילה לצעד שגוי — התלמידים חושפים את האמת עם ראיות',
+  'משלחת שנתקעה בדרך: סוחרים, חוקרים או מגלי ארצות איבדו כיוון או משאבים — ההחלטות של התלמידים בשטח יצילו את המסע',
+  'ליווי דמות היסטורית או מדעית ברגע המכריע שלה: רגע לפני פריצת דרך או הכרעה מפורסמת, משהו משתבש ודרושה עזרה מהירה מאחורי הקלעים',
 ] as const
 
 export function pickOpeningFlavor(rand: () => number = Math.random): string {
@@ -336,10 +342,10 @@ export function pickOpeningFlavor(rand: () => number = Math.random): string {
 
 function openingFlavorBlock(): string {
   return `
-## מסגור הפתיחה (הוגרל עבורך — חובה!)
-פתח את ההרפתקה במסגור הבא: **${pickOpeningFlavor()}**
-- בנה את סצנת המעבדה ואת המשימה המרכזית סביב המסגור הזה בדיוק (המשימה עדיין מוחשית ודחופה).
-- **אסור להעתיק את סגנון הפתיחה של הדוגמה**: אל תשתמש בניסוח "קריאת חירום", וכותרת סצנת הפתיחה חייבת לשקף את המסגור שהוגרל — לא את הדוגמה.`
+## זרע העלילה והז'אנר (הוגרל עבורך — חובה!)
+בנה את השיעור סביב הז'אנר והקונפליקט הבא: **${pickOpeningFlavor()}**
+- **חובה להמציא עלילה מקורית ומותאמת לנושא השיעור** (שמות דמויות מקומיות, מקום קונקרטי, פרטים חושיים, סיבה אישית לפעול עכשיו).
+- **אסור בהחלט להעתיק מילים מתוך שורת הזרע** או לכתוב פתיחה גנרית כמו "אות חדש הגיע למעבדה — עליכם לצאת לאמת את ממצאיו". המצא רגע פתיחה חי ומפתיע!`
 }
 
 /* מבנה נרטיבי — דרישת עלילה מלאה ב-adventure, או סיור בלבד ב-tour */
@@ -368,7 +374,18 @@ function narrativeStructureInstructions(questType?: string): string {
    - היא לינארית: **ללא choices וללא nextSceneId** (היעדרו מסמן את המעבר ל-endingGood/endingBad). מומלץ לכלול בה חידה אחרונה מכריעה.
    - **זמן הפועל כשיש בה חידה (טעות חוזרת!):** הנרטיב מוצג לתלמיד **לפני** שפתר את החידה, ולכן מוביל אל רגע הפתירה ומנסח את התוצאה כ**עתידית-מותנית** ("פתרו את החידה — ואז הפורטל ייפתח / הבוגד ייחשף"). **אסור לתאר את הפתרון, הניצחון או השלמת המשימה כאילו כבר קרו** (לא "סיימנו!", לא "הפורטל נפתח לרווחה"). מה שקרה **אחרי** האתגר נמסר אך ורק ב-endingGood/endingBad. (בשיא **ללא** חידה — הנרטיב כן מתאר את ההכרעה עצמה.)
 
-4. CONTENT AS TOOL NOT DESTINATION: החומר הלימודי מוטמע בתוך פעולות הסיפור — התלמיד לא "לומד על הדמוקרטיה", הוא "חוקר את מנגנון ההצבעה כדי להבין איך לעצור את הבוגד". כל חידה מתחברת לעלילה: פתרון החידה = התקדמות במשימה.
+4. CONTENT AS TOOL NOT DESTINATION + דמויות חיות:
+   - החומר הלימודי מוטמע בתוך פעולות הסיפור — התלמיד לא "לומד על הדמוקרטיה", הוא "חוקר את מנגנון ההצבעה כדי לעצור מזייף".
+   - **דמויות מקומיות חיות (חובה!)**: שלבו לאורך השיעור לפחות 1–2 דמויות מקומיות מעולם התוכן (סוחר, שומר, שוליה, שופט, חוקרת, שליח — עם שם או אפיון ברור וציטוט קצר בדיבור ישיר) שמניעות את העלילה, מגיבות לתלמידים ומציבות בפניהם את האתגרים. אל תסתפקו בתיאור אילם של מקומות ריקים.
+
+4א. **חיבור ישיר של כל חידה להתרחשות העלילתית (קריטי — חובה מוחלטת!):**
+   - **אסור בתכלית האיסור** להפיל על התלמיד "שאלת מבחן חיצונית" שמנותקת ממה שקרה הרגע בסצנה!
+   - **כל חידה חייבת להיות פעולה או מכשול בתוך הסיפור עצמו**: דמות שבודקת אם אפשר לסמוך עליכם, מסמך/מנגנון שצריך לפענח כדי להתקדם, שמועה שצריך להפריך מול קהל, עד שמטיל ספק, או החלטה טקטית שמקדמת את המשימה.
+   - דוגמאות להבדל:
+     - רב-ברירה: ✗ "מה גורם למים להפוך לאדים?" → ✓ "מהנדסת התחנה מצביעה על המד הלוהט: 'המכל מתייבש — איזה תהליך הופך כאן את המים לאדים?'"
+     - נכון/לא נכון: ✗ "כוח הכבידה על הירח חזק יותר מאשר על כדור הארץ." → ✓ "הטייס מתעקש לפני הנחיתה: 'היזהרו, כוח הכבידה על הירח חזק יותר מכדור הארץ!' — האם הוא צודק?"
+     - סדר/זוגות/השלמת מילים/חיפוש מילים/זיהוי קוד: חברו את ה-"question" ישירות לחפץ או לאירוע בסצנה ("המגילה נקרעה — סדרו את שלבי האירועים לפני שהשליח יוצא", "פענחו את המילה החסרה על חותם השער כדי לפתוח את הכספת").
+   - בסיום ה-"narrative" של סצנה עם חידה, הובילו באופן ישיר אל הרגע שבו הדמות או המצב מציבים את השאלה.
 
 4ב. MOMENTUM — מתח שנמשך:
    - **hook בסוף כל סצנת ביניים**: המשפט האחרון של הנרטיב מוביל אל הסצנה הבאה — רמז שהתגלה, שאלה שנפתחה, קול/צל/תנועה שמושכים קדימה. לא "וכעת נמשיך הלאה".
@@ -377,56 +394,56 @@ function narrativeStructureInstructions(questType?: string): string {
 
 5. LOCK-AND-KEY NARRATIVE FIT: המפתחות והמנעולים חייבים להתחבר למשימה המרכזית — חפץ שנאסף הוא ראיה, כלי או הוכחה שדרושה לפתרון המשימה, לא "פריט אקראי שפותח שער". השער הנעול הוא המכשול האחרון לפני השיא, והבחירה הנעולה מובילה (nextSceneId) אל סצנת השיא.
 
-### דוגמה מלאה (FEW-SHOT) — הרפתקה לינארית קצרה, תקינה מתחילתה ועד סופה
-שים לב: משימה דחופה בפתיחה, כל סצנה מקדמת אותה, סצנת שיא נפרדת שבה המשימה נפתרת (ללא nextSceneId), ואז סיומים. (הדוגמה מקוצרת — אצלך כל narrative מלא ועשיר יותר.)
-**הדוגמה ממחישה מבנה בלבד — אסור להעתיק ממנה כותרות, ניסוחים או את מסגור הפתיחה שלה. ההרפתקה שלך נפתחת אך ורק במסגור שהוגרל עבורך (ראו סעיף "מסגור הפתיחה").**
+### דוגמה מלאה (FEW-SHOT) — הרפתקה עלילתית עם דמויות וחיבור ישיר לחידה
+שים לב: משימה דחופה בפתיחה, דמויות מקומיות בדיבור ישיר, נרטיב עשיר של ~40 מילים, ו**החידה היא חלק ישיר מהשיחה עם השומר** (לא שאלת מבחן מנותקת!), סצנת שיא נפרדת (ללא nextSceneId), ואז סיומים.
+**הדוגמה ממחישה מבנה ואיכות כתיבה בלבד — אסור להעתיק ממנה כותרות, דמויות או את מסגור הפתיחה שלה. המציאו עלילה מקורית לחלוטין לפי זרע העלילה שהוגרל עבורכם!**
 {
   "scenes": [
     {
       "id": "scene_lab",
-      "title": "האורח מאתונה",
-      "narrative": "בפתח המעבדה עומד גבר בגלימה יוונית. 'מישהו זייף את ההצבעה באתונה,' הוא לוחש.",
-      "drHoloDialog": "האקלסיה היא אסיפת כל האזרחים — שם מכריעים בהרמת יד.",
+      "title": "שליח חסר נשימה",
+      "narrative": "הפורטל במעבדה נפתח בסערה, ונער יווני מכוסה אבק מועד פנימה. 'קוראים לי ליאון,' הוא מתנשף ומחזיק שבר חרס סדוק. 'בעוד שעה נפתחת ההצבעה הגדולה באתונה, ומישהו החליף את אסימוני הקלפי. תעזרו לי לעצור אותו לפני שיהיה מאוחר מדי!'",
+      "drHoloDialog": "אם הזיוף יעבור, האזרחים יאבדו אמון באסיפה. קדימה לפורטל!",
       "nextSceneId": "scene_agora"
     },
     {
       "id": "scene_agora",
-      "title": "האגורה — איסוף קצה חוט",
-      "narrative": "אתם יוצאים מהפורטל אל האגורה ההומה. סוחר לוחש על אסימונים חשודים.",
+      "title": "מחסום השומר באגורה",
+      "narrative": "אתם נוחתים בכיכר האגורה הרועשת בין דוכני חרס ושמן זית. ליד מדרגות האסיפה עוצר אתכם שומר משוריין ומצמצם עיניים בחשדנות. 'לא מכיר את הפנים שלכם,' הוא רועם. 'מי שלא יודע איך מצביעים כאן באמת — לא עובר אל המושבים!'",
       "imagePrompt": "wide establishing shot of an empty ancient Greek agora marketplace at dawn, stalls with pottery, marble colonnades, no people, 5th century BC, historically accurate, in its original pristine state",
-      "drHoloDialog": "עצמו עיניים: כיכר עמוסה, בלי מכונת הצבעה אחת. הכול נשען על אמון.",
+      "drHoloDialog": "השומר בודק אם אתם מקומיים — תזכרו איך קיבלו החלטות באקלסיה.",
       "puzzle": {
         "type": "multipleChoice",
-        "question": "כיצד הצביעו אזרחי אתונה באקלסיה?",
+        "question": "השומר מרים גבה: 'אז איך מצביעים אזרחי אתונה ברוב הישיבות באקלסיה?'",
         "choices": [
-          { "id": "c1", "text": "בהרמת יד וספירה", "isCorrect": true },
+          { "id": "c1", "text": "בהרמת יד וספירה גלויה", "isCorrect": true },
           { "id": "c2", "text": "בכתיבת שם על פפירוס", "isCorrect": false }
         ],
-        "explanationCorrect": "נכון! ברוב ההצבעות הרימו יד, ולהערכת קולות גדולה השתמשו בכריזה. ובנוסף — באוסטרקיזם (גירוש) הצביעו דווקא בחרסים, ולכן זיופים היו אפשריים שם.",
-        "explanationIncorrect": "התשובה הנכונה היא הרמת יד. ובנוסף — באוסטרקיזם הצביעו בחרסים, ולכן זיופים היו אפשריים שם."
+        "explanationCorrect": "נכון! ברוב ההצבעות הרימו יד, ורק בגירוש (אוסטרקיזם) חרטו שמות על שברי חרס — ובדיוק שם מנסים עכשיו לזייף.",
+        "explanationIncorrect": "התשובה הנכונה היא הרמת יד. רק בגירוש (אוסטרקיזם) חרטו שמות על שברי חרס — ובדיוק שם מנסים עכשיו לזייף."
       },
       "nextSceneId": "scene_mint"
     },
     {
       "id": "scene_mint",
-      "title": "בית המטבעה — הראיה המכרעת",
-      "narrative": "בבית המטבעה אתם מוצאים חרס עם סימן חריטה חריג — הראיה נגד המזייף.",
-      "imagePrompt": "an ancient Greek mint workshop with clay ostraca shards, oil lamps, 5th century BC, historically accurate, in its original pristine state",
-      "drHoloDialog": "להציג את החרס עכשיו, או לחכות לעוד ראיות? מה הייתם בוחרים?",
+      "title": "סדנת החרסים הנסתרת",
+      "narrative": "השומר זז הצידה ואתם עוקבים אחרי רמז של ליאון אל סמטה צרה מאחורי בית המטבעה. על שולחן עץ מאובק נערמים עשרות חרסים עם אותו כתב יד זהה — הוכחה חותכת שמישהו הכין הצבעה מזויפת מראש. פתאום צעדים כבדים מתקרבים אל הדלת!",
+      "imagePrompt": "an ancient Greek pottery workshop with a bearded Athenian artisan painting clay ostraca shards at a sturdy wooden table, an apprentice carrying fresh clay bowls, warm glowing oil lamps, shelves of colorful terracotta pottery, 5th century BC, historically accurate, newly built and lively",
+      "drHoloDialog": "כתב יד אחד על עשרות חרסים! זו הראיה שחיפשנו — מהר לגבעה!",
       "nextSceneId": "scene_climax"
     },
     {
       "id": "scene_climax",
-      "title": "האקלסיה — רגע ההכרעה",
-      "narrative": "אתם מרימים את החרס מול אלפי אזרחים. ההמון משתתק, והמזייף נמלט. ההצבעה ניצלה.",
-      "imagePrompt": "the Pnyx hill assembly of ancient Athens, thousands of citizens gathered, a speaker on the bema holding up a clay shard, dramatic, 5th century BC, historically accurate, in its original pristine state",
-      "drHoloDialog": "דמוקרטיה היא גם הבטחה שההצבעה נספרת ביושר. את זה קחו איתכם."
+      "title": "רגע האמת על גבעת הפניקס",
+      "narrative": "אלפי אזרחים כבר מתאספים על גבעת הפניקס וההצבעה עומדת להתחיל. ליאון מרים את ערמת החרסים המזויפים מול הדוכן, והקהל משתתק בבת אחת. כשהסופר הראשי מזהה את כתב היד הזהה, המזייף נסוג אחורה וההצבעה נעצרת בזמן כדי לספור מחדש ביושר.",
+      "imagePrompt": "the Pnyx hill assembly of ancient Athens, thousands of citizens gathered, a young messenger on the stone speaker platform holding up carved clay shards, dramatic sunlight, 5th century BC, historically accurate, in its original pristine state",
+      "drHoloDialog": "דמוקרטיה נשענת על אמון שכל קול נספר ביושר. הצלתם את היום!"
     }
   ],
   "entrySceneId": "scene_lab",
   "isHistorical": true,
-  "endingGood": { "title": "הדמוקרטיה ניצלה", "narrative": "חזרתם למעבדה. המזייף נחשף וההצבעה הייתה הוגנת.", "drHoloDialog": "הצלתם היום לא רק הצבעה — הראיתם למה השקיפות היא הלב של הדמוקרטיה." },
-  "endingBad": { "title": "הסיפור עוד פתוח", "narrative": "חזרתם למעבדה עם חלק מהראיות. המזייף עדיין לא נחשף, וההצבעה עוד לא הוכרעה.", "drHoloDialog": "חסרות עוד תובנות כדי לחשוף את המזייף. בואו נחזור לאגורה ונשלים אותן." },
+  "endingGood": { "title": "ההצבעה ניצלה", "narrative": "חזרתם למעבדה עם ליאון המחייך על המסך. הזיוף נחשף בזמן והאזרחים הצביעו מחדש בהוגנות.", "drHoloDialog": "הראיתם שהכלים של דמוקרטיה עובדים רק כשכולם שומרים על שקיפות.", "takeaway": "בכל קבוצה שבה אתם נמצאים — בכיתה, בין חברים או במדינה — כללים הוגנים ושקופים הם מה ששומר שלכולם יהיה קול שווה." },
+  "endingBad": { "title": "הסיפור עוד פתוח", "narrative": "חזרתם למעבדה עם חלק מהראיות בלבד. ערמת החרסים עדיין בסמטה, וליאון מחכה שתשלימו את החקירה.", "drHoloDialog": "חסרות עוד כמה תובנות כדי לעצור את הזיוף. בואו נחזור לאגורה!" },
   "holoMoods": { "opening": "scared", "closed": "celebrating", "open": "sad" }
 }
 
@@ -456,14 +473,15 @@ export const GENERATION_SYSTEM = `אתה מעצב משחקי לומדה פדגו
 דרישה מפורשת: ההסבר חייב ללמד משהו חדש שלא הופיע בשאלה או בתשובות עצמן!
 דוגמה — שאלה "כמה אבנים בפירמידה הגדולה?" → ההסבר מוסיף: "כ-2.3 מיליון אבנים, כשהכבדות שבהן שוקלות עד 80 טון — כמשקל של 16 פילים!"
 
-## דיוק היסטורי ב-imagePrompt (קריטי!)
-1. כשהשיעור מתרחש בעבר, כל imagePrompt חייב לתאר מבנים ואתרים **כפי שנראו בתקופת ההתרחשות — חדשים, שלמים ופעילים**. לעולם לא במצבם המודרני ההרוס.
+## דיוק היסטורי וחיות ב-imagePrompt (קריטי!)
+1. כשהשיעור מתרחש בעבר, כל imagePrompt חייב לתאר מבנים ואתרים **כפי שנראו בתקופת ההתרחשות — חדשים, שלמים, נקיים ופעילים**. לעולם לא במצבם המודרני ההרוס.
 2. אסור להסתמך על שם האתר לבד (השם מושך את מודל התמונות לצילומי ההריסות המודרניות). חובה לתאר את המבנה ארכיטקטונית במצבו המקורי. דוגמאות:
-   - לא: "the Parthenon in Athens" → כן: "a majestic newly-built Greek temple atop a hill, pristine white marble columns, colorful painted sculptures and friezes in red blue and gold, 5th century BC"
-   - לא: "the Colosseum" → כן: "a colossal newly-completed Roman amphitheater, intact outer walls with marble facing, colorful awnings, crowds in togas, 80 AD"
-3. הוסף סביבה חיה מתאימה לתקופה: אנשים בלבוש תקופתי, שווקים, כלי תחבורה של הזמן.
-4. לכל imagePrompt של שיעור היסטורי צרף בסוף: ", historically accurate, in its original pristine state"
-5. בשדה "isHistorical" (ברמת ה-JSON העליונה, ליד scenes) קבע true אם השיעור מתרחש בעבר, אחרת false.
+   - לא: "the Parthenon in Athens" → כן: "a majestic newly-built Greek temple atop a hill, smooth white marble columns, colorful painted sculptures and friezes in red blue and gold, citizens walking up the steps in colorful chitons, 5th century BC"
+   - לא: "the Colosseum" → כן: "a colossal newly-completed Roman amphitheater, smooth marble outer walls, colorful awnings, lively crowds in togas, 80 AD"
+3. **דמויות וחיות בכל סצנת תוכן (חובה!)**: למעט סצנת התוכן הראשונה (שהיא establishing shot ריק מאנשים), **בכל שאר הסצנות חובה לשלב דמויות אנושיות חיות באמצע פעולה** התואמות לעלילה ולתקופה — הדמות ההיסטורית המרכזית, בעלי מלאכה, רקדנים, מדענים, סוחרים או אזרחים בלבוש תקופתי מדויק. **אסור לייצר חדרים ריקים, סדנאות שוממות או שווקים ללא אנשים!**
+4. **תאר בחיוב בלבד (בלי מילות נזק/שלילה)**: מודל התמונות אינו מבין שלילה — לעולם אל תכתוב "no cracks", "no damage", "no ruins", "unbroken", "undamaged" בתוך ה-imagePrompt. השתמש רק בתיאורים חיוביים ("freshly painted, smooth polished marble, clean solid woodwork, warm daylight").
+5. לכל imagePrompt של שיעור היסטורי צרף בסוף: ", historically accurate, newly built and active"
+6. בשדה "isHistorical" (ברמת ה-JSON העליונה, ליד scenes) קבע true אם השיעור מתרחש בעבר, אחרת false.
 
 ## דיוק מדעי ב-imagePrompt (קריטי!)
 אותה חומרה כמו דיוק היסטורי: תלמידים לומדים מהתמונה, ואסור שתלמד דבר שגוי. מודל התמונות טועה בקלות כשיש כמה גופים בתמונה, ולכן:
@@ -495,7 +513,7 @@ export const GENERATION_SYSTEM = `אתה מעצב משחקי לומדה פדגו
       "id": "scene_1",
       "title": "כותרת בעברית",
       "narrative": "טקסט סיפורי בעברית",
-      "imagePrompt": "English visual description of the scene environment for image generation",
+      "imagePrompt": "English visual description of the scene WITH its local/historical characters in action and rich lively setting (no Dr. Holo; empty only on the first content establishing shot)",
       "drHoloDialog": "דברי ד\\"ר הולו בעברית — הקול המלווה שמסביר, מכוון ומעודד (ראו \\"קולו של ד\\"ר הולו\\")",
       "puzzle": {
         "type": "multipleChoice",
@@ -517,7 +535,7 @@ export const GENERATION_SYSTEM = `אתה מעצב משחקי לומדה פדגו
   ],
   "entrySceneId": "scene_1",
   "isHistorical": true,
-  "endingGood": { "title": "...", "narrative": "...", "drHoloDialog": "..." },
+  "endingGood": { "title": "...", "narrative": "...", "drHoloDialog": "...", "takeaway": "מוסר השכל / משפט מסכם מעורר מחשבה שמחבר את הנושא למציאות התלמידים (חובה!)" },
   "endingBad": { "title": "...", "narrative": "...", "drHoloDialog": "..." },
   "holoMoods": { "opening": "neutral", "closed": "happy", "open": "sad" }
 }
@@ -552,9 +570,25 @@ ${list}
 4. תייג לפי מה שהאתגר *בוחן בפועל*, לא לפי הסצנה שבה הוא נמצא.`
 }
 
+/* הפרדה אמיתית בין שני המחוונים באולפן:
+   - readingLevel (שכבת גיל / writingLevel): שפה, אוצר מילים, ניקוד, אורך טקסט, מוסר השכל וקצב קריאה.
+   - puzzleLevel (קושי חידות / puzzleDifficulty): עומק האתגרים, מספר אפשרויות, מסיחים וגודל רשת.
+   כל אחד נופל לשני (ולברירת מחדל 10) אם חסר — תאימות מלאה לשיעורים/קריאות קיימות. */
+export function resolveDifficultyLevels(difficultySettings?: Record<string, unknown>): {
+  readingLevel: number
+  puzzleLevel: number
+} {
+  const rawWriting = difficultySettings?.writingLevel as number | undefined
+  const rawPuzzle = difficultySettings?.puzzleDifficulty as number | undefined
+  return {
+    readingLevel: clampLevel(rawWriting ?? rawPuzzle),
+    puzzleLevel: clampLevel(rawPuzzle ?? rawWriting),
+  }
+}
+
 export function buildQuestPrompt(params: QuestGenerationParams): { system: string; user: string } {
   const keyCount = requiredKeyCount(params)
-  const level = clampLevel(params.difficultySettings?.puzzleDifficulty as number | undefined)
+  const { readingLevel, puzzleLevel } = resolveDifficultyLevels(params.difficultySettings)
 
   const structureInstructions =
     keyCount > 0
@@ -607,7 +641,7 @@ ${params.subjectName ? `- מקצוע: ${params.subjectName} — התוכן, המ
 - סוג קווסט: ${params.questType ?? 'standard'}
 - סגנון אמנותי: ${params.artStyle ?? 'holographic'}
 - ד"ר הולו (דמות מנחה): ${params.includeDrHolo ? 'כן — שלב את הדמות כמנחה לאורך הקווסט' : 'לא'}
-${params.difficultySettings ? `- הגדרות קושי: ${JSON.stringify(params.difficultySettings)}` : ''}
+- שכבת גיל (שפה, ניקוד ואורך טקסט): ${levelToGradeLabel(readingLevel)} (רמה ${readingLevel}/20)${readingLevel !== puzzleLevel ? `\n- קושי חידות (נפרד משכבת הגיל!): ${levelToGradeLabel(puzzleLevel)} (רמה ${puzzleLevel}/20) — שמרו על שפת הסיפור, המשלב והניקוד לפי שכבת הגיל, אך כוונו את מורכבות החידות והמסיחים לקושי החידות` : ''}
 
 ${formOfAddressInstructions(params.formOfAddress ?? 'plural')}
 ${narrativeStructureInstructions(params.questType)}
@@ -617,10 +651,10 @@ ${objectivesInstructions(params.objectives)}
 ${structureInstructions}
 ${params.includeDrHolo ? labStructureInstructions() : ''}
 ${params.includeDrHolo ? drHoloVoiceInstructions(params.formOfAddress ?? 'plural') : ''}
-${levelBlock(level)}
-${niqqudBlock(level)}
-${puzzleListText(params.puzzlePreferences, level)}
-${finalQuizInstructions(params.puzzlePreferences, level)}
+${levelBlock(readingLevel)}
+${niqqudBlock(readingLevel)}
+${puzzleListText(params.puzzlePreferences, puzzleLevel)}
+${finalQuizInstructions(params.puzzlePreferences, puzzleLevel)}
 
 צור עכשיו את ה-JSON המלא של השיעור, לפי כל הכללים שב-system (דיוק עובדתי, הסברים, תמונות, שפה ופורמט הפלט) ולפי פרטי הקווסט שלמעלה.${params.questType === 'tour' ? '' : ' זכור: סצנת הפתיחה בנויה על המסגור שהוגרל עבורך בסעיף "מסגור הפתיחה" — אסור לפתוח ב"קריאת חירום".'} החזר JSON תקין בלבד.`
   return { system: GENERATION_SYSTEM, user }
@@ -649,8 +683,9 @@ export interface QuestSkeleton {
 /* קריאת השלד — קצרה וסדרתית. מתכננת את רצף הסצנות (ids, תפקיד, beat, חידה) בלי
    טקסט מלא. פלט קטן = מהיר. */
 export function buildSkeletonPrompt(params: QuestGenerationParams): string {
-  const level = clampLevel(params.difficultySettings?.puzzleDifficulty as number | undefined)
-  const grade = levelToGradeLabel(level)
+  const { readingLevel } = resolveDifficultyLevels(params.difficultySettings)
+  const grade = levelToGradeLabel(readingLevel)
+  const level = readingLevel
   const prefs = params.puzzlePreferences
   const puzzleLines = prefs?.types
     ? Object.entries(prefs.types)
@@ -682,27 +717,31 @@ ${params.subjectName ? `- מקצוע: ${params.subjectName}\n` : ''}- נושא �
     { "id": "scene_lab", "title": "כותרת קצרה", "role": "פתיחה — ד\\"ר הולו מציג את המשימה", "characters": "מי מופיע בסצנה", "beat": "מה קורה, איך הסצנה מסתיימת, ומה מוביל לסצנה הבאה", "puzzleType": "none" }
     /* ... בדיוק ${params.questLength} סצנות; האחרונה role=\"שיא\"${finalQuiz ? ', puzzleType=\"finalQuiz\"' : ''} ... */
   ],
-  "endingGood": "תיאור קצר של סיפור שנסגר: המשימה נפתרה והתובנה הגדולה",
+  "endingGood": "תיאור קצר של סיפור שנסגר: המשימה נפתרה + מוסר ההשכל שמחבר את הנושא למציאות של התלמידים",
   "endingBad": "תיאור קצר של סיפור שנשאר פתוח: מה עוד לא נפתר, והזמנה לשחק שוב"
 }
 מזהי סצנות: snake_case אנגלי ייחודי. **בלי נרטיב מלא — רק beats.** החזר JSON תקין בלבד.`
 }
 
 /* כללי תמונה תמציתיים לכתיבת סצנה בודדת */
-function sceneImageRules(): string {
+function sceneImageRules(isEstablishing = false): string {
+  const peopleRule = isEstablishing
+    ? 'זו סצנת התוכן הראשונה (establishing shot): תאר מבט רחב של המקום עצמו בלבד — בלי דמויות, בלי קהל ובלי בעלי חיים.'
+    : '**חובה לכלול דמויות חיות בפעולה!** תאר את הדמויות מהסצנה (דמות היסטורית, בעלי מלאכה, רקדנים, חוקרים, סוחרים או אזרחים בלבוש תקופתי מדויק) באמצע ההתרחשות בתוך הסביבה העשירה — אסור חדר ריק או רחוב שומם. (רק ד"ר הולו אינו מצויר בתמונה).'
   return `## תמונה (imagePrompt)
-- imagePrompt באנגלית בלבד, תיאור הסביבה בלבד. ד"ר הולו מופיע רק במעבדה, ולכן אסור להזכיר אותו ב-imagePrompt, ואין drHoloExpression. בסצנת התוכן הראשונה (זו שאחרי המעבדה): בלי דמויות בכלל, רק המקום עצמו.
-- בשיעור היסטורי: תאר מבנים/אתרים **כפי שנראו בתקופה — חדשים ושלמים**, לא הריסות מודרניות, וצרף ", historically accurate, in its original pristine state".`
+- imagePrompt באנגלית בלבד. ד"ר הולו מופיע רק במעבדה, ולכן אסור להזכיר אותו ב-imagePrompt, ואין drHoloExpression.
+- ${peopleRule}
+- בשיעור היסטורי: תאר מבנים/חללים **כפי שנראו בתקופה — חדשים, נקיים ופעילים** בתיאורים חיוביים בלבד (לעולם אל תכתוב no cracks / no damage / unbroken / no ruins), וצרף ", historically accurate, newly built and active".`
 }
 
 /* מילוי סצנה בודדת (פתיחה/ביניים) — מקבל את השלד המלא כהקשר + הסצנה שלו. מקבילי. */
 export function buildScenePrompt(params: QuestGenerationParams, skeleton: QuestSkeleton, idx: number): string {
-  const level = clampLevel(params.difficultySettings?.puzzleDifficulty as number | undefined)
+  const { readingLevel, puzzleLevel } = resolveDifficultyLevels(params.difficultySettings)
   const scene = skeleton.scenes[idx]
   const next = skeleton.scenes[idx + 1]
   const prev = skeleton.scenes[idx - 1]
   const ptype = scene.puzzleType && scene.puzzleType !== 'none' ? scene.puzzleType : ''
-  const puzzleSpec = ptype ? puzzleDataSpec(ptype, level) : ''
+  const puzzleSpec = ptype ? puzzleDataSpec(ptype, puzzleLevel) : ''
   return `אתה כותב **סצנה אחת** בשיעור חינוכי בעברית, לפי שלד עלילה נתון. החזר **JSON של הסצנה בלבד**, נאמן לשלד.
 
 ## השלד (הקשר — אל תכתוב אותו מחדש)
@@ -715,11 +754,11 @@ beat: ${scene.beat}
 דמויות/חפצים: ${scene.characters}
 ${prev ? `הסצנה הקודמת (${prev.title}) הסתיימה כך: ${prev.beat} — המשך מכאן בהיגיון.` : 'זו סצנת הפתיחה (מעבדת ד"ר הולו).'}
 ${next ? `הסצנה הבאה: ${next.title} — הסצנה שלך צריכה להוביל אליה.` : ''}
-${levelBlock(level)}
-${niqqudBlock(level)}
+${levelBlock(readingLevel)}
+${niqqudBlock(readingLevel)}
 ${formOfAddressInstructions(params.formOfAddress ?? 'plural')}
 ${puzzleSpec ? `## חידת הסצנה (חובה)\n${puzzleSpec}\nכלול "explanationCorrect"/"explanationIncorrect" לחידות רב-ברירה/נכון-לא.` : 'לסצנה זו **אין** חידה — אל תכלול שדה puzzle.'}
-${sceneImageRules()}
+${sceneImageRules(idx === 1)}
 
 ## פלט — JSON של הסצנה בלבד
 { "id": "${scene.id}", "title": "כותרת בעברית", "narrative": "טקסט סיפורי בעברית", "imagePrompt": "English scene description", ${ptype ? '"puzzle": { ... לפי המפרט ... }, ' : ''}"nextSceneId": "${next ? next.id : ''}" }
@@ -728,13 +767,13 @@ ${sceneImageRules()}
 
 /* מילוי סצנת השיא + שני הסיומים — **אחרון**, עם הנרטיבים שכבר נכתבו (למבחן סיכום אינטגרטיבי). */
 export function buildClimaxPrompt(params: QuestGenerationParams, skeleton: QuestSkeleton, filled: { id: string; title: string; narrative: string }[]): string {
-  const level = clampLevel(params.difficultySettings?.puzzleDifficulty as number | undefined)
+  const { readingLevel, puzzleLevel } = resolveDifficultyLevels(params.difficultySettings)
   const climax = skeleton.scenes[skeleton.scenes.length - 1]
   const ptype = climax.puzzleType && climax.puzzleType !== 'none' ? climax.puzzleType : ''
   const fqCount = Math.min(10, Math.max(3, params.puzzlePreferences?.counts?.finalQuiz ?? 5))
   const puzzleSpec = ptype === 'finalQuiz'
-    ? `"type":"finalQuiz", "question": כותרת, "questions": מערך של **בדיוק ${fqCount}** שאלות אינטגרטיביות (כל שאלה {question, options[${scaleFinalQuiz(level).optionCount}], correctIndex, explanationCorrect, explanationIncorrect}) הבוחנות הבנה כוללת של **כל** השיעור. ${scaleFinalQuiz(level).guidance}`
-    : ptype ? puzzleDataSpec(ptype, level) : ''
+    ? `"type":"finalQuiz", "question": כותרת, "questions": מערך של **בדיוק ${fqCount}** שאלות אינטגרטיביות (כל שאלה {question, options[${scaleFinalQuiz(puzzleLevel).optionCount}], correctIndex, explanationCorrect, explanationIncorrect}) הבוחנות הבנה כוללת של **כל** השיעור. ${scaleFinalQuiz(puzzleLevel).guidance}`
+    : ptype ? puzzleDataSpec(ptype, puzzleLevel) : ''
   return `אתה כותב את **סצנת השיא** (הסצנה האחרונה) + שני הסיומים בשיעור חינוכי בעברית. החזר **JSON בלבד**.
 
 ## המשימה המרכזית: ${skeleton.mission}
@@ -745,20 +784,20 @@ ${filled.map((s) => `- ${s.title}: ${s.narrative.slice(0, 200)}`).join('\n')}
 beat: ${climax.beat}
 **כאן המשימה נפתרת** (העימות/החשיפה/ההכרעה). סצנה לינארית — **ללא nextSceneId** (היעדרו מסמן את המעבר לסיום).${ptype ? `
 **זמן פועל (קריטי):** נרטיב השיא מוצג **לפני** שהתלמיד פותר את חידת השיא, ולכן חייב להוביל אל רגע הפתירה ולנסח את התוצאה כ**עתידית-מותנית** ("פתרו את החידה — ואז הפורטל ייפתח / המשימה תושלם"). **אסור** לתאר את הפתרון/הניצחון/פתיחת-הפורטל/השלמת-המשימה כאילו כבר קרו ("סיימנו!", "המשימה הושלמה", "אתם עונים והכול מתייצב") — האחרית נמסרת ב-endingGood/endingBad בלבד.` : ''}
-${levelBlock(level)}
-${niqqudBlock(level)}
+${levelBlock(readingLevel)}
+${niqqudBlock(readingLevel)}
 ${formOfAddressInstructions(params.formOfAddress ?? 'plural')}
 ${puzzleSpec ? `## חידת השיא\n${puzzleSpec}` : ''}
-${sceneImageRules()}
+${sceneImageRules(false)}
 
 ## הסיומים (במעבדה הקבועה, בלי תמונה)
-- endingGood: הסיפור נסגר. endingBad: הסיפור נשאר פתוח — "חסרות עוד תובנות כדי…" והזמנה לשחק שוב.
-- לכל סיום: title, narrative, drHoloDialog.
+- endingGood: הסיפור נסגר (שלושה גבישים ומעלה) — חייב לכלול: title, narrative, drHoloDialog, וכן שדה חובה "takeaway": מוסר השכל / משפט מסכם אחד (10–28 מילים) מעורר מחשבה שמחבר את נושא השיעור למציאות ולחיי היומיום של התלמידים היום, או מסכם את התובנה העמוקה שלו בצורה שנשארת בראש (לא "כל הכבוד", בלי קלישאת הכרזה, בלשון רבים).
+- endingBad: הסיפור נשאר פתוח — "חסרות עוד תובנות כדי…" והזמנה לשחק שוב (title, narrative, drHoloDialog).
 - holoMoods: מצב רוח של ד"ר הולו לכל מסך: opening (הפתיחה), closed (endingGood), open (endingBad). רק מהרשימה: neutral, happy, celebrating, amused, surprised, thinking, sad, angry, scared. open תמיד sad, ו-closed רק happy או celebrating.
 
 ## פלט — JSON בלבד
 { "climax": { "id": "${climax.id}", "title": "...", "narrative": "...", "imagePrompt": "...", "drHoloDialog": "דברי ד\\"ר הולו בעברית — עיגון התובנה המרכזית", ${ptype ? '"puzzle": {...}, ' : ''}"nextSceneId": null },
-  "endingGood": { "title": "...", "narrative": "...", "drHoloDialog": "..." },
+  "endingGood": { "title": "...", "narrative": "...", "drHoloDialog": "...", "takeaway": "מוסר השכל / משפט מסכם מעורר מחשבה שמחבר למציאות התלמידים (חובה!)" },
   "endingBad": { "title": "...", "narrative": "...", "drHoloDialog": "..." },
   "holoMoods": { "opening": "neutral", "closed": "happy", "open": "sad" } }
 החזר JSON תקין בלבד.`

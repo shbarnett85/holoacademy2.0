@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { apiFetch } from '../../shared/lib/api'
 import { holoConfirm, holoAlert } from '../../shared/ui/dialog'
-import QuestWorkspace, { WorkspaceActions } from './QuestWorkspace'
+import QuestWorkspace, { hasAllSceneImages } from './QuestWorkspace'
 import type { GeneratedQuest } from './creatorStore'
 
 type Scene = GeneratedQuest['game_data']['scenes'][number]
@@ -29,6 +29,7 @@ export default function QuestView() {
      העמוד) — לכן "בטל שינויים" צריך לכתוב את הסנאפשוט הזה בחזרה לשרת, לא רק
      לאפס state מקומי. נלכד פעם אחת בטעינה, לא מתעדכן אחר-כך. */
   const originalRef = useRef<QuestDetails['game_data'] | null>(null)
+  const originalTitleRef = useRef<string | null>(null)
 
   useEffect(() => {
     if (!questId) return
@@ -43,28 +44,84 @@ export default function QuestView() {
       .then((body) => {
         setQuest(body.quest)
         originalRef.current = body.quest.game_data ? JSON.parse(JSON.stringify(body.quest.game_data)) : null
+        originalTitleRef.current = body.quest.title ?? null
       })
       .catch((e: Error) => setError(e.message))
   }, [questId])
 
-  const dirty = !!quest?.game_data && !!originalRef.current && JSON.stringify(quest.game_data) !== JSON.stringify(originalRef.current)
+  const gameDataDirty = !!quest?.game_data && !!originalRef.current && JSON.stringify(quest.game_data) !== JSON.stringify(originalRef.current)
+  const titleDirty = !!quest && originalTitleRef.current !== null && quest.title !== originalTitleRef.current
+  const dirty = gameDataDirty || titleDirty
 
-  /* בטל שינויים — משחזר את ה-game_data המקורי (מרגע טעינת העמוד) גם בשרת וגם ב-state המקומי */
+  /* יציאה ללא שמירה — אם בוצעו שינויים, משחזר את הגרסה המקורית וחוזר לספרייה */
+  async function exitWithoutSaving() {
+    if (!quest || undoing) return
+    if (!dirty) {
+      navigate('/creator/library')
+      return
+    }
+    if (!(await holoConfirm('לצאת ללא שמירה? כל השינויים שנעשו בשיעור מאז פתיחת העמוד יבוטלו והשיעור יחזור למצבו המקורי.', 'צא ללא שמירה', 'הישאר'))) return
+    setUndoing(true)
+    try {
+      if (gameDataDirty && originalRef.current) {
+        const res = await apiFetch(`/api/quests/${quest.id}/restore`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ gameData: originalRef.current }),
+        })
+        if (!res.ok) {
+          const body = await res.json().catch(() => null)
+          throw new Error(body?.error ?? 'שחזור השיעור נכשל')
+        }
+      }
+      if (titleDirty && originalTitleRef.current !== null) {
+        const res = await apiFetch(`/api/quests/${quest.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: originalTitleRef.current }),
+        })
+        if (!res.ok) {
+          const body = await res.json().catch(() => null)
+          throw new Error(body?.error ?? 'שחזור שם השיעור נכשל')
+        }
+      }
+      navigate('/creator/library')
+    } catch (e) {
+      void holoAlert(e instanceof Error ? e.message : 'היציאה ללא שמירה נכשלה')
+    } finally {
+      setUndoing(false)
+    }
+  }
+
+  /* בטל שינויים — משחזר את ה-game_data ושם השיעור המקוריים (מרגע טעינת העמוד) גם בשרת וגם ב-state המקומי */
   async function undoChanges() {
     if (!quest || !originalRef.current || undoing) return
     if (!(await holoConfirm('לבטל את כל השינויים שנעשו בשיעור זה מאז פתיחת העמוד? הפעולה תשחזר את הגרסה המקורית ותדרוס כל עריכה (כולל תמונות שנוצרו מחדש).', 'בטל שינויים', 'השאר'))) return
     setUndoing(true)
     try {
-      const res = await apiFetch(`/api/quests/${quest.id}/restore`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ gameData: originalRef.current }),
-      })
-      if (!res.ok) {
-        const body = await res.json().catch(() => null)
-        throw new Error(body?.error ?? 'שחזור נכשל')
+      if (gameDataDirty) {
+        const res = await apiFetch(`/api/quests/${quest.id}/restore`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ gameData: originalRef.current }),
+        })
+        if (!res.ok) {
+          const body = await res.json().catch(() => null)
+          throw new Error(body?.error ?? 'שחזור נכשל')
+        }
       }
-      setQuest((q) => (q ? { ...q, game_data: originalRef.current } : q))
+      if (titleDirty && originalTitleRef.current !== null) {
+        const res = await apiFetch(`/api/quests/${quest.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: originalTitleRef.current }),
+        })
+        if (!res.ok) {
+          const body = await res.json().catch(() => null)
+          throw new Error(body?.error ?? 'שחזור שם השיעור נכשל')
+        }
+      }
+      setQuest((q) => (q ? { ...q, game_data: originalRef.current, title: originalTitleRef.current ?? q.title } : q))
     } catch (e) {
       void holoAlert(e instanceof Error ? e.message : 'שחזור נכשל')
     } finally {
@@ -145,15 +202,17 @@ export default function QuestView() {
       objectives={quest.game_data?.objectives}
       readingScale={quest.game_data?.readingScale}
       onTitleSave={saveTitle}
-      actions={
-        <WorkspaceActions
-          onSave={() => navigate('/creator/library')}
-          onRegenerate={() => navigate('/creator')}
-          onPlay={() => navigate(`/play/${quest.id}`)}
-          onUndo={undoChanges}
-          undoDisabled={!dirty || undoing}
-        />
-      }
+      workspaceActions={{
+        onSave: () => navigate('/creator/library'),
+        onRegenerate: () => navigate('/creator'),
+        regenerateTooltip: 'מעבר למסך היצירה כדי ליצור שיעור חדש מאפס',
+        onPlay: () => navigate(`/play/${quest.id}`),
+        playDisabled: !hasAllSceneImages(scenes),
+        onUndo: undoChanges,
+        undoDisabled: !dirty || undoing,
+        onExitWithoutSave: exitWithoutSaving,
+        exitTooltip: 'יציאה לספריית השיעורים ללא שמירת השינויים שנעשו בעמוד זה',
+      }}
     />
   )
 }

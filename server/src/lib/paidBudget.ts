@@ -24,7 +24,7 @@ import { israelDay, israelLocalToUtc } from '../../../src/shared/lib/lessonState
 
    כיבוי: PAID_BUDGET=0 (סופרים ורושמים, לא חוסמים). */
 
-export type PaidOp = 'lesson' | 'image' | 'variant' | 'refine' | 'enhance' | 'shorten' | 'objectives'
+export type PaidOp = 'lesson' | 'image' | 'audio' | 'variant' | 'refine' | 'enhance' | 'shorten' | 'objectives'
 
 /* הערכת עלות לפעולה אחת, באגורות. אלה הערכות ולא מדידה: שיעור = הטקסט בלבד (היצירה,
    הבטיחות, העובדות והניסוח); תמונה = יצירה, בקרת ראייה וניסיון נוסף אחד לפעמים (היה 8, כשהבקרה רצה על Sonnet
@@ -33,6 +33,7 @@ export type PaidOp = 'lesson' | 'image' | 'variant' | 'refine' | 'enhance' | 'sh
 export const PAID_COST: Record<PaidOp, number> = {
   lesson: 80,
   image: 4,
+  audio: 1,
   variant: 5,
   refine: 15,
   enhance: 8,
@@ -51,7 +52,7 @@ export function variantUnits(toMake: { text: boolean; puzzles: number }): number
 
 /* שם האירוע ביומן. 'generate' נשאר לשיעור חדש, כדי שהספירה של מסך מנהל-העל לא תשתנה */
 const LEDGER_EVENT: Record<PaidOp, string> = {
-  lesson: 'generate', image: 'image', variant: 'variant', refine: 'refine', enhance: 'enhance', shorten: 'shorten', objectives: 'objectives',
+  lesson: 'generate', image: 'image', audio: 'audio', variant: 'variant', refine: 'refine', enhance: 'enhance', shorten: 'shorten', objectives: 'objectives',
 }
 
 export interface BudgetLimits {

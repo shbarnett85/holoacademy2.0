@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import { lintKnownErrors as lintShekels } from './questSchemas.js'
+import {
+  lintKnownErrors as lintShekels,
+  findForeignScriptWords,
+  applyForeignWordReplacements,
+  restoreGameDataSchema,
+  healStaleGeneration,
+} from './questSchemas.js'
+import { resolveDifficultyLevels } from '../prompts/questPrompt.js'
+import { factCheckContent } from './factCheck.js'
 
 describe('lintKnownErrors: שקלים', () => {
   const lint = (narrative: string, choice = 'x') => lintShekels({ entrySceneId: 's', scenes: [{ id: 's', title: 't', narrative, puzzle: { type: 'multipleChoice', question: 'q', choices: [{ id: 'a', text: choice, isCorrect: true }] } }] } as never)
@@ -338,6 +346,17 @@ describe('lintKnownErrors — רשימת שגיאות-ידועות מצטברת'
     const clean = 'המחשבים במעבדה עובדים מהר. מחשבים ניידים יקרים. היא אמרה שלא ולא ויתרה. אבן אחת נפלה.'
     expect(lintKnownErrors(gdNarr2(clean))).toHaveLength(0)
   })
+
+  it('תופס הבלעת מ׳ השימוש לפני מקום שמתחיל ב-מ׳ ("אות חדש מקדש" → "ממקדש")', () => {
+    expect(lintKnownErrors(gdNarr2('למעבדה הגיע הרגע אות חדש מקדש עתיק בסּפָּרְטָה.'))[0]?.problem).toContain('מ׳ השימוש')
+    expect(lintKnownErrors(gdNarr2('למעבדה הגיע הרגע אות חדש ממקדש עתיק בסּפָּרְטָה.'))).toHaveLength(0)
+  })
+
+  it('תופס דליפת כתב זר לתוך מילה עברית (ערבית/יוונית) ולא פוגע בשיעורי ערבית או ב-π מבודד', () => {
+    expect(lintKnownErrors(gdNarr2('אך ת\u064A\u064A\u05B0אוֹס בודק את הבאר.'))[0]?.problem).toContain('כתב זר')
+    expect(lintKnownErrors(gdNarr2('הצבעת האוסטρακיזמוס באתונה.'))[0]?.problem).toContain('כתב זר')
+    expect(lintKnownErrors(gdNarr2('בערבית אומרים مرحبا לשלום. הערך של π הוא בערך 3.14.'))).toHaveLength(0)
+  })
 })
 
 describe('lintRepetition — חזרתיות חוצת-סצנות', () => {
@@ -421,5 +440,133 @@ describe('lintKnownErrors — ביטויי-הכרזה קלישאתיים (הנו
     ]) {
       expect(lintKnownErrors(gdDialog(ok)), ok).toHaveLength(0)
     }
+  })
+})
+
+describe('findForeignScriptWords + applyForeignWordReplacements — תיקון דליפות כתב זר', () => {
+  it('מאתר מילים משובשות בכל שדות השיעור (כולל תשובות/זוגות/סיומים) ומחליף בבטחה', () => {
+    const gd = {
+      entrySceneId: 's1',
+      scenes: [
+        {
+          id: 's1',
+          title: 'ליד הפورتל',
+          narrative: 'ד"ר הולו מורה על הפورتל שמרצד באור רך.',
+          puzzle: {
+            type: 'multipleChoice',
+            question: 'מה תיעד דגה?',
+            choices: [{ id: 'c1', text: 'את החיים האורбаני של פריז', isCorrect: true }],
+          },
+        },
+      ],
+      endingGood: { title: 'סיום', narrative: 'חזרתם דרך הפورتל.' },
+    } as unknown as GameData
+
+    const found = findForeignScriptWords(gd)
+    expect(found.map((f) => f.word).sort()).toEqual(['האורбаני', 'הפورتל'])
+
+    /* דוחה החלפה שעדיין מכילה תו זר, ומחיל רק החלפות עבריות תקינות */
+    const changed = applyForeignWordReplacements(gd, {
+      'הפورتל': 'הפורטל',
+      'האורбаני': 'האורבני',
+      'הפورتל2': 'הפورتל',
+    })
+    expect(changed.sort()).toEqual(['__endingGood__', 's1'])
+    expect(gd.scenes[0].title).toBe('ליד הפורטל')
+    expect(gd.scenes[0].narrative).toBe('ד"ר הולו מורה על הפורטל שמרצד באור רך.')
+    expect(gd.scenes[0].puzzle?.choices?.[0].text).toBe('את החיים האורבני של פריז')
+    expect((gd as unknown as { endingGood: { narrative: string } }).endingGood.narrative).toBe('חזרתם דרך הפורטל.')
+    expect(findForeignScriptWords(gd)).toHaveLength(0)
+  })
+})
+
+describe('resolveDifficultyLevels: הפרדת שכבת גיל וקושי חידות', () => {
+  it('שומר על שני המחוונים נפרדים כששניהם הוגדרו', () => {
+    expect(resolveDifficultyLevels({ writingLevel: 6, puzzleDifficulty: 12 })).toEqual({ readingLevel: 6, puzzleLevel: 12 })
+  })
+  it('נופל לשני אם רק אחד הוגדר (תאימות לאחור)', () => {
+    expect(resolveDifficultyLevels({ puzzleDifficulty: 8 })).toEqual({ readingLevel: 8, puzzleLevel: 8 })
+    expect(resolveDifficultyLevels({ writingLevel: 5 })).toEqual({ readingLevel: 5, puzzleLevel: 5 })
+  })
+})
+
+describe('restoreGameDataSchema: אבטחת שחזור סנאפשוט', () => {
+  it('מאשר gameData תקין ושומר שדות מטא של זמן ריצה', () => {
+    const res = restoreGameDataSchema.safeParse({
+      entrySceneId: 's1',
+      readingScale: 7,
+      factCheck: { status: 'done' },
+      scenes: [{ id: 's1', title: 'פתיחה', narrative: 'טקסט', imageUrl: 'https://res.cloudinary.com/x.png' }],
+    })
+    expect(res.success).toBe(true)
+    if (res.success) {
+      expect((res.data as Record<string, unknown>).readingScale).toBe(7)
+      expect((res.data as Record<string, unknown>).factCheck).toEqual({ status: 'done' })
+    }
+  })
+  it('דוחה אובייקט חסר entrySceneId או בלי סצנות', () => {
+    expect(restoreGameDataSchema.safeParse({ scenes: [] }).success).toBe(false)
+    expect(restoreGameDataSchema.safeParse({ scenes: [{ id: 's1' }] }).success).toBe(false)
+  })
+})
+
+describe('factCheckContent: כיסוי הסברים ושדות תשובה', () => {
+  it('כולל explanationCorrect/Incorrect, אפשרויות, מבחן סיכום, השלמה ורצף', () => {
+    const out = factCheckContent({
+      entrySceneId: 's1',
+      scenes: [
+        {
+          id: 's1',
+          title: 'מחזור המים',
+          narrative: 'הענן מתמלא.',
+          puzzle: {
+            type: 'multipleChoice',
+            question: 'מהו משקע?',
+            choices: [
+              { id: 'a', text: 'גשם', isCorrect: true },
+              { id: 'b', text: 'ערפל', isCorrect: false },
+            ],
+            explanationCorrect: 'גשם נופל מהענן.',
+            explanationIncorrect: 'ערפל אינו משקע.',
+          },
+        },
+        {
+          id: 's2',
+          title: 'סידור',
+          narrative: 'סדרו.',
+          puzzle: {
+            type: 'sequenceOrder',
+            question: 'סדרו שלבים',
+            items: [
+              { id: 'i1', text: 'התאדות' },
+              { id: 'i2', text: 'התעבות' },
+            ],
+            correctOrder: ['i1', 'i2'],
+          },
+        },
+      ],
+    } as unknown as GameData)
+    expect(out).toContain('הסבר לתשובה נכונה: גשם נופל מהענן.')
+    expect(out).toContain('הסבר לתשובה שגויה: ערפל אינו משקע.')
+    expect(out).toContain('אפשרות: ערפל')
+    expect(out).toContain('סדר מסומן כנכון: 1. התאדות → 2. התעבות')
+  })
+})
+
+describe('healStaleGeneration: ריפוי יצירה תקועה אחרי ריסטרט', () => {
+  it('מרפא שיעור שתקוע על generating מעל 6 דקות ל-genError', () => {
+    const now = Date.parse('2026-12-08T12:10:00Z')
+    const gd: Record<string, unknown> = { generating: true, startedAt: '2026-12-08T12:00:00Z' }
+    expect(healStaleGeneration(gd, 6 * 60_000, now)).toBe(true)
+    expect(gd.generating).toBeUndefined()
+    expect(typeof gd.genError).toBe('string')
+  })
+  it('לא נוגע ביצירה פעילה צעירה או בשיעור שכבר מוכן', () => {
+    const now = Date.parse('2026-12-08T12:02:00Z')
+    const fresh: Record<string, unknown> = { generating: true, startedAt: '2026-12-08T12:00:00Z' }
+    expect(healStaleGeneration(fresh, 6 * 60_000, now)).toBe(false)
+    expect(fresh.generating).toBe(true)
+    const ready: Record<string, unknown> = { scenes: [{ id: 's1' }] }
+    expect(healStaleGeneration(ready, 6 * 60_000, now)).toBe(false)
   })
 })

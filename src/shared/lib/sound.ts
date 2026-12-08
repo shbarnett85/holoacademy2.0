@@ -290,7 +290,7 @@ export function setMuted(v: boolean) {
 /* התלמיד/ה המחובר/ת לפי הטוקן (בלי אימות: רק כדי לדעת של מי ההעדפה) */
 export function setSoundOwnerFromToken() {
   try {
-    const token = sessionStorage.getItem('holo_token')
+    const token = sessionStorage.getItem('holo_token') ?? localStorage.getItem('holo_token')
     const payload = token ? JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { userId?: string } : null
     if (payload?.userId) setSoundOwner(payload.userId)
   } catch { /* נשאר המפתח הכללי */ }

@@ -16,6 +16,8 @@ import SubjectTag from './SubjectTag'
 export interface LessonCardProps {
   title: string
   subjectCode: string | null | undefined
+  /* מקצועות נוספים (רב-תחומי) — אם קיימים יותר מאחד, כל התגיות מוצגות על התמונה */
+  subjectCodes?: string[]
   thumbUrl?: string | null
   gradeMin?: number | null
   gradeMax?: number | null
@@ -36,7 +38,7 @@ export interface LessonCardProps {
   style?: CSSProperties
 }
 
-export default function LessonCard({ title, subjectCode, thumbUrl, gradeMin, gradeMax, mode = 'auto', badges, body, actions, onClick, glow, ariaLabel, imageAspect = '16 / 10', style }: LessonCardProps) {
+export default function LessonCard({ title, subjectCode, subjectCodes, thumbUrl, gradeMin, gradeMax, mode = 'auto', badges, body, actions, onClick, glow, ariaLabel, imageAspect = '16 / 10', style }: LessonCardProps) {
   /* mode="dark" = מסכי התלמיד (קו 3px וצל 6px); אחרת מסכי המורה (קו 2px וצל 3px). הצבעים זהים בשניהם */
   const student = mode === 'dark'
   const resolved: SubjectVisualMode = student ? 'dark' : 'light'
@@ -55,8 +57,8 @@ export default function LessonCard({ title, subjectCode, thumbUrl, gradeMin, gra
       style={{
         display: 'flex', flexDirection: 'column', flex: '1 1 auto', boxSizing: 'border-box', minWidth: 0, overflow: 'hidden',
         borderRadius: student ? 16 : 12, background: 'var(--color-surface)', color: 'var(--color-ink)',
-        /* מסגרת בדיו; "לא סווג" מובחן במסגרת מקווקוות (ובתגית) */
-        border: `${lineWidth}px ${v.code === 'unclassified' ? 'dashed' : 'solid'} var(--color-ink)`,
+        /* מסגרת בדיו; צבע המקצוע מופיע בפס ובתגית */
+        border: `${lineWidth}px solid var(--color-ink)`,
         boxShadow: student ? 'var(--shadow-student)' : 'var(--shadow-staff)',
         cursor: clickable ? 'pointer' : 'default', transition: 'transform .16s',
         transform: glow && clickable ? 'translate(-2px, -2px)' : 'none',
@@ -69,7 +71,9 @@ export default function LessonCard({ title, subjectCode, thumbUrl, gradeMin, gra
           {({ hasImage }) => (
             <div style={{ position: 'absolute', zIndex: 2, top: 8, insetInline: 8, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 6, pointerEvents: 'none' }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, maxWidth: '100%' }}>
-                {hasImage && <SubjectTag code={subjectCode} mode={resolved} />}
+                {hasImage && (subjectCodes && subjectCodes.length > 1
+                  ? subjectCodes.map((c) => <SubjectTag key={c} code={c} mode={resolved} size="sm" />)
+                  : <SubjectTag code={subjectCode} mode={resolved} />)}
                 {grades && (
                   <span data-grade-tag style={{
                     display: 'inline-flex', alignItems: 'center', padding: '3px 12px', borderRadius: 999, boxSizing: 'border-box',

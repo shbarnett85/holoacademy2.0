@@ -5,13 +5,16 @@ import { AppError } from '../middleware/errors.js'
 import { requireStaff } from '../middleware/staffAuth.js'
 import { callHaiku } from '../lib/claudeCalls.js'
 import { extractJson } from '../lib/questSchemas.js'
-import { useGeminiForFacts, callGeminiText } from '../lib/gemini.js'
+import { useGeminiForFacts, callGeminiText, callGeminiMultimodal, hasGeminiKey } from '../lib/gemini.js'
+import { SUBJECTS, isSubjectCode } from '../../../src/shared/lib/subjects.js'
 import { engineFor } from '../lib/modelRouter.js'
 import { warn } from '../lib/log.js'
 import { requireCreator } from '../lib/creatorAccess.js'
 import { rateLimitByUser } from '../middleware/rateLimit.js'
 import { chargePaid } from '../lib/paidBudget.js'
 import { LESSON_TITLE_MAX, LESSON_CONTENT_MAX, TITLE_TOO_LONG, CONTENT_TOO_LONG } from '../../../src/shared/lib/lessonLimits.js'
+import { levelToGradeLabel } from '../../../src/shared/lib/difficultyCalibration.js'
+import { clampLevel, narrativeStyleSpec } from '../../../src/shared/lib/difficultyScaling.js'
 
 /* שדה ארוך מדי מקבל הודעה למורה; כל שגיאה אחרת בגוף הבקשה היא שגיאת לקוח */
 function badRequest(error: z.ZodError): AppError {
@@ -24,21 +27,16 @@ export const aiRouter = Router()
 const enhanceSchema = z.object({
   title: z.string().max(LESSON_TITLE_MAX, TITLE_TOO_LONG).optional(),
   content: z.string().max(LESSON_CONTENT_MAX, CONTENT_TOO_LONG),
-  writingLevel: z.number().int().min(1).max(16).optional(),
+  writingLevel: z.number().int().min(1).max(20).optional(),
   questType: z.string().optional(),
 })
 
-/* תרגום סקלת רמת הכתיבה 1-16 לשכבת גיל + הנחיית עומק */
+/* תרגום סקלת רמת הכתיבה 1-20 לשכבת גיל + הנחיית עומק (תואם ל-questPrompt) */
 function ageTierGuidance(level: number): string {
-  if (level <= 3)
-    return 'כיתות א-ג (גיל 6-9): מושגים בסיסיים מאוד, שפה פשוטה וקצרה, דוגמאות מוחשיות מעולמם של ילדים צעירים, ללא הפשטה כלל.'
-  if (level <= 6)
-    return 'כיתות ד-ו (גיל 9-12): מושגי יסוד עם הסבר, סיפוריות, והתחלה של חשיבה סיבתית (סיבה ותוצאה).'
-  if (level <= 9)
-    return 'חטיבת ביניים (גיל 12-15): מושגים מורכבים יותר, הקשר היסטורי/מדעי, וחשיבה ביקורתית בסיסית.'
-  if (level <= 12)
-    return 'תיכון (גיל 15-18): עומק אנליטי, מושגים מופשטים, ניתוח רב-ממדי, ומונחים מקצועיים מדויקים.'
-  return 'רמה על-תיכונית/מתקדמת (גיל 18+): עומק אקדמי, מורכבות מושגית גבוהה, ניואנסים, חשיבה מערכתית ומופשטת, ופרספקטיבות מגוונות.'
+  const clamped = clampLevel(level)
+  const grade = levelToGradeLabel(clamped)
+  const style = narrativeStyleSpec(clamped)
+  return `${grade} (רמה ${clamped}/20): ${style}`
 }
 
 /* הנחיית זווית ההעשרה לפי סוג ההדמיה */
@@ -49,7 +47,7 @@ function questTypeGuidance(type?: string): string {
 }
 
 function buildEnhancePrompt(p: { title?: string; content: string; writingLevel?: number; questType?: string }): string {
-  const level = p.writingLevel ?? 7
+  const level = p.writingLevel ?? 10
   return `אתה עוזר פדגוגי המסייע למורה להעשיר תיאור של חומר לימוד, כבסיס ליצירת משחק לומדה אינטראקטיבי בעברית.
 
 ## הקשר
@@ -144,6 +142,72 @@ ${curriculum.trim() || '(לא סופק — הסק מהנושא)'}`
       .slice(0, 5)
     if (objectives.length === 0) throw new AppError(502, 'לא הצלחתי לחלץ יעדים — נסו להרחיב את תוכן הלימוד')
     res.json({ objectives })
+  } catch (err) {
+    next(err)
+  }
+})
+
+/* POST /api/ai/extract-source — חילוץ תוכן לימודי, נושא, מקצוע ויעדים מ-PDF או צילום דף ספר לימוד (Gemini Multimodal) */
+const ALLOWED_SOURCE_MIMES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp'])
+const MAX_SOURCE_BASE64_LEN = 8_500_000 /* ~6.3MB קובץ גולמי */
+
+export const extractSourceSchema = z.object({
+  mimeType: z.string().refine((m) => ALLOWED_SOURCE_MIMES.has(m), 'יש להעלות קובץ PDF או תמונה (JPG / PNG / WebP)'),
+  dataBase64: z.string().min(32, 'הקובץ ריק או פגום').max(MAX_SOURCE_BASE64_LEN, 'הקובץ גדול מדי (עד 6MB)'),
+  fileName: z.string().max(160).optional(),
+  writingLevel: z.number().int().min(1).max(20).optional(),
+})
+
+export function parseExtractedSource(raw: unknown): {
+  title: string
+  subjectCode: string | null
+  curriculum: string
+  objectives: string[]
+} {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const title = typeof obj.title === 'string' ? obj.title.trim().slice(0, LESSON_TITLE_MAX) : ''
+  const rawSub = typeof obj.subjectCode === 'string' ? obj.subjectCode.trim().toLowerCase() : ''
+  const subjectCode = isSubjectCode(rawSub) ? rawSub : null
+  const curriculum = typeof obj.curriculum === 'string' ? obj.curriculum.trim().slice(0, LESSON_CONTENT_MAX) : ''
+  const objectives = (Array.isArray(obj.objectives) ? obj.objectives : [])
+    .filter((o): o is string => typeof o === 'string' && o.trim().length > 0)
+    .map((o) => o.trim())
+    .slice(0, 4)
+  return { title, subjectCode, curriculum, objectives }
+}
+
+aiRouter.post('/extract-source', requireCreator, rateLimitByUser('extract-source', 10), async (req, res, next) => {
+  try {
+    if (!hasGeminiKey()) throw new AppError(503, 'חילוץ מקובץ אינו זמין כרגע (מפתח Gemini חסר)')
+    const parsed = extractSourceSchema.safeParse(req.body)
+    if (!parsed.success) throw new AppError(400, parsed.error.issues[0]?.message ?? 'קובץ לא תקין')
+    const { mimeType, dataBase64, writingLevel } = parsed.data
+    await chargePaid(req, 'enhance')
+
+    const cleanBase64 = dataBase64.replace(/^data:[^;]+;base64,/, '').trim()
+    const subjectCodesList = SUBJECTS.map((s) => `${s.code} (${s.nameHe})`).join(', ')
+    const levelNote = writingLevel ? ageTierGuidance(writingLevel) : 'בית ספר יסודי'
+
+    const prompt = `אתה עוזר פדגוגי במערכת HoloAcademy. קיבלת קובץ PDF או צילום של דף ספר לימוד / דף עבודה.
+קרא בעיון את כל הטקסט והמידע הלימודי שמופיעים בקובץ וחלץ מהם בסיס מדויק ומסודר ליצירת שיעור אינטראקטיבי בעברית.
+
+## כללים חשובים
+1. **נאמנות מוחלטת למקור**: חלץ אך ורק עובדות, מושגים, שמות, תאריכים ורעיונות שמופיעים בקובץ. אל תמציא מידע שלא כתוב בו.
+2. **התאמת ניסוח**: נסח בעברית ברורה ומסודרת המותאמת ל-${levelNote}.
+3. **curriculum**: כתוב תקציר לימודי עשיר ומסודר (מושגי מפתח + פסקאות תמציתיות של עיקר החומר מהקובץ, עד ${Math.min(LESSON_CONTENT_MAX, 2400)} תווים) שניתן יהיה לבנות ממנו שיעור ושאלות.
+4. **title**: הצע כותרת קצרה ומושכת לשיעור בעברית (3–7 מילים).
+5. **subjectCode**: בחר קוד מקצוע אחד בלבד מהרשימה המדויקת: ${subjectCodesList}.
+6. **objectives**: חלץ 3–4 יעדי למידה מדידים במשפט אחד כל אחד ("התלמיד יסביר/יזהה/ישווה...").
+
+החזר JSON תקין בלבד, ללא טקסט נוסף:
+{ "title": "...", "subjectCode": "...", "curriculum": "...", "objectives": ["...", "..."] }`
+
+    const text = await callGeminiMultimodal(prompt, { mimeType, dataBase64: cleanBase64 }, 4000, true)
+    const extracted = parseExtractedSource(extractJson(text))
+    if (!extracted.curriculum && !extracted.title) {
+      throw new AppError(422, 'לא הצלחנו לקרוא טקסט לימודי ברור מהקובץ — נסו צילום חד יותר או קובץ PDF אחר')
+    }
+    res.json(extracted)
   } catch (err) {
     next(err)
   }

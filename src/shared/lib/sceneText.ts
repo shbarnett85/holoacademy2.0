@@ -51,22 +51,28 @@ export function fontScaleForBand(_band: GradeBand): number { return 1 }
 /* תקרה עליונה (מילים לכל טקסט הסצנה יחד, כולל ד״ר הולו) — גם אם המדידה מאפשרת יותר */
 export const SCENE_WORD_CAP: Record<GradeBand, number> = { g1_2: 30, g3_4: 45, g5_6: 60, g7_9: 75 }
 
-/* ── תקציב מילים לכל שכבה — **נגזר מהמדידה** (e2e/textfit/budgets.ts), לא מהתקרה ──
-   במסך הייחוס הראשי (viewport 1366×620) תיבת הטקסט מכילה 8 שורות של ~5.1 מילים: ב-≥95% מהסצנות נכנסים עד 29–31 מילים.
-   תקציב = ⌊0.85 × N95⌋ (מרווח ביטחון ~15%), מוגבל בתקרה. התקרות (30/45/60/75) גבוהות מהקיבולת הפיזית במסך הזה —
-   כדי להעלות תקציב צריך להגדיל את תיבת הטקסט או להגדיר גודל גופן לפי שכבה (ראו fontScaleForBand) ולמדוד מחדש. */
+/* ── תקציב מילים לעמוד אחד (נגזר מהמדידה ב-laptop-620, e2e/textfit/budgets.ts) ──
+   במסך הייחוס הראשי (1366×620) עמוד אחד בתיבת הטקסט מכיל כ-8 שורות (~24–26 מילים).
+   הנגן מחלק טקסט אוטומטית לעמודים ("המשך ›", 1/2) ללא גלילה — ולכן סצנה עלילתית עשירה יכולה לתפוס
+   עד MAX_SCENE_PAGES (2 עמודים קצרים ונעימים), לפי STORY_WORD_BUDGET לכל שכבה. */
 export const SCENE_WORD_BUDGET: Record<GradeBand, number> = { g1_2: 26, g3_4: 25, g5_6: 25, g7_9: 24 }
-/* מתוך תקציב הסצנה: ד״ר הולו — משפט אחד קצר; השאר לנרטיב */
-export const DIALOG_WORD_BUDGET = 10
-/* שאלת האתגר ואפשרויות הבחירה (על הבמה): נמדד ב-e2e/textfit/sweep-mc.ts עם פריסת 2 עמודות במסכים נמוכים */
-export const OPTION_WORD_BUDGET = 5
-export const QUESTION_WORD_BUDGET = { upTo4Options: 16, fiveOrSixOptions: 8 } as const
+export const MAX_SCENE_PAGES = 2
+export const STORY_WORD_BUDGET: Record<GradeBand, number> = { g1_2: 30, g3_4: 45, g5_6: 55, g7_9: 65 }
+/* מתוך תקציב הסצנה: ד״ר הולו — משפט אחד קצר; השאר לנרטיב העלילתי */
+export const DIALOG_WORD_BUDGET = 12
+/* שאלת האתגר ואפשרויות הבחירה (על הבמה): מאפשר ניסוח עלילתי קצר מתוך הסצנה בלי לחרוג מגובה הבמה */
+export const OPTION_WORD_BUDGET = 7
+export const QUESTION_WORD_BUDGET = { upTo4Options: 22, fiveOrSixOptions: 12 } as const
 export function questionWordBudget(optionCount: number): number {
   return optionCount >= 5 ? QUESTION_WORD_BUDGET.fiveOrSixOptions : QUESTION_WORD_BUDGET.upTo4Options
 }
 export function sceneWordBudget(grade: GradeBand | number | null | undefined): number {
   const band = typeof grade === 'number' ? gradeBandOfLevel(grade) : grade ?? 'g5_6'
   return Math.min(SCENE_WORD_CAP[band], SCENE_WORD_BUDGET[band])
+}
+export function storyWordBudget(grade: GradeBand | number | null | undefined): number {
+  const band = typeof grade === 'number' ? gradeBandOfLevel(grade) : grade ?? 'g5_6'
+  return Math.min(SCENE_WORD_CAP[band], STORY_WORD_BUDGET[band])
 }
 
 /* מסך הייחוס הראשי: מחשב נייד בית ספרי, viewport ≈ 1366×620 */

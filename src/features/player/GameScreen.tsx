@@ -5,8 +5,9 @@ import { GemBar } from './GemBar'
 import { ItemSlots } from './ItemSlots'
 import TopHUD from './TopHUD'
 import PuzzleModal from './PuzzleModal'
+import ChallengeErrorBoundary from './ChallengeErrorBoundary'
 import { type Placement } from './stageRouting'
-import { useScenePages } from './useScenePages'
+import { useScenePages, type ScenePage } from './useScenePages'
 import LoadingQuest from './LoadingQuest'
 import SceneImageStage from './SceneImageStage'
 import WormholeTransition from './WormholeTransition'
@@ -23,8 +24,14 @@ import { useGameEngine, type GameData, type EngineInitialState, type GameAnalyti
 import type { LiveApi, ResumeState } from './usePlaySession'
 import DigitalEntrance from '../../shared/components/DigitalEntrance'
 import { GEM_TOTAL, effectLevelOf } from '../../shared/lib/gemModel'
+import { getStudentName } from '../../shared/lib/studentSession'
+import { getLiveRoomSession } from '../../shared/lib/liveRoomSession'
 import { homePathForRole } from '../../shared/lib/homePath'
+import { leaveWith } from '../../shared/lib/leave'
 import { initSound } from '../../shared/lib/sound'
+import { useNarration } from './useNarration'
+import NarrationHeader from './NarrationHeader'
+import HoloSpeechBubble from './HoloSpeechBubble'
 import { feelLevel, resetFeel, setFeelLevel, setReading, sounds, startFpsProbe } from './gameFeel/engine'
 import { BOOK_TEXT } from './gameFeel/text'
 import { pageMarks, pageNumberOf } from '../../shared/lib/bookPages'
@@ -45,13 +52,17 @@ const PANEL_MAT_MS = PAGE_TEXT_IN_MS     /* משך הכניסה של הטקסט;
 const noop = () => {}
 type RevealPhase = 'scene' | 'panel' | 'typing' | 'buttons'
 
-function SceneText({ text, onAdvance, start = true, onDone }: { text: string; onAdvance?: () => void; start?: boolean; onDone?: () => void }) {
+function SceneText({ page, onAdvance, start = true, onDone }: { page: ScenePage; onAdvance?: () => void; start?: boolean; onDone?: () => void }) {
   const onDoneRef = useRef(onDone)
   useEffect(() => { onDoneRef.current = onDone })
-  useEffect(() => { if (start) onDoneRef.current?.() }, [start, text])
+  const key = `${page.narrative}\u0002${page.holo ?? ''}`
+  useEffect(() => { if (start) onDoneRef.current?.() }, [start, key])
   return (
     <div className="relative cursor-pointer" onClick={() => { if (start) onAdvance?.() }}>
-      <p className="text-lg leading-relaxed" style={{ color: 'var(--color-ink)', whiteSpace: 'pre-line', margin: 0 }}>{text}</p>
+      {page.narrative && (
+        <p className="text-lg leading-relaxed" style={{ color: 'var(--color-ink)', whiteSpace: 'pre-line', margin: 0 }}>{page.narrative}</p>
+      )}
+      {page.holo && <HoloSpeechBubble text={page.holo} />}
     </div>
   )
 }
@@ -109,8 +120,8 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
   useEffect(() => { if (storyFont) void document.fonts?.load(`400 1em '${STORY_FONT_FAMILY}'`, 'א').catch(() => undefined) }, [storyFont])
   /* שם התלמיד/ה לפס העליון: נקרא פעם אחת. בלי session של תלמיד (מורה, מבקר, מקרן) אין שם */
   const studentName = useMemo<string | null>(() => {
-    try { return sessionStorage.getItem('holo_student_name') } catch { return null }
-  }, [])
+    try { return getStudentName() ?? getLiveRoomSession(questId)?.studentName ?? null } catch { return null }
+  }, [questId])
   /* רצף הופעה מדורג: 'panel' (fade-in פאנל) → 'typing' (הקלדה) → 'buttons' (כפתורים).
      ביקור חוזר/reduced-motion → מתחיל מיד ב-'buttons'. skipped → דילוג מיידי לסוף. */
   /* גלילה שנצמדת לנקודת הכתיבה כל עוד ההקלדה רצה */
@@ -150,11 +161,8 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
      העמוד האחרון. ⚠️ ה-hooks כאן חייבים להיות לפני ה-early-return של עמוד הסיכום (engine.finished). */
   const textAreaRef = useRef<HTMLDivElement | null>(null)
   const curScene = engine.scene
-  const sceneText = useMemo(
-    () => [curScene.narrative, curScene.drHoloDialog ? `ד״ר הולו אומר: "${curScene.drHoloDialog}"` : null].filter(Boolean).join('\n\n'),
-    [curScene.narrative, curScene.drHoloDialog],
-  )
-  const pages = useScenePages(sceneText, textAreaRef, !!sceneText)
+  const hasSceneText = !!(curScene.narrative?.trim() || curScene.drHoloDialog?.trim())
+  const pages = useScenePages(curScene.narrative ?? '', curScene.drHoloDialog, textAreaRef, hasSceneText)
   const [pageState, setPageState] = useState<{ sceneId: string; idx: number }>({ sceneId: curScene.id, idx: 0 })
   const pageIdx = pageState.sceneId === curScene.id ? Math.min(pageState.idx, Math.max(0, pages.length - 1)) : 0
   const lastPage = pageIdx >= pages.length - 1
@@ -163,10 +171,18 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
   const pageDone = donePageKey === pageKey
   const goNextPage = useCallback(() => setPageState({ sceneId: curScene.id, idx: pageIdx + 1 }), [curScene.id, pageIdx])
   /* דפדוף: הטקסט של העמוד היוצא נשמר לרגע ומחליק החוצה. נגזר בזמן הרינדור (כמו prevSceneId), בלי effect */
-  const shownText = pages[pageIdx] ?? sceneText
-  const [turnText, setTurnText] = useState<{ cur: { id: string; text: string }; out: { id: string; text: string } | null }>({ cur: { id: curScene.id, text: shownText }, out: null })
-  if (turnText.cur.id !== curScene.id) setTurnText({ cur: { id: curScene.id, text: '' }, out: turnText.cur.text ? turnText.cur : null })
-  else if (turnText.cur.text !== shownText && shownText) setTurnText({ ...turnText, cur: { id: curScene.id, text: shownText } })
+  const shownPage: ScenePage = pages[pageIdx] ?? { narrative: curScene.narrative ?? '', ...(curScene.drHoloDialog ? { holo: curScene.drHoloDialog } : {}) }
+  const shownSig = `${shownPage.narrative}\u0002${shownPage.holo ?? ''}`
+  const [turnText, setTurnText] = useState<{ cur: { id: string; page: ScenePage; sig: string }; out: { id: string; page: ScenePage } | null }>({
+    cur: { id: curScene.id, page: shownPage, sig: shownSig },
+    out: null,
+  })
+  if (turnText.cur.id !== curScene.id) {
+    const hadContent = !!(turnText.cur.page.narrative || turnText.cur.page.holo)
+    setTurnText({ cur: { id: curScene.id, page: { narrative: '' }, sig: '' }, out: hadContent ? { id: turnText.cur.id, page: turnText.cur.page } : null })
+  } else if (turnText.cur.sig !== shownSig && (shownPage.narrative || shownPage.holo)) {
+    setTurnText({ ...turnText, cur: { id: curScene.id, page: shownPage, sig: shownSig } })
+  }
   const clearTurnOut = useCallback(() => setTurnText((t) => (t.out ? { ...t, out: null } : t)), [])
   /* גובה אזור הפעולות שמור מראש לפי מספר הכפתורים המרבי בסצנה — כך תיבת הטקסט (ומספר העמודים) יציבה גם כשהבחירות מופיעות */
   const actionRows = Math.max(1, (curScene.puzzle ? 1 : 0) + (curScene.collectableItem ? 1 : 0))
@@ -313,6 +329,11 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
   /* preload של קבצי הסאונד בכניסה למשחק (אין lag באירוע הראשון) */
   useEffect(() => { initSound() }, [])
 
+  /* ── קריינות עברית (Gemini TTS) — רציפה בין כל הדפים מרגע שהודלקה, עד שמכבים ── */
+  const narration = useNarration(curScene.audioUrl, {
+    active: !engine.finished && !puzzleOpen && !transitioning && entered,
+  })
+
   /* שלב הקריאה: אלמנטים "חיים" עוצרים בזמן קריאת טקסט */
   useEffect(() => { setReading(!puzzleOpen && !engine.finished) }, [puzzleOpen, engine.finished])
   useEffect(() => () => setReading(false), [])
@@ -398,13 +419,24 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
        התפריט הראשי שלהם (/creator), super_admin → /admin, תלמיד → /student. backPath הוא
        ברירת-מחדל אם אין session. */
     const target = homePathForRole() || backPath
-    /* ממסך הפתיחה וממסך הסיכום, שהם כבר בספרייה: מעבר תזוזה אל מסך בחירת השיעורים, ההיפוך של הכניסה לשיעור */
+    /* ממסך הפתיחה וממסך הסיכום, שהם כבר בספרייה: מעבר תזוזה אל מסך בחירת השיעורים (לתלמיד/מבקר),
+       או מעבר סגירת-פורטל (leaveWith) למורה/מנהל וכגיבוי כשאין View Transitions — אף יציאה לא קופצת בחיתוך חד */
     const inLibrary = engine.finished || (scene.id === gameData.entrySceneId && !labExit)
-    if (inLibrary) { if (!swap(target, { dir: 'back' })) navigate(target); return }
-    /* מאמצע השיעור (לבקשת המשתמש): יוצאים מהפורטל, כמו במעבר אל מסך הסיכום. חלקיקי חור התולעת, המסך מתכסה, ומסך
-       הבחירה נפתח מתוך הפורטל (lab/portalExit). ליעד בלי פורטל (מורה בתצוגה מקדימה), בתנועה מופחתת ובעוצמה עדינה: ניווט רגיל */
-    if (!hasPortal(target) || prefersReducedMotion() || feelLevel() === 'gentle') { navigate(target); return }
+    if (inLibrary) {
+      if (swap(target, { dir: 'back' })) return
+      exitingRef.current = true
+      if (prefersReducedMotion() || feelLevel() === 'gentle') { navigate(target); return }
+      leaveWith(() => navigate(target))
+      return
+    }
+    /* מאמצע השיעור: לתלמיד/מבקר (יש פורטל ביעד) — יציאה דרך חור התולעת אל הפורטל.
+       למורה/מנהל (חזרה לאולפן/ספרייה, בלי פורטל) — מעבר סגירת-פורטל (leaveWith). בתנועה מופחתת/עדינה: ניווט רגיל */
+    if (prefersReducedMotion() || feelLevel() === 'gentle') { navigate(target); return }
     exitingRef.current = true
+    if (!hasPortal(target)) {
+      leaveWith(() => navigate(target))
+      return
+    }
     setExiting(true)
     const covered = new Promise<void>((resolve) => { window.setTimeout(resolve, EXIT_COVERED_MS) })
     const limit = new Promise<void>((resolve) => { window.setTimeout(resolve, EXIT_MAX_MS) })
@@ -597,6 +629,7 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
             (שממלאת inset:0), ולכן הרקע נשאר full-bleed ואינו מתכווץ. */}
         <div
           className={`holo-scene-band z-10 ${labLayout ? 'holo-scene-band--lab' : ''}`}
+          data-stage-active={onStage || choicesOnStage ? '' : undefined}
           style={{
             opacity: eyeMode ? 0 : 1,
             pointerEvents: eyeMode ? 'none' : 'auto',
@@ -616,6 +649,11 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
             ['--actions-rows' as string]: actionRows,
           }}
         >
+          {/* כותרת הקראה קולית בראש תיבת הטקסט — מופיעה רק בשיעורים עם קריינות */}
+          {scene.audioUrl && (
+            <NarrationHeader enabled={narration.enabled} playing={narration.playing} onToggle={narration.toggle} />
+          )}
+
           {/* כותרת הסצנה עברה לפס העליון (TopHUD) — אין כותרת מרחפת כפולה.
               אזור הטקסט: גובה קבוע, **בלי גלילה**; הטקסט מתחלק לעמודים (useScenePages). הוא נשאר גלוי
               גם כשאתגר פעיל — התלמיד יכול לחזור לקרוא את ההקשר. */}
@@ -623,17 +661,16 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
           {/* העמוד היוצא: מחליק החוצה ונמוג. לא נבנה בלי מעבר (תנועה מופחתת, חור-תולעת) */}
           {turnText.out && pageTurn !== 'none' && (
             <div key={`out-${turnText.out.id}`} className="page-turn-out" data-page-out aria-hidden="true" onAnimationEnd={clearTurnOut}>
-              <div className="holo-panel text-start"><SceneText text={turnText.out.text} start={false} /></div>
+              <div className="holo-panel text-start"><SceneText page={turnText.out.page} start={false} /></div>
             </div>
           )}
-          {reveal !== 'scene' && !transitioning && !!sceneText && (
+          {reveal !== 'scene' && !transitioning && hasSceneText && (
             <div className={`relative ${pageTurn !== 'none' && !skipped ? 'page-turn-in' : ''}`} data-page-in>
             <div className="holo-panel text-start">
-              {/* אין תווית "ד״ר הולו" מעל הטקסט: הנרטיב בגוף שלישי, והדיבור של הדוקטור כבר מסומן
-                 בתוך הפרוזה עצמה (ד״ר הולו אומר: "…") — תווית קבועה אכלה גובה. */}
+              {/* נרטיב הסצנה + בועת הדיבור של ד״ר הולו עם הכיתוב "ד״ר הולו" בראשה */}
               <SceneText
                 key={pageKey}
-                text={pages[pageIdx] ?? sceneText}
+                page={shownPage}
                 /* הכפתורים מופיעים אחרי שהקופסה נכנסה (שלב 'typing') */
                 start={reveal === 'typing' || reveal === 'buttons'}
                 onDone={() => {
@@ -769,7 +806,27 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
 
           {/* שכבת כהיה **מקומית** למלבן — האתגר קריא, והתמונה נשארת נוכחת מאחוריו */}
           {onStage && <div key={`scrim-${scene.id}`} className="holo-stage-scrim" />}
-          {onStage && <div key={`stage-${scene.id}`} className="holo-stage">{puzzleEl('stage')}</div>}
+          {onStage && (
+            <div key={`stage-${scene.id}`} className="holo-stage">
+              <ChallengeErrorBoundary
+                key={`err-${scene.id}`}
+                onSkip={() => {
+                  /* תקלה טכנית באתגר לא מענישה את התלמיד — מדלגים קדימה בצורה בטוחה */
+                  engine.solvePuzzle(true, 1, 1)
+                  const hasItem = !!scene.collectableItem
+                  const hasChoices = !!scene.choices?.length
+                  if (!hasItem && !hasChoices && !engine.gateLocked) {
+                    setPuzzleOpen(false)
+                    engine.advance()
+                  } else {
+                    fadeSwap(() => setPuzzleOpen(false))
+                  }
+                }}
+              >
+                {puzzleEl('stage')}
+              </ChallengeErrorBoundary>
+            </div>
+          )}
           {choicesOnStage && <div key={`choices-scrim-${scene.id}`} className="holo-stage-scrim" />}
           {choicesOnStage && (
             <div key={`choices-${scene.id}`} className="holo-stage" data-choices-stage>

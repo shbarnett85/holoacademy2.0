@@ -4,12 +4,22 @@ import { supabaseAdmin } from '../lib/supabase.js'
 import { claude } from '../lib/claude.js'
 import { callGeminiText } from '../lib/gemini.js'
 import { engineFor } from '../lib/modelRouter.js'
-import { generateImage, styledPrompt, HISTORICAL_NEGATIVE } from '../lib/together.js'
-import { uploadBase64Image } from '../lib/storage.js'
+import { HISTORICAL_NEGATIVE } from '../lib/together.js'
+import {
+  generateSceneImage,
+  getActiveImageProvider,
+} from '../lib/geminiImage.js'
+import { synthesizeHebrewNarration } from '../lib/geminiTts.js'
+import {
+  uploadBase64Image,
+  uploadAudioBuffer,
+  getExistingImageUrl,
+  downloadImageAsBase64,
+} from '../lib/storage.js'
 import { refreshQuestThumb } from '../lib/lessonThumbStore.js'
 import { reviewSceneImage } from '../lib/imageReview.js'
 import { AppError } from '../middleware/errors.js'
-import { DR_HOLO_PLACEHOLDER, drHoloWithExpression } from '../prompts/constants.js'
+import { DR_HOLO_PLACEHOLDER, DR_HOLO_IDENTITY, drHoloWithExpression } from '../prompts/constants.js'
 import { isEstablishingScene, needsSceneImage } from '../lib/questSchemas.js'
 import { requireCreator, ensureQuestAccess } from '../lib/creatorAccess.js'
 import { rateLimitByUser } from '../middleware/rateLimit.js'
@@ -31,14 +41,26 @@ function uniqueSuffix(): string {
   return Date.now().toString(36)
 }
 
-/* ── שכתוב פרומפטים היסטוריים — מנצח את ההטיה של מודל התמונות להריסות ── */
+/* ── שכתוב פרומפטים היסטוריים — מנצח את ההטיה של מודל התמונות להריסות, בלי להזריק מילות שלילה/נזק ── */
 
-const REWRITE_INSTRUCTION = `Rewrite this image prompt for a text-to-image model. The scene depicts a historical structure as it appeared when NEWLY BUILT and FULLY INTACT. The image model is heavily biased toward depicting famous landmarks as modern ruins — your rewrite must defeat this bias:
-- Explicitly describe the COMPLETE ROOF (e.g. 'complete gabled roof covered with terracotta tiles', 'fully enclosed structure')
-- Explicitly state structural completeness: 'every column intact, full entablature, complete triangular pediments on both ends, no missing parts'
-- Keep the original scene's mood, characters and composition
-- If the prompt contains a detailed character description (e.g. a scientist character), you MUST copy that description verbatim into your rewrite — do NOT change, shorten, or rephrase any part of the character's appearance OR their stated facial expression (e.g. "his face showing a worried, tense expression"). Preserve both the fixed identity and the exact expression word-for-word.
-- Output only the rewritten prompt, nothing else.`
+const REWRITE_INSTRUCTION = `Rewrite this image prompt for a diffusion text-to-image model. The scene depicts a historical setting as it looked when NEWLY BUILT, ACTIVE, and ALIVE in its own era.
+CRITICAL RULES FOR DIFFUSION MODELS:
+- NEVER use negation or damage/ruin words in the output (do NOT write "no cracks", "no damage", "no wear", "no ruins", "no missing parts", "unbroken", "undamaged", "unblemished" — diffusion models read the root words and paint cracks and damage!).
+- Describe newness using PURELY POSITIVE visual details only (e.g., "freshly painted walls, smooth polished marble, clean solid woodwork, gleaming glass panes, bright sunlit craftsmanship").
+- ONLY if the scene shows an EXTERIOR ancient temple, amphitheater, or monument, explicitly describe its complete roof (e.g., "complete gabled roof with colorful terracotta tiles, full stone entablature and painted pediments"). For INTERIORS, streets, workshops, or landscapes, do NOT invent temple columns or roofs — simply make the existing architecture fresh, clean, solid, and lively.
+- Preserve ALL characters, people, crowds, clothing, and actions from the original prompt — never remove characters!
+- If the prompt contains a detailed character description (e.g. a scientist character), copy it verbatim including facial expression.
+- Output ONLY the rewritten English prompt, nothing else.`
+
+/* ניקוי דטרמיניסטי של מילות שלילה/נזק שדולפות לפרומפט חיובי (כדי ש-Qwen-Image לא יצויר סדקים ושברים) */
+export function stripDamageLeakPhrases(prompt: string): string {
+  return prompt
+    .replace(/,?\s*\b(?:with\s+)?(?:no|without|free\s+of)\s+(?:cracks?|damage|wear|ruins?|holes?|missing\s+parts?|broken\s+\w+|decay|erosion|cracks?\s+or\s+\w+|damage\s+or\s+\w+)\b/gi, '')
+    .replace(/\b(?:unbroken|undamaged|unblemished)\b/gi, 'smooth solid')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/,\s*,+/g, ',')
+    .trim()
+}
 
 /* cache בזיכרון לפי hash — לא משלמים פעמיים על אותו פרומפט ב-retry */
 const rewriteCache = new Map<string, string>()
@@ -72,7 +94,7 @@ async function rewritePrompt(instruction: string, imagePrompt: string): Promise<
   return imagePrompt
 }
 
-const enhanceHistoricalPrompt = (imagePrompt: string) => rewritePrompt(REWRITE_INSTRUCTION, imagePrompt)
+const enhanceHistoricalPrompt = async (imagePrompt: string) => stripDamageLeakPhrases(await rewritePrompt(REWRITE_INSTRUCTION, imagePrompt))
 
 /* ── דיוק מדעי: אותה חומרה כמו דיוק היסטורי ──
    מודל התמונות טועה כשיש כמה גופים בתמונה (שמש קטנה מול כוכב לכת, שני כדורי ארץ), ולכן מפשטים את הקומפוזיציה עוד לפני היצירה */
@@ -81,6 +103,7 @@ const ACCURACY_INSTRUCTION = `This prompt goes to a text-to-image model for a ch
 - A celestial body floats alone in empty space with stars behind it: no other planet, moon, sun or horizon in the frame, and nothing touching, overlapping or colliding.
 - The asteroid belt is scattered rocks in empty space, never a ring around planets.
 - No screens, displays, labels, numbers or text.
+- NEVER remove people, historical characters, or lively crowds from historical, art, or story scenes — only simplify scientific subjects (astronomy, physics, anatomy, biology).
 If the prompt has no scientific subject, return it unchanged. Output only the prompt, nothing else.`
 
 /* ── establishing shot: בתמונה הראשונה של השיעור אין דמויות ──
@@ -91,7 +114,7 @@ const ESTABLISHING_NEGATIVE = 'people, person, man, woman, child, crowd, figure,
 
 async function scenePrompt(raw: string, expression: string | null | undefined, opts: { historical?: boolean; establishing?: boolean }): Promise<string> {
   const resolved = opts.establishing ? raw.split(DR_HOLO_PLACEHOLDER).join(' ') : resolveDrHolo(raw, expression)
-  const base = await rewritePrompt(ACCURACY_INSTRUCTION, opts.historical ? await enhanceHistoricalPrompt(resolved) : resolved)
+  const base = stripDamageLeakPhrases(await rewritePrompt(ACCURACY_INSTRUCTION, opts.historical ? await enhanceHistoricalPrompt(resolved) : resolved))
   if (!opts.establishing) return base
   return `${(await rewritePrompt(ESTABLISHING_INSTRUCTION, base)).replace(/[.\s]+$/, '')}, ${ESTABLISHING_SUFFIX}`
 }
@@ -99,17 +122,88 @@ async function scenePrompt(raw: string, expression: string | null | undefined, o
 const withNegative = (extra: string | undefined, establishing: boolean | undefined): string | undefined =>
   establishing ? [extra, ESTABLISHING_NEGATIVE].filter(Boolean).join(', ') : extra
 
+/* ── תמונת רפרנס קנונית לד"ר הולו (לשמירה על עקביות דמות מלאה ב-Gemini Image) ── */
+const DR_HOLO_REF_FOLDER = 'holoacademy/characters'
+const DR_HOLO_REF_ID = 'dr_holo_canonical_v1'
+let drHoloRefCache: { data: string; mimeType: string } | null = null
+
+async function getDrHoloReference(): Promise<{ data: string; mimeType: string } | null> {
+  if (getActiveImageProvider() !== 'gemini') return null
+  if (drHoloRefCache) return drHoloRefCache
+  try {
+    const existingUrl = await getExistingImageUrl(DR_HOLO_REF_FOLDER, DR_HOLO_REF_ID)
+    if (existingUrl) {
+      const dl = await downloadImageAsBase64(existingUrl)
+      if (dl) { drHoloRefCache = dl; return dl }
+    }
+    const refPrompt =
+      `Character turnaround portrait sheet, medium shot from waist up, centered facing forward with a warm friendly smile: ${DR_HOLO_IDENTITY}. ` +
+      `Clean neutral soft dark-blue holographic studio background, crisp character details, high-craft digital painting.`
+    const res = await generateSceneImage({
+      prompt: refPrompt,
+      artStyle: 'digital-painting',
+      aspectRatio: '1:1',
+      hasDrHolo: true,
+    })
+    if (res.provider !== 'gemini') return null
+    await uploadBase64Image(res.b64, DR_HOLO_REF_FOLDER, DR_HOLO_REF_ID, res.mimeType)
+    drHoloRefCache = { data: res.b64, mimeType: res.mimeType }
+    return drHoloRefCache
+  } catch (err) {
+    console.warn('[images] טעינת רפרנס ד"ר הולו נכשלה (לא חוסם):', err instanceof Error ? err.message : err)
+    return null
+  }
+}
+
 /* תמונת סצנה עם בקרה: טעות בתמונה מקבלת ניסיון אחד נוסף עם הטעות כהנחיה. נשארה טעות: התמונה נשמרת, והמורה מקבל אזהרה */
-async function generateCheckedScene(prompt: string, style: string | undefined, negative: string | undefined, ctx: { establishing?: boolean; lessonTitle?: string }): Promise<{ b64: string; problems: string[] }> {
-  const first = await generateImage(styledPrompt(prompt, style), 1280, 720, negative)
-  const review = await reviewSceneImage(first, { prompt, ...ctx })
-  if (review.ok) return { b64: first, problems: [] }
+async function generateCheckedScene(
+  prompt: string,
+  style: string | undefined,
+  negative: string | undefined,
+  ctx: {
+    establishing?: boolean
+    lessonTitle?: string
+    hasDrHolo?: boolean
+    isHistorical?: boolean
+    referenceImage?: { data: string; mimeType: string } | null
+    questId?: string
+  },
+): Promise<{ b64: string; mimeType: string; problems: string[] }> {
+  const firstRes = await generateSceneImage({
+    prompt,
+    artStyle: style,
+    aspectRatio: '16:9',
+    hasDrHolo: !!ctx.hasDrHolo,
+    isHistorical: ctx.isHistorical,
+    referenceImage: ctx.hasDrHolo ? ctx.referenceImage : null,
+    extraNegative: negative,
+    usage: ctx.questId ? { questId: ctx.questId } : undefined,
+  })
+  const review = await reviewSceneImage(firstRes.b64, { prompt, establishing: ctx.establishing, lessonTitle: ctx.lessonTitle })
+  if (review.ok) return { b64: firstRes.b64, mimeType: firstRes.mimeType, problems: [] }
   console.log('[images] טעות בתמונה, ניסיון נוסף:', review.problems.join(' | '))
-  const fixed = `${prompt.replace(/[.\s]+$/, '')}. Must avoid: ${review.problems.join('; ').slice(0, 500)}`
-  const second = await generateImage(styledPrompt(fixed, style), 1280, 720, negative)
-  const again = await reviewSceneImage(second, { prompt, ...ctx })
+  /* ב-Together (Qwen-Image) אסור להכניס "Must avoid: cracked/hole" לפרומפט החיובי — מודל דיפוזיה מצייר את המילים האלה!
+     במקום זאת שולחים את הבעיות ל-negative_prompt ומשאירים את הפרומפט החיובי נקי וחיובי בלבד. */
+  const useTogether = getActiveImageProvider() === 'together'
+  const retryPrompt = useTogether
+    ? stripDamageLeakPhrases(prompt)
+    : `${prompt.replace(/[.\s]+$/, '')}. Must avoid: ${review.problems.join('; ').slice(0, 500)}`
+  const retryNegative = useTogether
+    ? [negative, ...review.problems].filter(Boolean).join(', ').slice(0, 800)
+    : negative
+  const secondRes = await generateSceneImage({
+    prompt: retryPrompt,
+    artStyle: style,
+    aspectRatio: '16:9',
+    hasDrHolo: !!ctx.hasDrHolo,
+    isHistorical: ctx.isHistorical,
+    referenceImage: ctx.hasDrHolo ? ctx.referenceImage : null,
+    extraNegative: retryNegative,
+    usage: ctx.questId ? { questId: ctx.questId } : undefined,
+  })
+  const again = await reviewSceneImage(secondRes.b64, { prompt, establishing: ctx.establishing, lessonTitle: ctx.lessonTitle })
   if (!again.ok) console.log('[images] נשארה טעות בתמונה:', again.problems.join(' | '))
-  return { b64: second, problems: again.problems }
+  return { b64: secondRes.b64, mimeType: secondRes.mimeType, problems: again.problems }
 }
 
 const IMAGE_WARNING = (title: string) => `ייתכן שיש טעות בתמונה של הסצנה "${title}". כדאי לבדוק אותה וליצור אותה מחדש.`
@@ -129,8 +223,11 @@ interface ImageTask {
 interface SceneRef {
   id: string
   title?: string
+  narrative?: string
+  drHoloDialog?: string
   imagePrompt?: string
   imageUrl?: string
+  audioUrl?: string
   drHoloExpression?: string
   puzzle?: { type?: string }
   collectableItem?: { id: string; imagePrompt?: string; imageUrl?: string }
@@ -138,8 +235,13 @@ interface SceneRef {
 
 /* סצנת סיום עם תמונה ייעודית (endingGood/endingBad) — מחוץ ל-scenes[] */
 interface EndingRef {
+  title?: string
+  narrative?: string
+  drHoloDialog?: string
+  takeaway?: string
   imagePrompt?: string
   imageUrl?: string
+  audioUrl?: string
   drHoloExpression?: string
 }
 
@@ -176,7 +278,10 @@ async function saveImageUrlsFresh(questId: string, produced: ProducedImage[]): P
     if (p.kind === 'cover') { gd.cover = { ...(gd.cover ?? {}), ...(p.prompt ? { imagePrompt: p.prompt } : {}), imageUrl: p.url }; continue }
     const scene = gd.scenes.find((s) => s.id === p.sceneId)
     if (!scene) continue
-    if (p.kind === 'scene') scene.imageUrl = p.url
+    if (p.kind === 'scene') {
+      scene.imageUrl = p.url
+      if (p.prompt) scene.imagePrompt = p.prompt
+    }
     else if (scene.collectableItem) scene.collectableItem.imageUrl = p.url
   }
   const { error } = await supabaseAdmin.from('quests').update({ game_data: gd }).eq('id', questId)
@@ -194,8 +299,8 @@ export async function produceCover(quest: CoverQuest, opts: { unique?: boolean; 
   /* בלי שכתוב "הדיוק המדעי" של תמונות הסצנה: הוא מפשט את התמונה לנושא אחד, ועטיפה היא נושא מרכזי עם כמה דברים סביבו.
      ההנחיות לדיוק כתובות בפרומפט של העטיפה עצמו, והבקרה על התמונה שנוצרה זהה */
   const base = `${prompt.replace(/[.\s]+$/, '')}, ${COVER_SUFFIX}`
-  const checked = await generateCheckedScene(base, opts.style ?? quest.art_style ?? undefined, gd.isHistorical ? `${HISTORICAL_NEGATIVE}, ${COVER_HISTORICAL_NEGATIVE}` : undefined, { lessonTitle: quest.title })
-  const url = await uploadBase64Image(checked.b64, `holoacademy/${quest.id}`, `cover${opts.unique ? `_${uniqueSuffix()}` : ''}`)
+  const checked = await generateCheckedScene(base, opts.style ?? quest.art_style ?? undefined, gd.isHistorical ? `${HISTORICAL_NEGATIVE}, ${COVER_HISTORICAL_NEGATIVE}` : undefined, { lessonTitle: quest.title, isHistorical: gd.isHistorical, questId: quest.id })
+  const url = await uploadBase64Image(checked.b64, `holoacademy/${quest.id}`, `cover${opts.unique ? `_${uniqueSuffix()}` : ''}`, checked.mimeType)
   return { url, prompt, problems: checked.problems }
 }
 /* שמירת העטיפה (מיזוג אל game_data טרי) ויצירה מחדש של התמונה הממוזערת. מחזיר שגיאה, או null */
@@ -271,20 +376,41 @@ imagesRouter.post('/:id/regenerate-image', requireCreator, rateLimitByUser('rege
 
     /* תקרה יומית: אחרי כל הבדיקות, רגע לפני הקריאה בתשלום */
     await chargePaid(req, 'image', { questId: quest.id })
+    const hasDrHolo = kind === 'scene' && !establishing && rawPromptSrc.includes(DR_HOLO_PLACEHOLDER)
+    const refImg = hasDrHolo ? await getDrHoloReference() : null
     let warning: string | undefined
     let b64: string
+    let mimeType = 'image/png'
     if (kind === 'item') {
-      b64 = await generateImage(styledPrompt(rawPromptSrc, quest.art_style), 512, 512, extraNeg)
+      const itemRes = await generateSceneImage({
+        prompt: rawPromptSrc,
+        artStyle: quest.art_style ?? undefined,
+        aspectRatio: '1:1',
+        hasDrHolo: false,
+        isHistorical: gameData.isHistorical,
+        extraNegative: extraNeg,
+        usage: { questId: quest.id },
+      })
+      b64 = itemRes.b64
+      mimeType = itemRes.mimeType
     } else {
-      const checked = await generateCheckedScene(base, quest.art_style, extraNeg, { establishing, lessonTitle: quest.title })
+      const checked = await generateCheckedScene(base, quest.art_style, extraNeg, {
+        establishing,
+        lessonTitle: quest.title,
+        hasDrHolo,
+        isHistorical: gameData.isHistorical,
+        referenceImage: refImg,
+        questId: quest.id,
+      })
       b64 = checked.b64
+      mimeType = checked.mimeType
       if (checked.problems.length) warning = IMAGE_WARNING(scene.title ?? scene.id)
     }
 
     /* public_id ייחודי בכל יצירה-מחדש → URL חדש (לא מהמטמון; לא חוזר לישנה אחרי "שמור") */
     const uniq = uniqueSuffix()
     const publicId = kind === 'item' ? `item_${scene.collectableItem!.id}_${uniq}` : `scene_${scene.id}_${uniq}`
-    const imageUrl = await uploadBase64Image(b64, `holoacademy/${quest.id}`, publicId)
+    const imageUrl = await uploadBase64Image(b64, `holoacademy/${quest.id}`, publicId, mimeType)
 
     /* מיזוג אל game_data טרי — לא דורסים עריכות/בדיקת-עובדות שנכתבו בזמן היצירה */
     const updateErr = await saveImageUrlsFresh(quest.id, [{ sceneId, kind, url: imageUrl }])
@@ -388,8 +514,10 @@ imagesRouter.post('/:id/generate-images', requireCreator, rateLimitByUser('gener
     }
 
     const folder = `holoacademy/${quest.id}`
+    const needsDrHoloRef = tasks.some((t) => t.kind === 'scene' && !t.establishing && t.prompt.includes(DR_HOLO_PLACEHOLDER))
+    const drHoloRef = needsDrHoloRef ? await getDrHoloReference() : null
 
-    /* יצירה במקביל (2 בו-זמנית) — מעבר לכך Together מחזיר 429. כשל בתמונה בודדת לא מפיל את השאר */
+    /* יצירה במקביל (2 בו-זמנית) — כשל בתמונה בודדת לא מפיל את השאר */
     const produced: ProducedImage[] = []
     const coverJob = async () => {
       try {
@@ -408,15 +536,35 @@ imagesRouter.post('/:id/generate-images', requireCreator, rateLimitByUser('gener
       [...(wantCover ? [coverJob] : []), ...tasks.map((task) => async () => {
         try {
           let b64: string
+          let mimeType = 'image/png'
           if (task.kind === 'item') {
-            b64 = await generateImage(styledPrompt(task.prompt, artStyle), task.width, task.height, extraNegative)
+            const itemRes = await generateSceneImage({
+              prompt: task.prompt,
+              artStyle,
+              aspectRatio: '1:1',
+              hasDrHolo: false,
+              isHistorical: gameData.isHistorical,
+              extraNegative,
+              usage: { questId: quest.id },
+            })
+            b64 = itemRes.b64
+            mimeType = itemRes.mimeType
           } else {
+            const hasDrHolo = !task.establishing && task.prompt.includes(DR_HOLO_PLACEHOLDER)
             const base = await scenePrompt(task.prompt, task.drHoloExpression, { historical: gameData.isHistorical, establishing: task.establishing })
-            const checked = await generateCheckedScene(base, artStyle, withNegative(extraNegative, task.establishing), { establishing: task.establishing, lessonTitle: quest.title })
+            const checked = await generateCheckedScene(base, artStyle, withNegative(extraNegative, task.establishing), {
+              establishing: task.establishing,
+              lessonTitle: quest.title,
+              hasDrHolo,
+              isHistorical: gameData.isHistorical,
+              referenceImage: hasDrHolo ? drHoloRef : null,
+              questId: quest.id,
+            })
             b64 = checked.b64
+            mimeType = checked.mimeType
             if (checked.problems.length) warnings.push(IMAGE_WARNING(task.title ?? task.sceneId))
           }
-          const url = await uploadBase64Image(b64, folder, task.publicId)
+          const url = await uploadBase64Image(b64, folder, task.publicId, mimeType)
 
           produced.push({ sceneId: task.sceneId, kind: task.kind, url })
           completed++
@@ -441,6 +589,247 @@ imagesRouter.post('/:id/generate-images', requireCreator, rateLimitByUser('gener
     res.end()
   } catch (err) {
     /* אם ה-SSE כבר נפתח אי אפשר להחזיר סטטוס — שולחים אירוע שגיאה */
+    if (res.headersSent) {
+      res.write(`data: ${JSON.stringify({ error: err instanceof Error ? err.message : 'שגיאה' })}\n\n`)
+      res.end()
+      return
+    }
+    next(err)
+  }
+})
+
+/* שכתוב פרומפט התמונה באנגלית לפי הוראת עריכה בעברית מהמורה (~$0.0001, ~0.4 שניות) */
+async function mergeHebrewImageEdit(currentPrompt: string, instruction: string, opts: { sceneTitle?: string; historical?: boolean; establishing?: boolean }): Promise<string> {
+  const uc = `You update an English text-to-image prompt based on a teacher's edit request written in Hebrew.
+Current English prompt: ${currentPrompt || opts.sceneTitle || 'educational illustration'}
+Teacher's edit request (Hebrew): ${instruction}
+
+Rules:
+- Apply ONLY what the teacher requested, keeping the rest of the scene, setting, and era intact.
+- Output a single clean English prompt only (no quotes, no explanations, no Hebrew).
+- Do NOT include art style names (no Pixar, anime, comic, watercolor) — the style is appended automatically.
+- Do NOT request text, signs, labels, or letters inside the image.${opts.historical ? '\n- Historical scene: keep all buildings newly built and fully intact, never modern ruins.' : ''}${opts.establishing ? '\n- Establishing shot: keep the place empty of people, crowds, and animals.' : ''}`
+
+  if (engineFor('imageprompt') === 'gemini') {
+    const out = (await callGeminiText(uc, 600)).trim().replace(/^["']+|["']+$/g, '').trim()
+    if (out) return out
+  }
+  const response = await claude.messages.create({
+    model: 'claude-haiku-4-5',
+    max_tokens: 400,
+    messages: [{ role: 'user', content: uc }],
+  })
+  const block = response.content.find((b) => b.type === 'text')
+  const out = block && block.type === 'text' ? block.text.trim().replace(/^["']+|["']+$/g, '').trim() : ''
+  if (!out) throw new AppError(502, 'שכתוב הפרומפט לעריכת התמונה נכשל')
+  return out
+}
+
+/* ── POST /api/quests/:id/edit-image — עדכון תמונת סצנה מהוראה בעברית (שכתוב פרומפט + Qwen-Image, ~2.2 אג׳) ── */
+imagesRouter.post('/:id/edit-image', requireCreator, rateLimitByUser('edit-image', REGENERATE_PER_MIN), async (req, res, next) => {
+  try {
+    const { sceneId, instruction } = (req.body ?? {}) as { sceneId?: string; instruction?: string }
+    if (!sceneId) throw new AppError(400, 'חסר sceneId')
+    if (!instruction?.trim() || instruction.trim().length < 2) throw new AppError(400, 'יש להזין הוראת עריכה בעברית')
+    if (instruction.length > 500) throw new AppError(400, 'הוראת העריכה ארוכה מדי (עד 500 תווים)')
+
+    const { data: quest, error } = await supabaseAdmin
+      .from('quests')
+      .select('id, title, art_style, game_data, created_by, anon_id')
+      .eq('id', req.params.id)
+      .single()
+
+    if (error || !quest?.game_data) throw new AppError(404, 'שיעור לא נמצא')
+    await ensureQuestAccess(req, quest as { created_by?: string | null; anon_id?: string | null })
+
+    const gameData = quest.game_data as GameDataRef
+    if (sceneId === ENDING_SCENE_ID.good || sceneId === ENDING_SCENE_ID.bad) {
+      throw new AppError(400, FIXED_LAB_MESSAGE)
+    }
+
+    /* עדכון תמונת העטיפה בהוראה חופשית בעברית (מחלון העריכה של שקופית 1) */
+    if (sceneId === COVER_SCENE_ID) {
+      await chargePaid(req, 'image', { questId: quest.id })
+      const mergedPrompt = await mergeHebrewImageEdit(gameData.cover?.imagePrompt ?? '', instruction.trim(), {
+        sceneTitle: quest.title,
+        historical: gameData.isHistorical,
+        establishing: false,
+      })
+      const base = `${mergedPrompt.replace(/[.\s]+$/, '')}, ${COVER_SUFFIX}`
+      const extraNeg = gameData.isHistorical ? `${HISTORICAL_NEGATIVE}, ${COVER_HISTORICAL_NEGATIVE}` : undefined
+      const checked = await generateCheckedScene(base, quest.art_style ?? undefined, extraNeg, {
+        lessonTitle: quest.title,
+        hasDrHolo: false,
+        isHistorical: gameData.isHistorical,
+        questId: quest.id,
+      })
+      const imageUrl = await uploadBase64Image(checked.b64, `holoacademy/${quest.id}`, `cover_edit_${uniqueSuffix()}`, checked.mimeType)
+      const updateErr = await saveCover(quest.id, { url: imageUrl, prompt: mergedPrompt })
+      if (updateErr) throw new AppError(500, updateErr)
+      res.json({
+        sceneId: COVER_SCENE_ID,
+        imageUrl,
+        imagePrompt: mergedPrompt,
+        warning: checked.problems.length ? COVER_WARNING : undefined,
+      })
+      return
+    }
+
+    const scene = gameData.scenes.find((s) => s.id === sceneId)
+    if (!scene) throw new AppError(404, 'סצנה לא נמצאה')
+    if (isFixedLabScene(scene, gameData)) throw new AppError(400, FIXED_LAB_MESSAGE)
+
+    await chargePaid(req, 'image', { questId: quest.id })
+
+    const establishing = isEstablishingScene(scene, gameData)
+    const mergedPrompt = await mergeHebrewImageEdit(scene.imagePrompt ?? '', instruction.trim(), {
+      sceneTitle: scene.title,
+      historical: gameData.isHistorical,
+      establishing,
+    })
+
+    const base = await scenePrompt(mergedPrompt, scene.drHoloExpression, { historical: gameData.isHistorical, establishing })
+    const extraNeg = withNegative(gameData.isHistorical ? HISTORICAL_NEGATIVE : undefined, establishing)
+    const checked = await generateCheckedScene(base, quest.art_style ?? undefined, extraNeg, {
+      establishing,
+      lessonTitle: quest.title,
+      hasDrHolo: false,
+      isHistorical: gameData.isHistorical,
+      questId: quest.id,
+    })
+
+    const publicId = `scene_${scene.id}_edit_${uniqueSuffix()}`
+    const imageUrl = await uploadBase64Image(checked.b64, `holoacademy/${quest.id}`, publicId, checked.mimeType)
+
+    const updateErr = await saveImageUrlsFresh(quest.id, [{ sceneId, kind: 'scene', url: imageUrl, prompt: mergedPrompt }])
+    if (updateErr) throw new AppError(500, updateErr)
+    void refreshQuestThumb(quest.id)
+
+    res.json({
+      sceneId,
+      imageUrl,
+      imagePrompt: mergedPrompt,
+      warning: checked.problems.length ? IMAGE_WARNING(scene.title ?? scene.id) : undefined,
+    })
+  } catch (err) {
+    next(err)
+  }
+})
+
+/* שמירה בטוחה של קישורי קריינות — מיזוג אל game_data טרי (לא דורס עריכות מקבילות) */
+interface ProducedAudio { sceneId: string; url: string }
+async function saveAudioUrlsFresh(questId: string, produced: ProducedAudio[]): Promise<string | null> {
+  if (produced.length === 0) return null
+  const { data: fresh, error: fetchErr } = await supabaseAdmin
+    .from('quests').select('game_data').eq('id', questId).single()
+  if (fetchErr || !fresh?.game_data) return 'טעינת game_data טרי נכשלה: ' + (fetchErr?.message ?? '')
+  const gd = fresh.game_data as GameDataRef
+  for (const p of produced) {
+    if (p.sceneId === ENDING_SCENE_ID.good && gd.endingGood) { gd.endingGood.audioUrl = p.url; continue }
+    if (p.sceneId === ENDING_SCENE_ID.bad && gd.endingBad) { gd.endingBad.audioUrl = p.url; continue }
+    const scene = gd.scenes.find((s) => s.id === p.sceneId)
+    if (scene) scene.audioUrl = p.url
+  }
+  const { error } = await supabaseAdmin.from('quests').update({ game_data: gd }).eq('id', questId)
+  return error ? 'שמירת קישורי הקריינות נכשלה: ' + error.message : null
+}
+
+/* ── POST /api/quests/:id/generate-audio — קריינות עברית On-Demand (Gemini TTS) ב-SSE ── */
+imagesRouter.post('/:id/generate-audio', requireCreator, rateLimitByUser('generate-audio', GENERATE_PER_MIN), async (req, res, next) => {
+  try {
+    const { regenerateAll } = (req.body ?? {}) as { regenerateAll?: boolean }
+
+    const { data: quest, error } = await supabaseAdmin
+      .from('quests')
+      .select('id, game_data, created_by, anon_id')
+      .eq('id', req.params.id)
+      .single()
+
+    if (error || !quest?.game_data) throw new AppError(404, 'שיעור לא נמצא')
+    await ensureQuestAccess(req, quest as { created_by?: string | null; anon_id?: string | null })
+
+    const gameData = quest.game_data as GameDataRef
+    const uniq = regenerateAll ? `_${uniqueSuffix()}` : ''
+
+    interface AudioTask { sceneId: string; text: string; toneHint?: string; publicId: string }
+    const tasks: AudioTask[] = []
+
+    const buildSpoken = (narrative?: string, dialog?: string) =>
+      [narrative?.trim(), dialog?.trim()].filter(Boolean).join('. ')
+
+    for (const s of gameData.scenes) {
+      const text = buildSpoken(s.narrative, s.drHoloDialog)
+      if (text && (regenerateAll || !s.audioUrl)) {
+        tasks.push({ sceneId: s.id, text, toneHint: s.drHoloExpression, publicId: `audio_${s.id}${uniq}` })
+      }
+    }
+    if (gameData.endingGood) {
+      const text = [gameData.endingGood.narrative?.trim(), gameData.endingGood.drHoloDialog?.trim(), gameData.endingGood.takeaway?.trim()].filter(Boolean).join('. ')
+      if (text && (regenerateAll || !gameData.endingGood.audioUrl)) {
+        tasks.push({ sceneId: ENDING_SCENE_ID.good, text, toneHint: 'celebratory, proud and warm', publicId: `audio_ending_closed${uniq}` })
+      }
+    }
+    if (gameData.endingBad) {
+      const text = buildSpoken(gameData.endingBad.narrative, gameData.endingBad.drHoloDialog)
+      if (text && (regenerateAll || !gameData.endingBad.audioUrl)) {
+        tasks.push({ sceneId: ENDING_SCENE_ID.bad, text, toneHint: 'encouraging, hopeful and supportive', publicId: `audio_ending_open${uniq}` })
+      }
+    }
+
+    const total = tasks.length
+    if (total > 0) {
+      await chargePaid(req, 'audio', { units: total, questId: quest.id })
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream')
+    res.setHeader('Cache-Control', 'no-cache')
+    res.setHeader('Connection', 'keep-alive')
+    res.flushHeaders()
+
+    const send = (payload: unknown) => {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`)
+    }
+
+    send({ started: true, total })
+    if (total === 0) {
+      send({ done: true, completed: 0, total: 0, warnings: ['לכל הסצנות בשיעור כבר קיימת קריינות'] })
+      res.end()
+      return
+    }
+
+    const folder = `holoacademy/${quest.id}`
+    let completed = 0
+    const warnings: string[] = []
+    const produced: ProducedAudio[] = []
+
+    await runPool(
+      tasks.map((task) => async () => {
+        try {
+          const { wavBuffer, durationSec } = await synthesizeHebrewNarration({
+            text: task.text,
+            toneHint: task.toneHint,
+            usage: { questId: quest.id },
+          })
+          const audioUrl = await uploadAudioBuffer(wavBuffer, folder, task.publicId, 'audio/wav')
+          produced.push({ sceneId: task.sceneId, url: audioUrl })
+          completed++
+          send({ sceneId: task.sceneId, audioUrl, durationSec, completed, total })
+        } catch (err) {
+          completed++
+          const msg = err instanceof Error ? err.message : String(err)
+          warnings.push(`קריינות לסצנה ${task.sceneId} נכשלה: ${msg}`)
+          send({ sceneId: task.sceneId, failed: true, completed, total })
+        }
+      }),
+      2,
+    )
+
+    const saveErr = await saveAudioUrlsFresh(quest.id, produced)
+    if (saveErr) warnings.push(saveErr)
+
+    send({ done: true, completed, total, warnings })
+    res.end()
+  } catch (err) {
     if (res.headersSent) {
       res.write(`data: ${JSON.stringify({ error: err instanceof Error ? err.message : 'שגיאה' })}\n\n`)
       res.end()

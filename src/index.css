@@ -254,12 +254,18 @@ html[data-launch] .home4-panel.shome-panel > :nth-child(6) { view-transition-nam
 html[data-launch] .home4-panel.shome-panel > :nth-child(7) { view-transition-name: launch-spanel-7; }
 html[data-launch] .holo-side-panel > :nth-child(1) { view-transition-name: launch-gpanel-1; }
 html[data-launch] .holo-side-panel > :nth-child(2) { view-transition-name: launch-gpanel-2; }
+html[data-launch] .holo-side-panel > :nth-child(3) { view-transition-name: launch-gpanel-3; }
 html[data-launch] [data-end-screen] > .holo-panel > :nth-child(1) { view-transition-name: launch-epanel-1; }
 html[data-launch] [data-end-screen] > .holo-panel > :nth-child(2) { view-transition-name: launch-epanel-2; }
 html[data-launch] [data-end-screen] > .holo-panel > :nth-child(3) { view-transition-name: launch-epanel-3; }
 html[data-launch] [data-end-screen] > .holo-panel > :nth-child(4) { view-transition-name: launch-epanel-4; }
 html[data-launch] [data-end-screen] > .holo-panel > :nth-child(5) { view-transition-name: launch-epanel-5; }
 html[data-launch] [data-end-screen] > .holo-panel > :nth-child(6) { view-transition-name: launch-epanel-6; }
+html[data-launch] [data-end-screen] > .holo-panel > :nth-child(7) { view-transition-name: launch-epanel-7; }
+html[data-launch] [data-end-screen] > .holo-panel > :nth-child(8) { view-transition-name: launch-epanel-8; }
+html[data-launch] [data-end-screen] > .holo-panel > :nth-child(9) { view-transition-name: launch-epanel-9; }
+html[data-launch] [data-end-screen] > .holo-panel > :nth-child(10) { view-transition-name: launch-epanel-10; }
+html[data-launch] [data-end-screen] > .holo-panel > :nth-child(11) { view-transition-name: launch-epanel-11; }
 html[data-launch]::view-transition-group(launch-world),
 html[data-launch]::view-transition-group(launch-bar),
 html[data-launch]::view-transition-group(launch-panel),
@@ -426,6 +432,10 @@ html[data-launch]::view-transition-old(launch-bar):only-child { animation: launc
 .home4-strip-chips { list-style: none; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 8px; }
 .home4-strip-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 12px; border-radius: 9px; font-size: var(--fs-chip); font-weight: 600; white-space: nowrap; }
 .home4-strip-link { flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 28px; padding: 0; border: 0; background: none; cursor: pointer; font-family: inherit; font-size: var(--fs-chip); font-weight: 600; white-space: nowrap; }
+.home4-strip-actions { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 10px; }
+.home4-panel-links { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.home4-door--cta .home4-door-icon { background: var(--color-surface); color: var(--color-ink); }
+.home4-legal-bar { flex: 0 0 auto; position: relative; z-index: 2; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 14px; padding: 2px 16px 8px; font-size: 12px; color: var(--color-muted); }
 /* הבאנר התחתון: כותרת ושלושת השלבים */
 .home4-band { flex: 0 0 auto; box-sizing: border-box; width: 100%; padding: clamp(6px, 1.2vh, 14px) clamp(18px, 6vw, 110px) clamp(10px, 1.8vh, 20px); display: flex; flex-direction: column; align-items: stretch; gap: clamp(5px, 1vh, 12px); }
 .home4-band-title { margin: 0; text-align: center; font-size: clamp(17px, 1.5vw, 25px); font-weight: 800; color: var(--color-machine-deep); line-height: 1.25; text-wrap: balance; }
@@ -628,6 +638,139 @@ html.holo-playing body { overflow-y: auto; }
    מחוץ למסך. לכן הכרום (מסגרת ציאן, זוהר, רקע) עבר לחלון עצמו, שגובהו קבוע,
    והתוכן פשוט גולל בתוכו. */
 .holo-side-panel > * { width: 100%; }
+/* ── כותרת ההקראה הקולית בראש תיבת הטקסט (רק בשיעורים עם קריינות) ──
+   יושבת מעל .holo-text-area (flex: 0 0 auto) כדי שמדידת חלוקת העמודים (useScenePages) תתחשב בה בדיוק,
+   ועם z-index גבוה משכבת הדילוג כדי שאפשר יהיה להדליק/לכבות בכל רגע. */
+.holo-narration-header {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 25;
+  width: 100%;
+  padding-bottom: 10px;
+  margin-bottom: 6px;
+  border-bottom: 2px solid var(--color-line);
+  display: flex;
+  align-items: center;
+}
+.holo-narration-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.holo-narration-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.holo-narration-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border: 1.5px solid var(--color-ink);
+  flex-shrink: 0;
+}
+.holo-narration-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-muted);
+}
+.holo-narration-btn.is-selected .holo-narration-state {
+  background: var(--color-action);
+  color: var(--color-ink);
+  border-color: var(--color-surface);
+}
+.holo-narration-btn.is-selected .holo-narration-dot {
+  background: var(--color-human);
+}
+/* הנפשה עדינה לקווי גל הקול בתוך האייקון בזמן השמעה פעילה */
+.holo-voice-bar { transform-box: fill-box; transform-origin: center; }
+.holo-narration-btn.is-playing .holo-voice-bar--1 { animation: holo-voice-pulse 1.1s ease-in-out infinite; }
+.holo-narration-btn.is-playing .holo-voice-bar--2 { animation: holo-voice-pulse 1.1s ease-in-out 0.18s infinite; }
+.holo-narration-btn.is-playing .holo-voice-bar--3 { animation: holo-voice-pulse 1.1s ease-in-out 0.36s infinite; }
+@keyframes holo-voice-pulse { 0%, 100% { transform: scaleY(0.65); } 50% { transform: scaleY(1.22); } }
+@media (prefers-reduced-motion: reduce) {
+  .holo-narration-btn.is-playing .holo-voice-bar { animation: none; }
+}
+/* ── בועת דיבור של ד"ר הולו בתוך תיבת הטקסט (במקום "ד״ר הולו אומר:") ──
+   רקע לילך בהיר של המכונה, מסגרת דיו 2px, צל קשיח, כיתוב קטן "ד״ר הולו" בראשה,
+   וזנב בועה קומיקסי בשמאל (פונה אל עמוד התמונה / המעבדה) בתוך השוליים כך שלא נחתך. */
+.holo-speech-bubble {
+  position: relative;
+  width: calc(100% - 10px);
+  box-sizing: border-box;
+  margin-top: 12px;
+  margin-inline-end: 10px;
+  padding: 8px 12px 9px;
+  border-radius: 14px;
+  background: var(--color-machine-tint);
+  border: 2px solid var(--color-ink);
+  box-shadow: 2px 2px 0 var(--color-ink);
+  color: var(--color-ink);
+  text-align: start;
+}
+.holo-speech-bubble:first-child { margin-top: 2px; }
+.holo-speech-bubble::before,
+.holo-speech-bubble::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  clip-path: polygon(100% 0, 0 50%, 100% 100%);
+}
+.holo-speech-bubble::before {
+  width: 10px;
+  height: 12px;
+  inset-inline-end: -10px;
+  top: 14px;
+  background: var(--color-ink);
+}
+.holo-speech-bubble::after {
+  width: 8px;
+  height: 8px;
+  inset-inline-end: -7px;
+  top: 16px;
+  background: var(--color-machine-tint);
+}
+.holo-speech-bubble__head {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 4px;
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--color-machine-deep);
+}
+.holo-speech-bubble__text {
+  margin: 0;
+  color: var(--color-ink);
+  white-space: pre-line;
+}
+.holo-speech-bubble--compact {
+  width: calc(100% - 8px);
+  margin-top: 2px;
+  margin-inline-end: 8px;
+  padding: 7px 11px 8px;
+}
+.holo-speech-bubble--compact .holo-speech-bubble__text {
+  font-size: 14.5px;
+  line-height: 1.48;
+}
 /* ── אזור הטקסט: גובה קבוע, **בלי גלילה לעולם** ──
    כלל "אורך טקסט לתלמיד" (CLAUDE.md): טקסט שלא נכנס בגובה התיבה לא גולל — הוא מתחלק לעמודים
    (useScenePages) עם "המשך ›". הגופן לא מוקטן. overflow:hidden רק כרשת ביטחון ויזואלית. */
@@ -841,6 +984,58 @@ html.holo-playing body { overflow-y: auto; }
   .cf input[type=range]::-webkit-slider-thumb { margin-top: 0; }
 }
 
+/* ── טלפון לאורך (≤767px portrait): תמונה למעלה וטקסט/כפתורים למטה ───────────
+   מאפשר לפתוח שיעור ישר מקישור וואטסאפ גם כשנעילת הסיבוב דלוקה.
+   כשנפתח אתגר או מסך בחירות (data-stage-active), הבמה מתרחבת למלוא הגובה הפנוי. */
+@media (max-width: 767px) and (orientation: portrait) {
+  html.holo-playing { font-size: 100%; }
+
+  .holo-playing .holo-scene-band {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .holo-playing .holo-image-page {
+    flex: 0 0 36dvh;
+    min-height: 185px;
+    max-height: 40dvh;
+    width: 100%;
+  }
+  .holo-playing .holo-side-panel {
+    flex: 1 1 auto;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    border-inline-end: none;
+    border-top: 3px solid var(--color-ink);
+    padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom));
+  }
+  .holo-playing .holo-scene-band[data-stage-active] .holo-image-page {
+    flex: 1 1 auto;
+    max-height: none;
+    min-height: 0;
+  }
+  .holo-playing .holo-scene-band[data-stage-active] .holo-side-panel {
+    display: none;
+  }
+  .holo-playing .holo-stage {
+    padding: 0.75rem;
+    overflow-y: auto;
+    align-items: flex-start;
+  }
+  .holo-playing .holo-stage .holo-panel {
+    max-height: none;
+  }
+  .holo-playing .holo-speech-bubble {
+    width: 100%;
+    margin-inline-start: 0;
+  }
+  .holo-playing .holo-speech-bubble::before,
+  .holo-playing .holo-speech-bubble::after {
+    display: none;
+  }
+  .holo-playing .holo-hud-gems { --hud-gem: 1.35rem; }
+}
+
 /* ── מסך נמוך (≤500px גובה) — טלפון לרוחב ─────────────────────────────────
    קריטי: ברוחב ה**רוחב** הוא 667-844px, כלומר גדול מ-480 — הבלוק שלמעלה
    *אינו* חל, וה-144% היה חוזר לתוקפו על גובה של 375px בלבד. כאן הגובה הוא
@@ -874,6 +1069,11 @@ html.holo-playing body { overflow-y: auto; }
      מלוא הגובה הפנוי בין הסרגלים, ומה שגולש נגלל בתוך האלמנט עצמו — כך אף
      אתגר לא נדחף מתחת ל-HUD. */
   .holo-side-panel { padding: 0.5rem 0.75rem max(0.4rem, env(safe-area-inset-bottom)); padding-inline-start: max(0.75rem, env(safe-area-inset-right)); }
+  .holo-narration-header { padding-bottom: 6px; margin-bottom: 4px; }
+  .holo-narration-btn { padding: 4px 10px; font-size: 14px; }
+  .holo-narration-state { font-size: 11px; padding: 1px 7px; }
+  .holo-speech-bubble { margin-top: 7px; padding: 6px 10px 7px; }
+  .holo-speech-bubble__head { font-size: 11px; margin-bottom: 2px; }
 
   /* בחירה מרובה במרכז על גובה ~390px: רשימה אנכית של 4 תשובות בעברית לא
      נכנסת בלי גלילה. פריסת 2×2 מנצלת את הרוחב שיש במקום הגובה שאין. */
@@ -988,8 +1188,8 @@ body {
 .holo-button { --btn-wash: color-mix(in srgb, var(--color-surface) 55%, transparent); }
 .holo-button.is-selected, .holo-button[aria-pressed="true"], .holo-button[aria-selected="true"],
 .holo-button.is-correct, .holo-button.is-wrong { --btn-wash: color-mix(in srgb, var(--color-surface) 20%, transparent); }
-/* redesign-allow: שכבת הדגשה בצבע ההפוך לצבע הטקסט, מחושבת מהטוקן */
-.holo-button--subject { --btn-wash: rgb(from var(--btn-ink) calc(255 - r) calc(255 - g) calc(255 - b) / 0.24); }
+/* שכבת הדגשה בהירה (זהה לשאר כפתורי holo-button) מעל רקע התכלת */
+.holo-button--subject { --btn-wash: color-mix(in srgb, var(--color-surface) 55%, transparent); }
 .holo-button--subject.is-selected, .holo-button--subject[aria-pressed="true"] { --btn-wash: color-mix(in srgb, var(--color-surface) 20%, transparent); }
 @media (hover: hover) {
   .holo-button:hover:not(:disabled):not([aria-disabled="true"]):not(:active):not(.is-pressed) {
@@ -1003,19 +1203,70 @@ body {
 /* כפתור קטן (שורת כלים, תג לחיץ) */
 .holo-button--sm { padding: 0.3rem 0.8rem; border-width: 2px; box-shadow: 2px 2px 0 var(--color-ink); }
 .holo-button--sm:active:not(:disabled):not([aria-disabled="true"]) { transform: translate(2px, 2px); box-shadow: none; }
-/* כפתור בחירת מקצוע: נושא את צבע המקצוע (--btn-fill) ואת צבע הטקסט שעובר עליו ניגודיות (--btn-ink).
-   שם המקצוע כתוב על הכפתור, כך שהצבע לא מופיע לבד. נבחר: רקע דיו וטקסט לבן, והצבע נשאר בנקודה שלצד השם. */
-.holo-button--subject { background: var(--btn-fill); color: var(--btn-ink); display: inline-flex; align-items: center; gap: 6px; }
-.holo-button--subject:active:not(:disabled):not([aria-disabled="true"]) { background: var(--btn-fill); }
+/* כפתור בחירת מקצוע: בועת טקסט קבועה בתכלת של הטאבים וכפתורי החידות (--color-action) וטקסט בדיו,
+   מוקפת מסגרת עבה בצבע המקצוע (--btn-fill), בלי קפיצות בין טקסט שחור ללבן. נבחר: רקע דיו וטקסט לבן עם ✓ והמסגרת הצבעונית נשארת. */
+.holo-button--subject { background: var(--color-action); color: var(--color-ink); border: 4px solid var(--btn-fill); display: inline-flex; align-items: center; gap: 6px; }
+.holo-button--subject:active:not(:disabled):not([aria-disabled="true"]) { background: var(--color-action-pressed); }
 .holo-button--subject.is-selected,
-.holo-button--subject[aria-pressed="true"] { background: var(--color-ink); color: var(--color-surface); }
-/* הכפתור הראשי של מסך (לבקשת המשתמש: "צור שיעור" באולפן היצירה בכתום): מילוי כתום עם טקסט דיו.
-   כפתור אחד במסך לכל היותר. כשהוא לא זמין הוא אפור כמו כל כפתור. */
-.holo-button--main:not(:disabled):not([aria-disabled="true"]) { background: var(--color-human); }
+.holo-button--subject[aria-pressed="true"] { background: var(--color-ink); color: var(--color-surface); border-color: var(--btn-fill); }
+.holo-button--subject.is-selected:active:not(:disabled):not([aria-disabled="true"]),
+.holo-button--subject[aria-pressed="true"]:active:not(:disabled):not([aria-disabled="true"]) { background: var(--color-ink); }
+/* הכפתור הראשי של מסך ("צור שיעור" באולפן היצירה, "נסה שיעור" במסך העריכה): מילוי כתום עם טקסט דיו,
+   שכבת ברק עליונה עדינה (::before) והשתקפות אלכסונית כפולה חולפת (::after) מאחורי הטקסט (isolation + z-index:-1).
+   כשהוא לא זמין הוא אפור ושקט כמו כל כפתור. */
+.holo-button--main:not(:disabled):not([aria-disabled="true"]) {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--color-human);
+}
+.holo-button--main:not(:disabled):not([aria-disabled="true"])::before {
+  content: '';
+  position: absolute;
+  inset: 3px 5px auto 5px;
+  height: 40%;
+  border-radius: 7px 7px 5px 5px;
+  background: color-mix(in srgb, var(--color-surface) 28%, transparent);
+  pointer-events: none;
+  z-index: -1;
+  transition: background-color 0.16s ease;
+}
+.holo-button--main:not(:disabled):not([aria-disabled="true"])::after {
+  content: '';
+  position: absolute;
+  top: -30%;
+  bottom: -30%;
+  left: 118%;
+  width: 34px;
+  background: color-mix(in srgb, var(--color-surface) 42%, transparent);
+  box-shadow: 44px 0 0 0 color-mix(in srgb, var(--color-surface) 24%, transparent);
+  transform: skewX(-24deg);
+  pointer-events: none;
+  z-index: -1;
+  animation: main-sheen-idle 5.7s cubic-bezier(.25, .6, .3, 1) infinite;
+}
+@media (hover: hover) {
+  .holo-button--main:hover:not(:disabled):not([aria-disabled="true"]):not(:active):not(.is-pressed)::before {
+    background: color-mix(in srgb, var(--color-surface) 40%, transparent);
+  }
+  .holo-button--main:hover:not(:disabled):not([aria-disabled="true"]):not(:active):not(.is-pressed)::after {
+    animation: main-sheen-hover 0.85s cubic-bezier(.22, .68, .3, 1) 1;
+  }
+}
 .holo-button--main:active:not(:disabled):not([aria-disabled="true"]) { background: var(--color-human-soft); }
-.holo-button--subject > .holo-subject-dot { display: none; width: .8em; height: .8em; border-radius: 50%; background: var(--btn-fill); border: 2px solid var(--color-surface); flex-shrink: 0; }
-.holo-button--subject.is-selected > .holo-subject-dot,
-.holo-button--subject[aria-pressed="true"] > .holo-subject-dot { display: inline-block; }
+@keyframes main-sheen-idle {
+  0%, 74% { left: 118%; }
+  100% { left: -38%; }
+}
+@keyframes main-sheen-hover {
+  0% { left: 118%; }
+  100% { left: -38%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .holo-button--main::after { animation: none !important; opacity: 0; }
+}
+/* המסגרת העבה כבר נושאת את צבע המקצוע גם במצב נבחר — הנקודה נשארת מוסתרת כדי שהכפתור לא יקפוץ ברוחב */
+.holo-button--subject > .holo-subject-dot { display: none; }
 .holo-button:focus-visible { outline: 3px solid var(--color-machine-deep); outline-offset: 3px; }
 
 /* ניווט וקישורים: בדיו, לא בתכלת */

@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS subjects (
 );
 ALTER TABLE subjects ENABLE ROW LEVEL SECURITY;
 
--- 15 שורות. הרשימה זהה ל-src/shared/lib/subjects.ts (מקור יחיד בקוד; נבדק בטסט).
+-- 16 שורות. הרשימה זהה ל-src/shared/lib/subjects.ts (מקור יחיד בקוד; נבדק בטסט).
 -- "תנ״ך" באותיות גרשיים עבריות (U+05F4) — כמו המחרוזות הקיימות ב-DB.
 INSERT INTO subjects (code, name_he, sort_order) VALUES
   ('hebrew',     'עברית',      1),
@@ -44,7 +44,8 @@ INSERT INTO subjects (code, name_he, sort_order) VALUES
   ('pe',         'חינוך גופני', 12),
   ('arabic',     'ערבית',      13),
   ('french',     'צרפתית',     14),
-  ('other',      'אחר/שונה',   15)
+  ('computers',  'מחשבים',     15),
+  ('other',      'אחר/שונה',   16)
 ON CONFLICT (code) DO NOTHING;
 
 -- טבלת מיפוי מפורשת מהמחרוזות ההיסטוריות. מחרוזת שאינה כאן → subject_id נשאר NULL ("לא סווג").
@@ -70,8 +71,10 @@ INSERT INTO subject_legacy_map (legacy_name, subject_code) VALUES
   ('חינוך גופני', 'pe'),
   ('ערבית', 'arabic'),
   ('צרפתית', 'french'),
+  ('מחשבים', 'computers'),
   ('אחר', 'other'),
-  ('אחר/שונה', 'other')
+  ('אחר/שונה', 'other'),
+  ('לא סווג', 'other')
 ON CONFLICT (legacy_name) DO NOTHING;
 
 ALTER TABLE quests ADD COLUMN IF NOT EXISTS subject_id uuid REFERENCES subjects(id);

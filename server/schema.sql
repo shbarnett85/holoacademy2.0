@@ -16,15 +16,10 @@ CREATE INDEX IF NOT EXISTS idx_users_is_active   ON users(is_active);
 CREATE INDEX IF NOT EXISTS idx_schools_is_active ON schools(is_active);
 CREATE INDEX IF NOT EXISTS idx_classes_is_active ON classes(is_active);
 
--- 3) RLS — סינון מושבתים כברירת מחדל.
--- הערה חשובה: כל גישת ה-DB באפליקציה עוברת דרך השרת עם service_role ש*עוקף* RLS,
--- ולכן האכיפה המעשית של is_active נעשית ב-queries בשרת (ראו staffAuth.ts ו-auth.ts).
--- המדיניות כאן היא הגנת-עומק לגישה ישירה (anon/authenticated). התאם לשמות המדיניות
--- הקיימים אצלך אם יש. הפוליסי הבא מסתיר משתמשים מושבתים מקריאה ציבורית:
+-- 3) RLS — הגנה על טבלת users: כל גישת האפליקציה עוברת דרך השרת עם service_role
+-- (שעוקף RLS). אין לאפשר קריאה ציבורית (anon) לטבלת users שמכילה שמות וקודי PIN.
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "users_public_select_active" ON users;
-CREATE POLICY "users_public_select_active" ON users
-  FOR SELECT TO anon, authenticated
-  USING (is_active = true);
 
 -- בתי ספר מושבתים מוסתרים מקריאה ציבורית:
 DROP POLICY IF EXISTS "schools_public_select_active" ON schools;

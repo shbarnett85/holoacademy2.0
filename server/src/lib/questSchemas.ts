@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { labMoodsOf } from '../../../src/shared/lib/holoMoods.js'
-import { isSubjectCode } from '../../../src/shared/lib/subjects.js'
+import { isSubjectCode, MAX_LESSON_SUBJECTS } from '../../../src/shared/lib/subjects.js'
 import { LESSON_TITLE_MAX, LESSON_CONTENT_MAX, LESSON_LENGTH_MAX, TITLE_TOO_LONG, CONTENT_TOO_LONG } from '../../../src/shared/lib/lessonLimits.js'
 
 /* ── סכמות zod לולידציה של ה-GameData המוחזר מ-Claude ── */
@@ -87,6 +87,7 @@ const sceneSchema = z.object({
   narrative: z.string().optional(),
   imagePrompt: z.string().optional(),
   imageUrl: z.string().optional(),
+  audioUrl: z.string().optional(),
   /* דיאלוג ד"ר הולו בסצנה (טקסט מדובר המוצג לתלמיד) */
   drHoloDialog: z.string().optional(),
   /* הבעת הפנים של ד"ר הולו בסצנה זו — תואמת לטון הנרטיב (רק כשהוא מופיע ויזואלית) */
@@ -99,16 +100,33 @@ const sceneSchema = z.object({
   nextSceneId: z.string().nullable().optional(),
 })
 
-/* סצנת סיום במעבדה — טובה/מעודדת. תמונת סיום ייעודית (שונה מסצנת הפתיחה),
-   עם הבעת פנים התואמת לסוג הסיום (חוגג / קודר). */
+/* סצנת סיום במעבדה — הסיפור נסגר / הסיפור נשאר פתוח.
+   ב-"endingGood" (שלושה גבישים ומעלה) שדה takeaway מחזיק מוסר השכל / משפט מסכם מעורר מחשבה. */
 const endingSchema = z.object({
   title: z.string().min(1),
   narrative: z.string().min(1),
   drHoloDialog: z.string().optional(),
+  takeaway: z.string().optional(),
   imagePrompt: z.string().optional(),
   imageUrl: z.string().optional(),
+  audioUrl: z.string().optional(),
   drHoloExpression: z.string().optional(),
 })
+
+/* ולידציה לשחזור סנאפשוט (PATCH /:id/restore): מאמתת את מבנה הסצנות, החידות והסיומים
+   תוך שימור שדות-מטא שהוזרקו בזמן ריצה (factCheck, genMeta, readingScale, narration וכו'). */
+export const restoreGameDataSchema = z
+  .object({
+    scenes: z.array(sceneSchema.passthrough()).min(1).max(30),
+    entrySceneId: z.string().min(1),
+    isHistorical: z.boolean().optional(),
+    endingGood: endingSchema.passthrough().optional(),
+    endingBad: endingSchema.passthrough().optional(),
+    holoMoods: z.unknown().optional(),
+    cover: z.object({ imagePrompt: z.string().optional(), imageUrl: z.string().optional() }).passthrough().optional(),
+    subjectCodes: z.array(z.string()).optional(),
+  })
+  .passthrough()
 
 export const gameDataSchema = z
   .object({
@@ -122,6 +140,8 @@ export const gameDataSchema = z
     holoMoods: z.unknown().optional(),
     /* תמונת העטיפה של השיעור (lib/lessonCover.ts): נוצרת עם שאר התמונות, ולא בפרומפט היצירה */
     cover: z.object({ imagePrompt: z.string().optional(), imageUrl: z.string().optional() }).optional(),
+    /* מקצועות השיעור (רב-תחומי) — הראשון הוא המקצוע הראשי (subject_id) */
+    subjectCodes: z.array(z.string()).optional(),
   })
   .superRefine((data, ctx) => {
     const add = (message: string) => ctx.addIssue({ code: 'custom', message })
@@ -252,8 +272,10 @@ export const generateRequestSchema = z.object({
   includeDrHolo: z.boolean().optional(),
   artStyle: z.string().optional(),
   questType: z.string().optional(),
-  /* מקצוע — שדה חובה (קוד מהרשימה המשותפת). משפיע על הפרומפט ועל סיווג ההדמיה. */
+  /* מקצוע ראשי — שדה חובה (קוד מהרשימה המשותפת). משפיע על הפרומפט ועל סיווג השיעור. */
   subjectCode: z.string({ error: 'יש לבחור מקצוע' }).refine(isSubjectCode, 'יש לבחור מקצוע מהרשימה'),
+  /* בחירה מרובה של מקצועות (רב-תחומי, עד 3) — הראשון הוא המקצוע הראשי */
+  subjectCodes: z.array(z.string().refine(isSubjectCode, 'יש לבחור מקצוע מהרשימה')).min(1).max(MAX_LESSON_SUBJECTS).optional(),
   /* legacy — מחרוזת חופשית מקליינטים ישנים; מתעלמים (לא מנחשים מקצוע ממנה) */
   subject: z.string().optional(),
   /* פנייה לתלמיד: תמיד לשון רבים. קליינטים ישנים עוד עשויים לשלוח male/female — מתעלמים ומכריחים plural. */
@@ -548,9 +570,10 @@ export function lintDetachedClitics(gameData: GameData): { sceneId: string; prob
     check(sc.id, 'explanationIncorrect', sc.puzzle?.explanationIncorrect)
     for (const q of sc.puzzle?.questions ?? []) check(sc.id, 'quiz', q.question)
   }
-  const gd = gameData as unknown as { endingGood?: { narrative?: string; drHoloDialog?: string }; endingBad?: { narrative?: string; drHoloDialog?: string } }
+  const gd = gameData as unknown as { endingGood?: { narrative?: string; drHoloDialog?: string; takeaway?: string }; endingBad?: { narrative?: string; drHoloDialog?: string } }
   check('__endingGood__', 'narrative', gd.endingGood?.narrative)
   check('__endingGood__', 'dialog', gd.endingGood?.drHoloDialog)
+  check('__endingGood__', 'takeaway', gd.endingGood?.takeaway)
   check('__endingBad__', 'narrative', gd.endingBad?.narrative)
   check('__endingBad__', 'dialog', gd.endingBad?.drHoloDialog)
   return out
@@ -619,9 +642,10 @@ export function lintHighRegister(gameData: GameData, level = 10): { sceneId: str
     check(sc.id, sc.puzzle?.explanationIncorrect)
     for (const q of sc.puzzle?.questions ?? []) check(sc.id, q.question)
   }
-  const gd = gameData as unknown as { endingGood?: { narrative?: string; drHoloDialog?: string }; endingBad?: { narrative?: string; drHoloDialog?: string } }
+  const gd = gameData as unknown as { endingGood?: { narrative?: string; drHoloDialog?: string; takeaway?: string }; endingBad?: { narrative?: string; drHoloDialog?: string } }
   check('__endingGood__', gd.endingGood?.narrative)
   check('__endingGood__', gd.endingGood?.drHoloDialog)
+  check('__endingGood__', gd.endingGood?.takeaway)
   check('__endingBad__', gd.endingBad?.narrative)
   check('__endingBad__', gd.endingBad?.drHoloDialog)
   return out
@@ -631,21 +655,149 @@ export function lintHighRegister(gameData: GameData, level = 10): { sceneId: str
 function walkStudentText(gameData: GameData, cb: (sceneId: string, field: string, text: string) => void): void {
   const emit = (sceneId: string, field: string, text?: string) => { if (text) cb(sceneId, field, text) }
   for (const sc of gameData.scenes) {
+    emit(sc.id, 'title', sc.title)
     emit(sc.id, 'narrative', sc.narrative)
     emit(sc.id, 'dialog', sc.drHoloDialog)
     emit(sc.id, 'question', sc.puzzle?.question)
     emit(sc.id, 'explanation', sc.puzzle?.explanationCorrect)
     emit(sc.id, 'explanation', sc.puzzle?.explanationIncorrect)
     emit(sc.id, 'explanation', sc.puzzle?.retryHint)
-    for (const q of sc.puzzle?.questions ?? []) emit(sc.id, 'quiz', q.question)
+    emit(sc.id, 'sentence', sc.puzzle?.sentence)
+    emit(sc.id, 'situation', sc.puzzle?.situation)
+    for (const q of sc.puzzle?.questions ?? []) {
+      emit(sc.id, 'quiz', q.question)
+      for (const opt of q.options ?? []) emit(sc.id, 'option', opt)
+      emit(sc.id, 'explanation', q.explanationCorrect)
+      emit(sc.id, 'explanation', q.explanationIncorrect)
+    }
     for (const c of sc.puzzle?.choices ?? []) emit(sc.id, 'option', c.text)
     for (const pr of sc.puzzle?.pairs ?? []) { emit(sc.id, 'pair', pr.a); emit(sc.id, 'pair', pr.b) }
+    for (const it of sc.puzzle?.items ?? []) emit(sc.id, 'item', it.text)
+    for (const mc of sc.puzzle?.moralChoices ?? []) { emit(sc.id, 'option', mc.text); emit(sc.id, 'explanation', mc.consequence) }
+    if (sc.collectableItem?.name) emit(sc.id, 'item', sc.collectableItem.name)
+    for (const nav of sc.choices ?? []) { emit(sc.id, 'option', nav.text); emit(sc.id, 'dialog', nav.unlockText) }
   }
-  const gd = gameData as unknown as { endingGood?: { narrative?: string; drHoloDialog?: string }; endingBad?: { narrative?: string; drHoloDialog?: string } }
+  const gd = gameData as unknown as { endingGood?: { title?: string; narrative?: string; drHoloDialog?: string; takeaway?: string }; endingBad?: { title?: string; narrative?: string; drHoloDialog?: string } }
+  emit('__endingGood__', 'title', gd.endingGood?.title)
   emit('__endingGood__', 'narrative', gd.endingGood?.narrative)
   emit('__endingGood__', 'dialog', gd.endingGood?.drHoloDialog)
+  emit('__endingGood__', 'takeaway', gd.endingGood?.takeaway)
+  emit('__endingBad__', 'title', gd.endingBad?.title)
   emit('__endingBad__', 'narrative', gd.endingBad?.narrative)
   emit('__endingBad__', 'dialog', gd.endingBad?.drHoloDialog)
+}
+
+/* זיהוי ותיקון ממוקד של דליפות כתב זר (ערבית/יוונית/קירילית/אסייתית) בתוך מילים עבריות */
+export const FOREIGN_SCRIPT_CHAR_RE = /[\u0370-\u04FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u3040-\u9FFF]/
+const FOREIGN_MIXED_WORD_RE =
+  /[א-ת\u0591-\u05C7\u0370-\u04FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u3040-\u9FFF]*(?:[א-ת][\u0591-\u05C7]*[\u0370-\u04FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u3040-\u9FFF]|[\u0370-\u04FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u3040-\u9FFF][\u0591-\u05C7]*[א-ת])[א-ת\u0591-\u05C7\u0370-\u04FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u3040-\u9FFF]*/g
+
+export interface ForeignWordOccurrence {
+  word: string
+  context: string
+  sceneIds: string[]
+}
+
+export function findForeignScriptWords(gameData: GameData): ForeignWordOccurrence[] {
+  const byWord = new Map<string, ForeignWordOccurrence>()
+  walkStudentText(gameData, (sceneId, _field, text) => {
+    FOREIGN_MIXED_WORD_RE.lastIndex = 0
+    let m: RegExpExecArray | null
+    while ((m = FOREIGN_MIXED_WORD_RE.exec(text)) !== null) {
+      const word = m[0]
+      const existing = byWord.get(word)
+      if (existing) {
+        if (!existing.sceneIds.includes(sceneId)) existing.sceneIds.push(sceneId)
+      } else {
+        const ctx = text.slice(Math.max(0, m.index - 28), m.index + word.length + 28).replace(/\s+/g, ' ').trim()
+        byWord.set(word, { word, context: ctx, sceneIds: [sceneId] })
+      }
+    }
+  })
+  return [...byWord.values()]
+}
+
+/* החלת מילון תיקונים { מילה_משובשת → מילה_עברית_תקינה } על כל שדות הטקסט של gameData.
+   מאמת דטרמיניסטית שכל החלפה מכילה עברית בלבד (אפס תווים זרים). מחזיר את מזהי הסצנות שעודכנו. */
+export function applyForeignWordReplacements(gameData: GameData, rawMap: Record<string, unknown>): string[] {
+  const valid: [string, string][] = []
+  for (const [bad, rawGood] of Object.entries(rawMap)) {
+    if (typeof rawGood !== 'string') continue
+    const good = rawGood.trim()
+    if (!bad || !good || good === bad) continue
+    if (FOREIGN_SCRIPT_CHAR_RE.test(good)) continue
+    if (!/[א-ת]/.test(good)) continue
+    if (good.length > bad.length * 2 + 8) continue
+    valid.push([bad, good])
+  }
+  if (valid.length === 0) return []
+  /* החלפת מילים ארוכות יותר קודם למניעת חפיפה חלקית */
+  valid.sort((a, b) => b[0].length - a[0].length)
+
+  const changedScenes = new Set<string>()
+  const fixStr = (sceneId: string, text?: string): string | undefined => {
+    if (!text) return text
+    let next = text
+    for (const [bad, good] of valid) {
+      if (next.includes(bad)) next = next.split(bad).join(good)
+    }
+    if (next !== text) changedScenes.add(sceneId)
+    return next
+  }
+
+  for (const sc of gameData.scenes) {
+    sc.title = fixStr(sc.id, sc.title) ?? sc.title
+    if (sc.narrative !== undefined) sc.narrative = fixStr(sc.id, sc.narrative)
+    if (sc.drHoloDialog !== undefined) sc.drHoloDialog = fixStr(sc.id, sc.drHoloDialog)
+    if (sc.collectableItem?.name) sc.collectableItem.name = fixStr(sc.id, sc.collectableItem.name) ?? sc.collectableItem.name
+    for (const nav of sc.choices ?? []) {
+      nav.text = fixStr(sc.id, nav.text) ?? nav.text
+      if (nav.unlockText !== undefined) nav.unlockText = fixStr(sc.id, nav.unlockText)
+    }
+    if (sc.puzzle) {
+      sc.puzzle.question = fixStr(sc.id, sc.puzzle.question) ?? sc.puzzle.question
+      if (sc.puzzle.explanationCorrect !== undefined) sc.puzzle.explanationCorrect = fixStr(sc.id, sc.puzzle.explanationCorrect)
+      if (sc.puzzle.explanationIncorrect !== undefined) sc.puzzle.explanationIncorrect = fixStr(sc.id, sc.puzzle.explanationIncorrect)
+      if (sc.puzzle.retryHint !== undefined) sc.puzzle.retryHint = fixStr(sc.id, sc.puzzle.retryHint)
+      if (sc.puzzle.sentence !== undefined) sc.puzzle.sentence = fixStr(sc.id, sc.puzzle.sentence)
+      if (sc.puzzle.situation !== undefined) sc.puzzle.situation = fixStr(sc.id, sc.puzzle.situation)
+      if (sc.puzzle.answer !== undefined) sc.puzzle.answer = fixStr(sc.id, sc.puzzle.answer)
+      if (sc.puzzle.answers) sc.puzzle.answers = sc.puzzle.answers.map((a) => fixStr(sc.id, a) ?? a)
+      if (sc.puzzle.wordBank) sc.puzzle.wordBank = sc.puzzle.wordBank.map((w) => fixStr(sc.id, w) ?? w)
+      for (const c of sc.puzzle.choices ?? []) c.text = fixStr(sc.id, c.text) ?? c.text
+      for (const pr of sc.puzzle.pairs ?? []) {
+        pr.a = fixStr(sc.id, pr.a) ?? pr.a
+        pr.b = fixStr(sc.id, pr.b) ?? pr.b
+      }
+      for (const it of sc.puzzle.items ?? []) it.text = fixStr(sc.id, it.text) ?? it.text
+      for (const mc of sc.puzzle.moralChoices ?? []) {
+        mc.text = fixStr(sc.id, mc.text) ?? mc.text
+        mc.consequence = fixStr(sc.id, mc.consequence) ?? mc.consequence
+      }
+      for (const q of sc.puzzle.questions ?? []) {
+        q.question = fixStr(sc.id, q.question) ?? q.question
+        q.options = q.options.map((o) => fixStr(sc.id, o) ?? o)
+        if (q.explanationCorrect !== undefined) q.explanationCorrect = fixStr(sc.id, q.explanationCorrect)
+        if (q.explanationIncorrect !== undefined) q.explanationIncorrect = fixStr(sc.id, q.explanationIncorrect)
+      }
+    }
+  }
+  const gd = gameData as unknown as {
+    endingGood?: { title?: string; narrative?: string; drHoloDialog?: string; takeaway?: string }
+    endingBad?: { title?: string; narrative?: string; drHoloDialog?: string }
+  }
+  if (gd.endingGood) {
+    if (gd.endingGood.title !== undefined) gd.endingGood.title = fixStr('__endingGood__', gd.endingGood.title)
+    if (gd.endingGood.narrative !== undefined) gd.endingGood.narrative = fixStr('__endingGood__', gd.endingGood.narrative)
+    if (gd.endingGood.drHoloDialog !== undefined) gd.endingGood.drHoloDialog = fixStr('__endingGood__', gd.endingGood.drHoloDialog)
+    if (gd.endingGood.takeaway !== undefined) gd.endingGood.takeaway = fixStr('__endingGood__', gd.endingGood.takeaway)
+  }
+  if (gd.endingBad) {
+    if (gd.endingBad.title !== undefined) gd.endingBad.title = fixStr('__endingBad__', gd.endingBad.title)
+    if (gd.endingBad.narrative !== undefined) gd.endingBad.narrative = fixStr('__endingBad__', gd.endingBad.narrative)
+    if (gd.endingBad.drHoloDialog !== undefined) gd.endingBad.drHoloDialog = fixStr('__endingBad__', gd.endingBad.drHoloDialog)
+  }
+  return [...changedScenes]
 }
 
 /* ── לינט שגיאות-ידועות (דטרמיניסטי, אפס-AI) ─────────────────────────────
@@ -667,6 +819,11 @@ const KNOWN_ERROR_PATTERNS: { re: RegExp; problem: string; correction: string }[
   { re: /השורה התחתונה היא/, problem: 'ביטוי-הכרזה קלישאתי ("השורה התחתונה היא") — אסור להכריז על תמצות', correction: 'מחק את הפתיח ואמור את המסקנה ישירות' },
   { re: /הנה למה זה חשוב לכ?ם?(?![א-ת])|הנה למה זה חשוב לך/, problem: 'ביטוי-הכרזה קלישאתי ("הנה למה זה חשוב לך/לכם") — אסור להכריז על רלוונטיות', correction: 'מחק את ההכרזה והראה את הרלוונטיות דרך דוגמה מחיי התלמיד' },
   { re: /הנה מה שאני רוצה שתזכ/, problem: 'ביטוי-הכרזה קלישאתי ("הנה מה שאני רוצה שתזכרו") — אסור להכריז על עיגון-זיכרון', correction: 'מחק את הפתיח ואמור את הנקודה שצריכה להישאר, ישירות' },
+  /* הבלעת מ׳ השימוש לפני מקום שמתחיל ב-מ׳ ("אות חדש מקדש עתיק" → "אות חדש ממקדש עתיק") */
+  { re: /(?<![א-ת])(?:אות|שידור|מסר|ממצא|קריאה|הודעה)\s+(?:(?:חדש|חדשה|מסתורי|מסתורית|דחוף|דחופה|עתיק|עתיקה)\s+)?מ(?:קדש|צרים|ערה|בצר|וזיאון|מלכה|עבדה|גדל|דבר|חנה|קום)(?![א-ת])/, problem: 'הבלעת מ׳ השימוש לפני מקום שמתחיל באות מ׳ (למשל "אות חדש מקדש" במקום "אות חדש ממקדש")', correction: 'הוסף את מ׳ השימוש לפני שם המקום (ממקדש / ממצרים / ממערה / ממבצר…)' },
+  /* דליפת כתב זר (ערבית/יוונית/קירילית/אסייתית) לתוך מילה עברית — תקלת טוקניזציה של מודל (למשל "תייְאוֹס" עם ي בערבית, או "האוסטρακיזמוס").
+     תופס רק תו זר שצמוד ישירות לאות עברית, כך שמילים ערביות שלמות בשיעורי ערבית או סמל π מבודד במתמטיקה לא מדוגלים. */
+  { re: /[א-ת][\u0370-\u04FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u3040-\u9FFF]|[\u0370-\u04FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u3040-\u9FFF][א-ת]/, problem: 'דליפת אות מכתב זר (ערבית/יוונית/קירילית/אסייתית) לתוך מילה עברית — תקן את המילה לאותיות עבריות בלבד', correction: 'כתוב את המילה באותיות עבריות תקינות בלבד (ללא תווים מכתב זר)' },
 ]
 
 export function lintKnownErrors(gameData: GameData): { sceneId: string; problem: string; correction?: string }[] {
@@ -681,6 +838,26 @@ export function lintKnownErrors(gameData: GameData): { sceneId: string; problem:
     }
   })
   return out
+}
+
+/* ריפוי עצלן ליצירת שיעור שנתקעה (למשל דיפלוי/ריסטרט שרת באמצע יצירה ברקע):
+   אם game_data עדיין { generating: true } יותר מ-6 דקות — מסמן genError ידידותי כדי שהמורה יוכל לנסות שוב. */
+export const STALE_GENERATION_MS = 6 * 60_000
+export function healStaleGeneration(
+  gameData: unknown,
+  maxAgeMs = STALE_GENERATION_MS,
+  now = Date.now(),
+  fallbackCreatedAt?: string | null,
+): boolean {
+  if (!gameData || typeof gameData !== 'object') return false
+  const gd = gameData as { generating?: unknown; startedAt?: unknown; genError?: unknown; scenes?: unknown }
+  if (gd.generating !== true || gd.genError || Array.isArray(gd.scenes)) return false
+  const rawStart = typeof gd.startedAt === 'string' ? gd.startedAt : fallbackCreatedAt
+  const startedMs = rawStart ? Date.parse(rawStart) : NaN
+  if (!Number.isFinite(startedMs) || now - startedMs < maxAgeMs) return false
+  delete gd.generating
+  gd.genError = 'יצירת השיעור נקטעה עקב עדכון מערכת — נסו ליצור שוב'
+  return true
 }
 
 /* ── לינט חזרתיות (דטרמיניסטי, חוצה-סצנות) ───────────────────────────────

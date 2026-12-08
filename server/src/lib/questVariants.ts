@@ -29,7 +29,7 @@ type LooseScene = {
   }
   choices?: { id: string; text: string }[]
 }
-type LooseEnding = { narrative?: string; drHoloDialog?: string }
+type LooseEnding = { narrative?: string; drHoloDialog?: string; takeaway?: string }
 
 /* איסוף שדות הטקסט הפונים לתלמיד לכדי מפת key→text */
 function collectAddressText(gd: GameData): Record<string, string> {
@@ -54,7 +54,7 @@ function collectAddressText(gd: GameData): Record<string, string> {
   }
   const eg = (gd as unknown as { endingGood?: LooseEnding }).endingGood
   const eb = (gd as unknown as { endingBad?: LooseEnding }).endingBad
-  put('end:good:narrative', eg?.narrative); put('end:good:dlg', eg?.drHoloDialog)
+  put('end:good:narrative', eg?.narrative); put('end:good:dlg', eg?.drHoloDialog); put('end:good:takeaway', eg?.takeaway)
   put('end:bad:narrative', eb?.narrative); put('end:bad:dlg', eb?.drHoloDialog)
   return out
 }
@@ -81,7 +81,7 @@ function applyAddressText(gd: GameData, rew: Record<string, string>): void {
   }
   const eg = (gd as unknown as { endingGood?: LooseEnding }).endingGood
   const eb = (gd as unknown as { endingBad?: LooseEnding }).endingBad
-  if (eg) { const n = str('end:good:narrative'); if (n) eg.narrative = n; const d = str('end:good:dlg'); if (d) eg.drHoloDialog = d }
+  if (eg) { const n = str('end:good:narrative'); if (n) eg.narrative = n; const d = str('end:good:dlg'); if (d) eg.drHoloDialog = d; const tw = str('end:good:takeaway'); if (tw) eg.takeaway = tw }
   if (eb) { const n = str('end:bad:narrative'); if (n) eb.narrative = n; const d = str('end:bad:dlg'); if (d) eb.drHoloDialog = d }
 }
 
@@ -122,7 +122,7 @@ function collectVariantText(gd: GameData, opts: { puzzles?: boolean } = {}): Rec
   }
   const eg = (gd as unknown as { endingGood?: LooseEnding }).endingGood
   const eb = (gd as unknown as { endingBad?: LooseEnding }).endingBad
-  put('end:good:narrative', eg?.narrative); put('end:good:dlg', eg?.drHoloDialog)
+  put('end:good:narrative', eg?.narrative); put('end:good:dlg', eg?.drHoloDialog); put('end:good:takeaway', eg?.takeaway)
   put('end:bad:narrative', eb?.narrative); put('end:bad:dlg', eb?.drHoloDialog)
   return out
 }
@@ -152,7 +152,7 @@ function applyVariantText(gd: GameData, rew: Record<string, string>): void {
   }
   const eg = (gd as unknown as { endingGood?: LooseEnding }).endingGood
   const eb = (gd as unknown as { endingBad?: LooseEnding }).endingBad
-  if (eg) { const n = str('end:good:narrative'); if (n) eg.narrative = n; const d = str('end:good:dlg'); if (d) eg.drHoloDialog = d }
+  if (eg) { const n = str('end:good:narrative'); if (n) eg.narrative = n; const d = str('end:good:dlg'); if (d) eg.drHoloDialog = d; const tw = str('end:good:takeaway'); if (tw) eg.takeaway = tw }
   if (eb) { const n = str('end:bad:narrative'); if (n) eb.narrative = n; const d = str('end:bad:dlg'); if (d) eb.drHoloDialog = d }
 }
 

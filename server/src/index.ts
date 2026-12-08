@@ -6,6 +6,8 @@ import express from 'express'
 import cors from 'cors'
 import { supabaseAdmin } from './lib/supabase.js'
 import { engineFor } from './lib/modelRouter.js'
+import { hasGeminiKey } from './lib/gemini.js'
+import { getActiveImageProvider } from './lib/geminiImage.js'
 import { injectPlayMeta, questToPlayMeta } from './lib/playMeta.js'
 import { authRouter } from './routes/auth.js'
 import { questsRouter } from './routes/quests.js'
@@ -23,6 +25,7 @@ import { registerAiSummaryRoutes } from './routes/aiSummary.js'
 import { createAiSummaryDeps } from './lib/aiSummary/deps.js'
 import { libraryRouter } from './routes/library.js'
 import { funnelRouter } from './routes/funnel.js'
+import { liveRoomsRouter } from './routes/liveRooms.js'
 import { errorHandler } from './middleware/errors.js'
 import { info, error as logError } from './lib/log.js'
 import { serveClient } from './lib/staticFiles.js'
@@ -34,6 +37,34 @@ process.on('unhandledRejection', (reason) => {
 })
 
 const app = express()
+app.disable('x-powered-by')
+
+/* כותרות אבטחה (CSP, HSTS, X-Frame-Options, nosniff, Referrer-Policy) — תנאי סף לסליקה ולגופים ציבוריים */
+const CSP_DIRECTIVES = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' https://res.cloudinary.com https://*.cloudinary.com data: blob:",
+  "media-src 'self' https://res.cloudinary.com https://*.cloudinary.com data: blob:",
+  "connect-src 'self' https://challenges.cloudflare.com https://res.cloudinary.com",
+  "frame-src https://challenges.cloudflare.com",
+  "frame-ancestors 'none'",
+  "object-src 'none'",
+  "base-uri 'self'",
+].join('; ')
+
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+    res.setHeader('Content-Security-Policy', CSP_DIRECTIVES)
+  }
+  next()
+})
 
 /* מאחורי proxy (Railway) — נדרש כדי ש-req.ip ישקף את ה-IP האמיתי של הלקוח
    (משמש את הגבלת הקצב על נקודות האימות) */
@@ -48,6 +79,8 @@ const allowedOrigins = process.env.CLIENT_URL
     ? false // same-origin בלבד — בלי CORS
     : true // allow all (dev fallback)
 app.use(cors({ origin: allowedOrigins, credentials: true }))
+/* נתיב חילוץ PDF/צילום ספר דורש תקרת payload גבוהה יותר (עד ~9MB base64); שאר הנתיבים נשארים מוגבלים ל-2MB */
+app.use('/api/ai/extract-source', express.json({ limit: '10mb' }))
 app.use(express.json({ limit: '2mb' }))
 
 /* endpoint בדיקה */
@@ -60,8 +93,10 @@ app.get('/api/health', (_req, res) => {
     supabaseConfigured: !!(process.env.SUPABASE_URL?.trim()),
     togetherConfigured: !!(process.env.TOGETHER_API_KEY?.trim()),
     anthropicConfigured: !!(process.env.ANTHROPIC_API_KEY?.trim()),
-    /* איזה מנוע מריץ את יצירת התוכן בפועל (flags+key) — לאימות תפעולי מרחוק */
+    geminiConfigured: hasGeminiKey(),
+    /* איזה מנוע מריץ את יצירת התוכן והתמונות בפועל (flags+key) — לאימות תפעולי מרחוק */
     contentEngine: engineFor('generation'),
+    imageProvider: getActiveImageProvider(),
   })
 })
 
@@ -81,6 +116,48 @@ app.use('/api/billing', billingRouter)
 app.use('/api/ai-summary', registerAiSummaryRoutes(createAiSummaryDeps({ providerFor: analyticsV2ProviderFor })))
 app.use('/api/library', libraryRouter)
 app.use('/api/funnel', funnelRouter)
+app.use('/api/live-rooms', liveRoomsRouter)
+
+/* SEO: robots.txt ו-sitemap.xml אמיתיים (במקום להחזיר את index.html של ה-SPA) */
+app.get('/robots.txt', (req, res) => {
+  const host = req.headers.host ?? 'holoacademy.ai'
+  const proto = process.env.NODE_ENV === 'production' ? 'https' : req.protocol
+  res.type('text/plain').send(
+    `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /manage\nDisallow: /analytics\nDisallow: /results\nDisallow: /billing\nSitemap: ${proto}://${host}/sitemap.xml\n`,
+  )
+})
+
+app.get('/sitemap.xml', async (req, res) => {
+  const host = req.headers.host ?? 'holoacademy.ai'
+  const proto = process.env.NODE_ENV === 'production' ? 'https' : req.protocol
+  const origin = `${proto}://${host}`
+  const urls: { loc: string; lastmod?: string; priority: string }[] = [
+    { loc: `${origin}/`, priority: '1.0' },
+    { loc: `${origin}/creator`, priority: '0.9' },
+    { loc: `${origin}/privacy`, priority: '0.3' },
+    { loc: `${origin}/terms`, priority: '0.3' },
+    { loc: `${origin}/accessibility`, priority: '0.3' },
+  ]
+  try {
+    const { data } = await supabaseAdmin
+      .from('quests')
+      .select('id, updated_at')
+      .eq('is_public', true)
+      .order('updated_at', { ascending: false })
+      .limit(200)
+    for (const q of (data ?? []) as { id: string; updated_at?: string | null }[]) {
+      urls.push({
+        loc: `${origin}/play/${q.id}`,
+        lastmod: q.updated_at ? new Date(q.updated_at).toISOString().slice(0, 10) : undefined,
+        priority: '0.7',
+      })
+    }
+  } catch { /* best-effort — גם בלי DB מחזירים את עמודי הליבה */ }
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
+    .map((u) => `  <url><loc>${u.loc}</loc>${u.lastmod ? `<lastmod>${u.lastmod}</lastmod>` : ''}<priority>${u.priority}</priority></url>`)
+    .join('\n')}\n</urlset>`
+  res.type('application/xml').send(xml)
+})
 
 /* בפרודקשן — Express מגיש את ה-React bundle ומטפל ב-SPA routing.
    dist/ נמצא ב-../.. יחסית לקובץ הנוכחי (server/src/index.ts → root/dist) */
@@ -124,3 +201,21 @@ server.requestTimeout = 660_000 /* 11 דקות — מסגרת חיצונית מ�
 server.headersTimeout = 665_000
 server.timeout = 0 /* ללא timeout על חוסר-פעילות בשקע בזמן המתנה ל-Claude */
 server.keepAliveTimeout = 660_000
+
+/* כיבוי מסודר (Railway שולח SIGTERM לפני עצירת הקונטיינר) — מסיים בקשות פתוחות לפני יציאה */
+let shuttingDown = false
+function gracefulShutdown(signal: string) {
+  if (shuttingDown) return
+  shuttingDown = true
+  info(`[process] התקבל ${signal} — סוגר חיבורים בצורה מסודרת…`)
+  server.close(() => {
+    info('[process] השרת נסגר בצורה נקייה')
+    process.exit(0)
+  })
+  setTimeout(() => {
+    logError('[process] כיבוי כפוי לאחר timeout של 10 שניות')
+    process.exit(0)
+  }, 10_000).unref()
+}
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'))
+process.on('SIGINT', () => gracefulShutdown('SIGINT'))

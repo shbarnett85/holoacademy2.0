@@ -151,10 +151,10 @@ describe('כרטיס שיעור בספרייה שלי', () => {
     expect(own.join(' ')).not.toContain('שחקו')
   })
 
-  it('"לא סווג": מסגרת אפורה, תגית "לא סווג" וכפתור "שיוך למקצוע" אחד', () => {
+  it('שיעור ללא סיווג: תגית "אחר/שונה" וכפתור "שיוך למקצוע" אחד', () => {
     const html = card({ subject: null, subjectCode: null })
-    expect(html).toMatch(/border:\dpx dashed var\(--color-ink\)/)
-    expect(html).toMatch(/data-subject-tag="unclassified"[^>]*>[\s\S]*?לא סווג/)
+    expect(html).toMatch(/border:\dpx solid var\(--color-ink\)/)
+    expect(html).toMatch(/data-subject-tag="other"[^>]*>[\s\S]*?אחר\/שונה/)
     expect(html.match(/data-subject-assign/g)).toHaveLength(1)
     expect(html).toContain(`aria-label="${LIBRARY_ASSIGN_TEXT.selectLabel}"`)
     /* שיעור שכבר משויך — אין פקד שיוך */

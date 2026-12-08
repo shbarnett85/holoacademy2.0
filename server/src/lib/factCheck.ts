@@ -1,8 +1,19 @@
 import { supabaseAdmin } from './supabase.js'
 import { callHaiku } from './claudeCalls.js'
-import { callGeminiText } from './gemini.js'
+import { callGeminiFactCheck, callGeminiText } from './gemini.js'
 import { engineFor } from './modelRouter.js'
-import { extractJson, checkAnswerConsistency, lintDetachedClitics, lintHighRegister, lintKnownErrors, lintRepetition, type FactCheckMeta, type GameData } from './questSchemas.js'
+import {
+  extractJson,
+  checkAnswerConsistency,
+  lintDetachedClitics,
+  lintHighRegister,
+  lintKnownErrors,
+  lintRepetition,
+  findForeignScriptWords,
+  applyForeignWordReplacements,
+  type FactCheckMeta,
+  type GameData,
+} from './questSchemas.js'
 import { enforceNarrativePhrasing, applyNiqqudToGameData } from './questVariants.js'
 import type { FormOfAddress } from '../prompts/questPrompt.js'
 import { info, error as logError } from './log.js'
@@ -15,36 +26,69 @@ export interface FactError {
   correction?: string
 }
 
-/* התוכן הטקסטואלי הנבדק — כותרות, נרטיבים ושאלות חידה (לא imagePrompt). sceneIds? = רק סצנות אלו. */
-function factCheckContent(gameData: GameData, sceneIds?: string[]): string {
+/* התוכן הטקסטואלי הנבדק — כותרות, נרטיבים, שאלות, תשובות, הסברים וכל שדה חידה בעל מפתח תשובה (לא imagePrompt). sceneIds? = רק סצנות אלו. */
+export function factCheckContent(gameData: GameData, sceneIds?: string[]): string {
   const lines: string[] = []
   for (const s of gameData.scenes) {
     if (sceneIds && !sceneIds.includes(s.id)) continue
     lines.push(`[${s.id}] כותרת: ${s.title}`)
     if (s.narrative) lines.push(`  נרטיב: ${s.narrative}`)
     if (s.drHoloDialog) lines.push(`  דיאלוג ד"ר הולו: ${s.drHoloDialog}`)
-    if (s.puzzle?.question) {
-      lines.push(`  שאלה: ${s.puzzle.question}`)
-      /* לנכון/לא-נכון ורב-ברירה — מצרפים את התשובה המסומנת כנכונה, כדי שהבודק
-         יוכל להעריך אם היא נכונה עובדתית (בלעדיה ההיגד נבדק בחלל ריק). */
-      if (s.puzzle.type === 'trueFalse' || s.puzzle.type === 'multipleChoice') {
-        const marked = s.puzzle.choices?.find((c) => c.isCorrect)?.text
+    const p = s.puzzle
+    if (p) {
+      if (p.question) lines.push(`  שאלה (${p.type}): ${p.question}`)
+      /* רב-ברירה / נכון-לא-נכון: מציגים את כל האפשרויות ומסמנים איזו מסומנת כנכונה */
+      if (p.choices && p.choices.length > 0) {
+        const marked = p.choices.find((c) => c.isCorrect)?.text
         if (marked) lines.push(`    התשובה המסומנת כנכונה: ${marked}`)
+        if (p.type !== 'trueFalse') {
+          for (const c of p.choices) lines.push(`    אפשרות${c.isCorrect ? ' [נכונה]' : ''}: ${c.text}`)
+        }
+      }
+      if (p.explanationCorrect) lines.push(`    הסבר לתשובה נכונה: ${p.explanationCorrect}`)
+      if (p.explanationIncorrect) lines.push(`    הסבר לתשובה שגויה: ${p.explanationIncorrect}`)
+      /* מבחן סיכום (finalQuiz): שאלה + כל האפשרויות + התשובה המסומנת + הסברים */
+      for (const [qi, q] of (p.questions ?? []).entries()) {
+        lines.push(`  שאלת מבחן ${qi + 1}: ${q.question}`)
+        if (Array.isArray(q.options)) {
+          const correctOpt = q.options[q.correctIndex]
+          if (correctOpt) lines.push(`    התשובה המסומנת כנכונה: ${correctOpt}`)
+          for (const [oi, opt] of q.options.entries()) {
+            lines.push(`    אפשרות${oi === q.correctIndex ? ' [נכונה]' : ''}: ${opt}`)
+          }
+        }
+        if (q.explanationCorrect) lines.push(`    הסבר לתשובה נכונה: ${q.explanationCorrect}`)
+        if (q.explanationIncorrect) lines.push(`    הסבר לתשובה שגויה: ${q.explanationIncorrect}`)
+      }
+      /* התאמת זוגות / זיכרון: כל זוג הוא טענה שהמושג וההסבר מתאימים */
+      for (const pr of p.pairs ?? []) lines.push(`  זוג נכון: ${pr.a} — ${pr.b}`)
+      /* השלמת משפט */
+      if (p.sentence) lines.push(`  משפט להשלמה: ${p.sentence}`)
+      if (p.answers?.length) lines.push(`  תשובות השלמה: ${p.answers.join(' | ')}`)
+      else if (p.answer) lines.push(`  תשובת השלמה: ${p.answer}`)
+      /* סידור ברצף: לפי הסדר המסומן כנכון (לאיתור סדר כרונולוגי/לוגי שגוי) */
+      if (p.items?.length && p.correctOrder?.length) {
+        const byId = new Map(p.items.map((it) => [it.id, it.text]))
+        const ordered = p.correctOrder.map((id, i) => `${i + 1}. ${byId.get(id) ?? id}`)
+        lines.push(`  סדר מסומן כנכון: ${ordered.join(' → ')}`)
+      }
+      /* דילמה ערכית */
+      if (p.situation) lines.push(`  מצב דילמה: ${p.situation}`)
+      for (const mc of p.moralChoices ?? []) {
+        lines.push(`  בחירת דילמה: ${mc.text}${mc.consequence ? ` → ${mc.consequence}` : ''}`)
       }
     }
-    for (const q of s.puzzle?.questions ?? []) lines.push(`  שאלת מבחן: ${q.question}`)
-    /* זוג הוא טענה: המושג וההסבר חייבים להתאים באמת */
-    for (const pr of s.puzzle?.pairs ?? []) lines.push(`  זוג נכון: ${pr.a} — ${pr.b}`)
   }
   /* הסיומים היו שטח מת של הבדיקה — "שתחוסכו" ישב ב-endingGood ואיש לא בדק
      אותו. מזהים פסאודו (__endingGood__/__endingBad__), כמו אצל התמונות. */
-  const gd = gameData as unknown as { endingGood?: { title?: string; narrative?: string; drHoloDialog?: string }; endingBad?: { title?: string; narrative?: string; drHoloDialog?: string } }
+  const gd = gameData as unknown as { endingGood?: { title?: string; narrative?: string; drHoloDialog?: string; takeaway?: string }; endingBad?: { title?: string; narrative?: string; drHoloDialog?: string } }
   for (const [eid, e] of [['__endingGood__', gd.endingGood], ['__endingBad__', gd.endingBad]] as const) {
     if (!e) continue
     if (sceneIds && !sceneIds.includes(eid)) continue
     lines.push(`[${eid}] כותרת: ${e.title ?? ''}`)
     if (e.narrative) lines.push(`  נרטיב: ${e.narrative}`)
     if (e.drHoloDialog) lines.push(`  דיאלוג ד"ר הולו: ${e.drHoloDialog}`)
+    if ('takeaway' in e && e.takeaway) lines.push(`  מוסר השכל: ${e.takeaway}`)
   }
 
   return lines.join('\n')
@@ -66,7 +110,7 @@ export async function runFactCheck(gameData: GameData, sceneIds?: string[], fact
 2. **ביטויים מדעיים/לוגיים חסרי-משמעות או מטעים** — ניסוח שנשמע "מדעי" אך אין לו פשר אמיתי או שמטעה תפיסתית (למשל "גביש של אוויר", "אנרגיה שלילית של חום"), **גם אם הרעיון הכללי מאחוריו נכון**. דגל את הביטוי והצע ניסוח מדעי תקין.
 3. **כפל-תרגום בשם לועזי** — מילת-תפקיד עברית לפני שם לועזי שכבר מכיל אותה (למשל "כנסיית ווסטמינסטר אביי" = כנסייה+Abbey, "נהר התמזה ריבר", "מדבר הסהרה" = מדבר+صحراء). דגל והצע את השם המקובל בעברית.
 4. **בלבולי מילים דומות-צליל (החמורה שבטעויות הלשון)** — מילה שנשמעת דומה אך שונה לגמרי במשמעות, "נשמעת נכון" לילד שרוכש קריאה. דוגמאות (חפש גם דפוסים דומים שלא ברשימה): חשוב/קשוב, ניכר/ניגר, מסוגל/מסוגר, נדמה/נרדם, מְשַׁדֵּךְ (=matchmaking)/מְשַׁגֵּר-מְשַׁנֵּעַ-מַעֲבִיר, **צָדוּ** (=hunted, מ"לצוד")/**צִיְּידוּ** (=equipped, מ"לצייד") — במיוחד בהקשר ציד ("יצאו לציד ואז _ צבי" → צָדוּ). כל מקרה שמילה נשמעת "כמעט נכון" בהקשר אך משמעותה שונה — דגל.
-5. **התאמות דקדוקיות שגויות** — (א) **מין**: שם עצם נקבה/זכר עם פועל-תואר-מילת-שאלה בגוף הלא-נכון (למשל "כמה שוקל הגלקסיה"→"שוקלת", "איזו אור"→"איזה", "המים זורמת"→"זורמים"), במיוחד בשמות עצם לא-אינטואיטיביים (שמיים=זכר רבים, דלת=נקבה, שולחן=זכר). (ב) **מספר**: יחיד/רבים (למשל "הילדים הולך"→"הולכים"), במיוחד שמות עצם שנראים יחיד אך הם רבים (מים, שמיים, חיים) ולהפך. (ג) **זמן פועל**: קפיצה לא-מוסברת בין עבר להווה בתוך אותה פסקה/משפט. (ד) **סמיכות מאולצת**: "לב ביסקוויט" במקום "הלב של ביסקוויט" — סמיכות ספרותית לא-טבעית לילדים. (ה0) **סיומת חבורה תלושה** — סיומת שנכתבה כמילה נפרדת ("ליד כם"→"לידכם", "אצל כם"→"אצלכם"); "כם" איננה מילה עברית לעולם — דגל תמיד. (ה) **צורת פועל מומצאת/שגויה**, במיוחד בגוף שני רבים בעבר — למשל "תודיתם" (לא מילה; הנכון "הודיתם" מהפועל להודות), "ברכתם" שמנוקד כשם עצם. (ו) **גזירה מורפולוגית שגויה — שורש נכון, משקל/בניין שגוי**: מילה מהשורש הנכון אך בצורה של דבר אחר, ששתי הצורות בה מילים תקינות במילון (בודק איות לא יתפוס) — הבדיקה היא אם הצורה מתאימה לכוונה בהקשר. במיוחד: **אדם↔כלי** ("מחשבים כמו פרידריך האייק" → **הוגים/חושבים**; "מחשבים"=מכונות), **אקטיבי↔פסיבי** ("פקידים שלא בחרו אנשים" כשהכוונה שהאנשים לא בחרו אותם → "פקידים **שלא נבחרו**"), פועל↔שם-עצם. דגל רק אי-התאמה **חד-משמעית ובטוחה** (לא שם עצם דו-מיני/צורת-רבים חריגה שנויה-במחלוקת).
+5. **התאמות דקדוקיות שגויות** — (א) **מין**: שם עצם נקבה/זכר עם פועל-תואר-מילת-שאלה בגוף הלא-נכון (למשל "כמה שוקל הגלקסיה"→"שוקלת", "איזו אור"→"איזה", "המים זורמת"→"זורמים"), במיוחד בשמות עצם לא-אינטואיטיביים (שמיים=זכר רבים, דלת=נקבה, שולחן=זכר). (ב) **מספר**: יחיד/רבים (למשל "הילדים הולך"→"הולכים"), במיוחד שמות עצם שנראים יחיד אך הם רבים (מים, שמיים, חיים) ולהפך. (ג) **זמן פועל**: קפיצה לא-מוסברת בין עבר להווה בתוך אותה פסקה/משפט. (ד) **סמיכות מאולצת**: "לב ביסקוויט" במקום "הלב של ביסקוויט" — סמיכות ספרותית לא-טבעית לילדים. (ה0) **סיומת חבורה תלושה** — סיומת שנכתבה כמילה נפרדת ("ליד כם"→"לידכם", "אצל כם"→"אצלכם"); "כם" איננה מילה עברית לעולם — דגל תמיד. (ה) **צורת פועל מומצאת/שגויה**, במיוחד בגוף שני רבים בעבר — למשל "תודיתם" (לא מילה; הנכון "הודיתם" מהפועל להודות), "ברכתם" שמנוקד כשם עצם. (ו) **גזירה מורפולוגית שגויה — שורש נכון, משקל/בניין שגוי**: מילה מהשורש הנכון אך בצורה של דבר אחר, ששתי הצורות בה מילים תקינות במילון (בודק איות לא יתפוס) — הבדיקה היא אם הצורה מתאימה לכוונה בהקשר. במיוחד: **אדם↔כלי** ("מחשבים כמו פרידריך האייק" → **הוגים/חושבים**; "מחשבים"=מכונות), **אקטיבי↔פסיבי** ("פקידים שלא בחרו אנשים" כשהכוונה שהאנשים לא בחרו אותם → "פקידים **שלא נבחרו**"), פועל↔שם-עצם. (ז) **הבלעת אות יחס (במיוחד מ׳ השימוש)** לפני מילה שמתחילה באותה אות — למשל "אות חדש מקדש עתיק" → "**ממקדש** עתיק", "הגיע מצרים" → "**ממצרים**", "יצאו מערה" → "**ממערה**". דגל רק אי-התאמה **חד-משמעית ובטוחה** (לא שם עצם דו-מיני/צורת-רבים חריגה שנויה-במחלוקת).
 6. **משפטים שבורים או חסרי נושא** — משפט שנראה כתוצר של דחיסה/עריכה חלקית: חסר נושא ברור, פועל תלוי-באוויר, או צירוף מילים שלא מרכיב משפט תקין דקדוקית. אם אי-אפשר לזהות "מי עושה מה" בקריאה ראשונה — דגל, **גם כשכל מילה בו לבדה תקינה** (למשל "ידעתי שאל תהיה נגדי נגיעה בטרם שחרר הידית" — לא מובן; נסח מחדש את הכוונה בעברית פשוטה). **חל במלואו גם על דיאלוג מצוטט של דמויות (טקסט בתוך מירכאות)**: חיקוי "מקראי"/ארכאי עם תחביר שבור איננו סגנון לגיטימי אלא שגיאה (למשל "אחת אבן"→"אבן אחת", "וולא יש הגנה"→"ואין הגנה", משפט פסאודו-עתיק שאינו מובן בקריאה ראשונה). ב-correction נסח מחדש בעברית תקנית תוך שמירת התוכן והדובר. (ציטוט מקור אמיתי ומדויק — כמו פסוק תנ"כי — תקין ואינו מדוגל.)
 7. **בחירת-מילה שגויה סמנטית וצירוף מתורגם-מילולית** — (א) פועל/שם-עצם שלא מתאים סמנטית להקשר גם אם דקדוקית תקין (למשל "דגם לו לאיזה כיוון ללכת" — "דגם"=יצר-דגם, הכוונה "הצביע/רמז"). (ב0) **ניב/צירוף-כבול מרוסק** — ניב שהורכב לא נכון ("מן הסוף לסוף"→"מההתחלה ועד הסוף", "יד ביד עם"→"יחד עם") — דגל תמיד; (ב) צירוף מתורגם-מילולית מאנגלית שאינו עברית טבעית (למשל "סביב אתכם"=around you, התקני "סְבִיבְכֶם"). (ג) עברית "מתורגמת"/גבוהה-מדי שמרגישה מאולצת בפי ילד — העדף "ה-X של Y" על סמיכות ספרותית ומשפטים קצרים (עד כ-15 מילה) על פסוקיות מרובות. **התעלם מהניקוד** — הוא תקין; בדוק בחירת-מילה ותחביר בלבד.
 8. **תשובה שגויה בחידת נכון/לא-נכון (חמור)** — כשמופיעה שורת "התשובה המסומנת כנכונה", הערך בעצמך אם ההיגד שבשאלה הוא **אמת או שקר במציאות**, והשווה לתשובה המסומנת. אם היגד **נכון עובדתית** מסומן "לא נכון", או היגד **שקרי** מסומן "נכון" — זו שגיאה חמורה (התלמיד נכשל על תשובה נכונה, או לומד עובדה שגויה). דגל רק כשאתה **בטוח לחלוטין** בערך-האמת של ההיגד (עובדה מוכרת וחד-משמעית), לא בהיגד מעורפל/שנוי-במחלוקת. ב-correction ציין את ערך-האמת הנכון של ההיגד.
@@ -85,7 +129,7 @@ ${briefBlock}
   let lastErr: unknown
   for (let i = 0; i < attempts; i++) {
     try {
-      const text = gemini ? await callGeminiText(uc, 20000, true) : await callHaiku([{ role: 'user', content: uc }], 2000)
+      const text = gemini ? await callGeminiFactCheck(uc, 20000, true) : await callHaiku([{ role: 'user', content: uc }], 2000)
       const json = extractJson(text) as { hasErrors?: boolean; errors?: FactError[] }
       const errors = Array.isArray(json.errors) ? json.errors.filter((e) => e && e.problem) : []
       return { ok: true, errors: json.hasErrors ? errors : [] }
@@ -119,6 +163,7 @@ export async function scopedFactFix(gameData: GameData, errors: FactError[]): Pr
     if (s.puzzle?.question) fields.push(`question: ${s.puzzle.question}`)
     if (s.puzzle?.explanationCorrect) fields.push(`explanationCorrect: ${s.puzzle.explanationCorrect}`)
     if (s.puzzle?.explanationIncorrect) fields.push(`explanationIncorrect: ${s.puzzle.explanationIncorrect}`)
+    if (s.puzzle?.pairs?.length) fields.push(`pairs: ${JSON.stringify(s.puzzle.pairs)}`)
     return `סצנה "${s.id}":\n${fields.join('\n')}\nשגיאות לתיקון:\n${errs.map((e) => `- ${e.problem}${e.correction ? ` → ${e.correction}` : ''}`).join('\n')}`
   }).join('\n\n')
 
@@ -128,17 +173,20 @@ export async function scopedFactFix(gameData: GameData, errors: FactError[]): Pr
     const fields: string[] = [`title: ${e.title ?? ''}`]
     if (e.narrative) fields.push(`narrative: ${e.narrative}`)
     if (e.drHoloDialog) fields.push(`drHoloDialog: ${e.drHoloDialog}`)
+    if (eid === '__endingGood__' && 'takeaway' in e && (e as { takeaway?: string }).takeaway) {
+      fields.push(`takeaway: ${(e as { takeaway?: string }).takeaway}`)
+    }
     return `סצנה "${eid}":\n${fields.join('\n')}\nשגיאות לתיקון:\n${errs.map((x) => `- ${x.problem}${x.correction ? ` → ${x.correction}` : ''}`).join('\n')}`
   }).join('\n\n')
   const allBlocks = [blocks, endingBlocks].filter(Boolean).join('\n\n')
 
 
-  const instruction = `תקן אך ורק את השגיאות העובדתיות והלשוניות שסומנו (בלבול מילים דומות-צליל / אי-התאמת מין-מספר-זמן / סמיכות מאולצת / משפט שבור-חסר-נושא / בחירת-מילה שגויה / צירוף מתורגם-מילולית / **מילה במשלב ספרותי** — בזו החלף אך ורק את המילה שסומנה בחלופה היומיומית שצוינה, בהטיה הדקדוקית המתאימה למשפט) בשדות הטקסט של הסצנות הבאות. **המטרה: הטקסט המתוקן חייב להביע בדיוק את מה שהטקסט המקורי ניסה להביע — רק בעברית תקינה** — שנה אך ורק את מקור הטעות עצמה, אל תשנה את המשמעות, העלילה, האורך או הסגנון. **שמר על הניקוד אם קיים** (הוא תקין). אל תיגע במבנה, בחידות, בתשובות או במזהים.
-החזר JSON תקין בלבד במבנה: { "<sceneId>": { "title"?, "narrative"?, "drHoloDialog"?, "question"?, "explanationCorrect"?, "explanationIncorrect"? } } — כלול אך ורק שדות שבאמת השתנו.
+  const instruction = `תקן אך ורק את השגיאות העובדתיות והלשוניות שסומנו (בלבול מילים דומות-צליל / אי-התאמת מין-מספר-זמן / סמיכות מאולצת / משפט שבור-חסר-נושא / בחירת-מילה שגויה / צירוף מתורגם-מילולית / **דליפת אותיות מכתב זר (ערבית/קירילית/יוונית) בתוך מילה עברית** — החלף את המילה לכתיב עברי מלא ותקין בלבד / **מילה במשלב ספרותי** — בזו החלף אך ורק את המילה שסומנה בחלופה היומיומית שצוינה, בהטיה הדקדוקית המתאימה למשפט) בשדות הטקסט של הסצנות הבאות. **המטרה: הטקסט המתוקן חייב להביע בדיוק את מה שהטקסט המקורי ניסה להביע — רק בעברית תקינה** — שנה אך ורק את מקור הטעות עצמה, אל תשנה את המשמעות, העלילה, האורך או הסגנון. **שמר על הניקוד אם קיים** (הוא תקין). אל תיגע במבנה, בחידות, בתשובות או במזהים.
+החזר JSON תקין בלבד במבנה: { "<sceneId>": { "title"?, "narrative"?, "drHoloDialog"?, "takeaway"?, "question"?, "explanationCorrect"?, "explanationIncorrect"?, "pairs"?: [{"a":"...","b":"..."}] } } — כלול אך ורק שדות שבאמת השתנו (ב-pairs שמור בדיוק על אותו מספר זוגות ואותו סדר).
 
 ${allBlocks}`
 
-  const text = engineFor('factcheck') === 'gemini' ? await callGeminiText(instruction, 16000, true) : await callHaiku([{ role: 'user', content: instruction }], 4000)
+  const text = engineFor('factcheck') === 'gemini' ? await callGeminiFactCheck(instruction, 16000, true) : await callHaiku([{ role: 'user', content: instruction }], 4000)
   const fixes = extractJson(text) as Record<string, Record<string, unknown>>
   const corrected: string[] = []
   const reverted: string[] = []
@@ -150,13 +198,26 @@ ${allBlocks}`
     const snap = { title: s.title, narrative: s.narrative, drHoloDialog: s.drHoloDialog,
       question: s.puzzle?.question, ec: s.puzzle?.explanationCorrect, ei: s.puzzle?.explanationIncorrect }
     let changed = false
-    const t = str(fix.title); if (t) { s.title = t; changed = true }
-    const n = str(fix.narrative); if (n && s.narrative !== undefined) { s.narrative = n; changed = true }
-    const d = str(fix.drHoloDialog); if (d && s.drHoloDialog !== undefined) { s.drHoloDialog = d; changed = true }
+    const t = str(fix.title); if (t && t !== s.title) { s.title = t; changed = true }
+    const n = str(fix.narrative); if (n && s.narrative !== undefined && n !== s.narrative) { s.narrative = n; changed = true }
+    const d = str(fix.drHoloDialog); if (d && s.drHoloDialog !== undefined && d !== s.drHoloDialog) { s.drHoloDialog = d; changed = true }
     if (s.puzzle) {
-      const q = str(fix.question); if (q) { s.puzzle.question = q; changed = true }
-      const ec = str(fix.explanationCorrect); if (ec) { s.puzzle.explanationCorrect = ec; changed = true }
-      const ei = str(fix.explanationIncorrect); if (ei) { s.puzzle.explanationIncorrect = ei; changed = true }
+      const q = str(fix.question); if (q && q !== s.puzzle.question) { s.puzzle.question = q; changed = true }
+      const ec = str(fix.explanationCorrect); if (ec && ec !== s.puzzle.explanationCorrect) { s.puzzle.explanationCorrect = ec; changed = true }
+      const ei = str(fix.explanationIncorrect); if (ei && ei !== s.puzzle.explanationIncorrect) { s.puzzle.explanationIncorrect = ei; changed = true }
+      if (Array.isArray(fix.pairs) && s.puzzle.pairs && fix.pairs.length === s.puzzle.pairs.length) {
+        const cleanPairs = fix.pairs.every(
+          (pr: unknown): pr is { a: string; b: string } =>
+            !!pr && typeof pr === 'object' && typeof (pr as { a?: unknown }).a === 'string' && typeof (pr as { b?: unknown }).b === 'string' && !!(pr as { a: string }).a.trim() && !!(pr as { b: string }).b.trim(),
+        )
+        if (cleanPairs) {
+          const nextPairs = (fix.pairs as { a: string; b: string }[]).map((pr) => ({ a: pr.a.trim(), b: pr.b.trim() }))
+          if (JSON.stringify(nextPairs) !== JSON.stringify(s.puzzle.pairs)) {
+            s.puzzle.pairs = nextPairs
+            changed = true
+          }
+        }
+      }
     }
     if (!changed) continue
     /* שומר-סף דטרמיניסטי: אם התיקון הפך את החידה לבלתי-עקבית (נכון/לא-נכון הפוך) — שחזר */
@@ -179,16 +240,140 @@ ${allBlocks}`
   for (const eid of endingIds) {
     const fix = fixes?.[eid]
     if (!fix || typeof fix !== 'object') continue
-    const e = eid === '__endingGood__' ? gdE.endingGood! : gdE.endingBad!
+    const e = (eid === '__endingGood__' ? gdE.endingGood! : gdE.endingBad!) as { title?: string; narrative?: string; drHoloDialog?: string; takeaway?: string }
     const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
     let changed = false
-    const t = str(fix.title); if (t) { e.title = t; changed = true }
-    const n = str(fix.narrative); if (n && e.narrative !== undefined) { e.narrative = n; changed = true }
-    const d = str(fix.drHoloDialog); if (d && e.drHoloDialog !== undefined) { e.drHoloDialog = d; changed = true }
+    const t = str(fix.title); if (t && t !== e.title) { e.title = t; changed = true }
+    const n = str(fix.narrative); if (n && e.narrative !== undefined && n !== e.narrative) { e.narrative = n; changed = true }
+    const d = str(fix.drHoloDialog); if (d && e.drHoloDialog !== undefined && d !== e.drHoloDialog) { e.drHoloDialog = d; changed = true }
+    const tw = str(fix.takeaway); if (eid === '__endingGood__' && tw && e.takeaway !== undefined && tw !== e.takeaway) { e.takeaway = tw; changed = true }
     if (changed) corrected.push(eid)
   }
 
   return { corrected, reverted }
+}
+
+/* תיקון ממוקד לדליפות כתב זר (ערבית/קירילית/יוונית/אסייתית בתוך מילים עבריות, למשל "הפورتל" → "הפורטל", "האורбаני" → "האורבני").
+   שולח למודל אך ורק את המילים המשובשות + משפט ההקשר, מוודא דטרמיניסטית שכל תיקון מכיל עברית בלבד,
+   ומחיל את ההחלפה על *כל* שדות הטקסט בשיעור (כולל תשובות, זוגות, פריטים וסיומים). */
+export async function fixForeignScriptGlitches(gameData: GameData): Promise<string[]> {
+  const found = findForeignScriptWords(gameData)
+  if (found.length === 0) return []
+  const lines = found.map((f) => `- "${f.word}" (הקשר: "${f.context}")`).join('\n')
+  const prompt = `במילים העבריות הבאות דלפו אותיות מכתב זר (ערבית/קירילית/יוונית/אסייתית) עקב תקלת טוקניזציה.
+לדוגמה: "הפورتל" → "הפורטל", "האורбаני" → "האורבני", "תיيְאוֹס" → "תֵּיאוֹס".
+החזר JSON תקין בלבד: אובייקט שממפה כל מילה משובשת (מפתח זהה תו-לתו) לכתיב העברי התקין שלה בלבד (אותיות עבריות בלבד, ללא שום תו זר; שמור על הניקוד אם היה).
+
+המילים לתיקון:
+${lines}`
+  try {
+    const text = engineFor('factcheck') === 'gemini'
+      ? await callGeminiText(prompt, 4000, true)
+      : await callHaiku([{ role: 'user', content: prompt }], 1000)
+    const map = extractJson(text) as Record<string, unknown>
+    if (!map || typeof map !== 'object') return []
+    const changed = applyForeignWordReplacements(gameData, map)
+    if (changed.length > 0) {
+      info(`[fact-check] תוקנו דליפות כתב זר (${found.map((f) => f.word).join(', ')}) ב-${changed.length} סצנות`)
+    }
+    return changed
+  } catch (err) {
+    logError('[fact-check] תיקון כתב זר נכשל:', err instanceof Error ? err.message : err)
+    return []
+  }
+}
+
+/* איסוף אחיד של כל הלינטים הדטרמיניסטיים — משותף לרקע (factCheckInBackground) ול"בצע שיפורים" (POST /:id/refine) */
+export function collectDeterministicLint(gameData: GameData, level: number): FactError[] {
+  const out: FactError[] = []
+  const clitics = lintDetachedClitics(gameData)
+  if (clitics.length) {
+    info(`[fact-check] lint: ${clitics.length} סיומות תלושות`)
+    out.push(...clitics)
+  }
+  const regLint = lintHighRegister(gameData, level)
+  if (regLint.length) {
+    info(`[fact-check] lint: ${regLint.length} מילים במשלב ספרותי (רמה ${level})`)
+    out.push(...regLint)
+  }
+  const extraLint = [...lintKnownErrors(gameData), ...lintRepetition(gameData)]
+  if (extraLint.length) {
+    info(`[fact-check] lint: ${extraLint.length} שגיאות-ידועות/חזרתיות`)
+    out.push(...extraLint)
+  }
+  return out
+}
+
+/* צינור התיקון המלא — משותף לריצת הרקע ולכפתור "בצע שיפורים":
+   1. תיקון ממוקד של דליפות כתב זר בכל שדות השיעור (כולל תשובות/זוגות/סיומים)
+   2. בדיקת עובדות ותקניות AI + מיזוג כל הלינטים הדטרמיניסטיים
+   3. תיקון ממוקד (scopedFactFix) + סריקת כתב זר נוספת אחרי התיקון
+   4. בדיקה חוזרת (AI + לינטים דטרמיניסטיים קשיחים) כך שתקלה שנותרה לעולם לא נעלמת מההערות */
+export async function refineGameData(
+  gameData: GameData,
+  opts: { level?: number; factBrief?: string } = {},
+): Promise<{ detected: number; correctedSceneIds: string[]; revertedSceneIds: string[]; warnings: string[]; ok: boolean }> {
+  const level = opts.level ?? (gameData as unknown as { readingScale?: number }).readingScale ?? 10
+  const correctedSet = new Set<string>()
+  const revertedSet = new Set<string>()
+  const warnings: string[] = []
+
+  /* 1. תיקון ממוקד של אותיות זרות לפני הכול — כדי לפתור דליפות בכל שדה (גם choices/pairs/title) */
+  for (const id of await fixForeignScriptGlitches(gameData)) correctedSet.add(id)
+
+  /* 2. בדיקת AI + לינטים דטרמיניסטיים */
+  const fc = await runFactCheck(gameData, undefined, opts.factBrief)
+  const detLint = collectDeterministicLint(gameData, level)
+  if (detLint.length > 0) {
+    /* dedup מול דיגולי-AI על אותה בעיה באותה סצנה */
+    const merged = [...detLint]
+    for (const e of fc.errors) {
+      if (detLint.some((l) => l.sceneId === e.sceneId && (l.problem.slice(0, 20) === e.problem.slice(0, 20) || (l.problem.includes('כם') && e.problem.includes('כם'))))) continue
+      merged.push(e)
+    }
+    fc.errors = merged
+    fc.ok = true
+  }
+
+  const detected = fc.errors.length + correctedSet.size
+  if (fc.ok && fc.errors.length > 0) {
+    try {
+      const fix = await scopedFactFix(gameData, fc.errors)
+      for (const id of fix.corrected) correctedSet.add(id)
+      for (const id of fix.reverted) revertedSet.add(id)
+
+      /* רשת ביטחון: אם scopedFactFix עצמו פלט תו מכתב זר — תקן אותו מיד */
+      for (const id of await fixForeignScriptGlitches(gameData)) correctedSet.add(id)
+
+      /* בדיקה חוזרת על הסצנות שתוקנו */
+      if (fix.corrected.length > 0) {
+        const recheck = await runFactCheck(gameData, fix.corrected, opts.factBrief)
+        if (recheck.ok && recheck.errors.length > 0) warnings.push(...recheck.errors.map(factWarning))
+      }
+      /* שגיאות בסצנות שלא תוקנו אוטומטית (או ששוחזרו) → אזהרה למורה */
+      const unfixed = fc.errors.filter((e) => !e.sceneId || !fix.corrected.includes(e.sceneId))
+      if (unfixed.length > 0) warnings.push(...unfixed.map(factWarning))
+      if (fix.reverted.length > 0) info(`[fact-check] ${fix.reverted.length} תיקונים שוחזרו (היו יוצרים סתירת תשובה/הסבר): ${fix.reverted.join(',')}`)
+    } catch (err) {
+      logError('[fact-check] תיקון נכשל:', err instanceof Error ? err.message : err)
+      warnings.push(...fc.errors.map(factWarning))
+    }
+  }
+
+  /* 4. אימות דטרמיניסטי סופי: אם עדיין נשארה דליפת כתב זר או שגיאה-ידועה, היא תופיע בהערות (לעולם לא נעלמת בשקט) */
+  const remainingHard = [...lintKnownErrors(gameData), ...lintDetachedClitics(gameData)]
+  for (const r of remainingHard) {
+    const w = factWarning(r)
+    if (!warnings.some((x) => x.includes(r.problem.slice(0, 28)))) warnings.push(w)
+  }
+
+  return {
+    detected,
+    correctedSceneIds: [...correctedSet],
+    revertedSceneIds: [...revertedSet],
+    warnings,
+    ok: fc.ok || correctedSet.size > 0,
+  }
 }
 
 /* ניסוח אזהרה למורה */
@@ -227,54 +412,12 @@ export async function factCheckInBackground(questId: string, gameData: GameData,
     }
   }
   try {
-    const fc = await runFactCheck(gameData, undefined, factBrief)
-    /* לינט דטרמיניסטי (סיומות תלושות) — ודאות מוחלטת, נכנס תמיד לתיקון גם אם
-       הבודק-AI החמיץ (סף-הביטחון-הגבוה שלו מפספס טעויות ש"נשמעות נכון") */
-    const lint = lintDetachedClitics(gameData)
-    if (lint.length) {
-      info(`[fact-check] lint: ${lint.length} סיומות תלושות`)
-      fc.errors = [...lint, ...fc.errors.filter((e) => !lint.some((l) => l.sceneId === e.sceneId && e.problem.includes('כם')))]
-      fc.ok = true
-    }
-    /* לינט משלב ספרותי — הבודק-AI מוחרג ממילים "נדירות-אך-תקינות" (מניעת
-       style-creep), אז המשלב נאכף דטרמיניסטית: רשימת מילים ספרותיות עם חלופה
-       יומיומית חד-משמעית, מותאמת לרמת הכתיבה. נכנס לאותו צינור תיקון. */
-    const regLint = lintHighRegister(gameData, level)
-    if (regLint.length) {
-      info(`[fact-check] lint: ${regLint.length} מילים במשלב ספרותי (רמה ${level})`)
-      fc.errors = [...fc.errors, ...regLint]
-      fc.ok = true
-    }
-    /* לינטים דטרמיניסטיים נוספים: שגיאות-ידועות (רשימה מצטברת) + חזרתיות
-       חוצת-סצנות (הבודק-AI לא משווה בין סצנות). נכנסים לאותו צינור תיקון. */
-    const extraLint = [...lintKnownErrors(gameData), ...lintRepetition(gameData)]
-    if (extraLint.length) {
-      info(`[fact-check] lint: ${extraLint.length} שגיאות-ידועות/חזרתיות`)
-      /* dedup מול דיגולי-AI על אותה בעיה באותה סצנה (למשל וולא שנתפס גם וגם) */
-      fc.errors = [...fc.errors, ...extraLint.filter((l) => !fc.errors.some((e) => e.sceneId === l.sceneId && l.problem.slice(0, 20) === e.problem.slice(0, 20)))]
-      fc.ok = true
-    }
-    detected = fc.errors.length
-    if (fc.ok && fc.errors.length > 0) {
-      try {
-        const fix = await scopedFactFix(gameData, fc.errors)
-        correctedSceneIds = fix.corrected
-        /* בדיקה חוזרת רק על הסצנות שתוקנו */
-        if (fix.corrected.length > 0) {
-          const recheck = await runFactCheck(gameData, fix.corrected, factBrief)
-          if (recheck.ok && recheck.errors.length > 0) warnings = [...warnings, ...recheck.errors.map(factWarning)]
-        }
-        /* שגיאות בסצנות שלא תוקנו אוטומטית (חידות, או תיקון ששוחזר) → אזהרה למורה לבדיקה ידנית */
-        const unfixed = fc.errors.filter((e) => !e.sceneId || !fix.corrected.includes(e.sceneId))
-        if (unfixed.length > 0) warnings = [...warnings, ...unfixed.map(factWarning)]
-        if (fix.reverted.length > 0) info(`[fact-check] ${fix.reverted.length} תיקונים שוחזרו (היו יוצרים סתירת תשובה/הסבר): ${fix.reverted.join(',')}`)
-      } catch (err) {
-        logError('[fact-check] תיקון ברקע נכשל:', err instanceof Error ? err.message : err)
-        warnings = [...warnings, ...fc.errors.map(factWarning)]
-      }
-    }
-    meta.factCheck = { status: 'done', warnings, correctedSceneIds }
-    info(`[fact-check] רקע: ${((Date.now() - t) / 1000).toFixed(1)} שניות (${detected} זוהו · ${correctedSceneIds.length} תוקנו · ${warnings.length} אזהרות)`)
+    const res = await refineGameData(gameData, { level, factBrief })
+    detected = res.detected
+    correctedSceneIds = res.correctedSceneIds
+    warnings = [...warnings, ...res.warnings]
+    meta.factCheck = { status: 'done', warnings, correctedSceneIds, ...(res.ok ? {} : { error: true }) }
+    info(`[fact-check] רקע: ${((Date.now() - t) / 1000).toFixed(1)} שניות (${detected} זוהו · ${correctedSceneIds.length} תוקנו · ${warnings.length} אזהרות${res.ok ? '' : ' · כשל טכני'})`)
   } catch (err) {
     logError('[fact-check] רקע נכשל טכנית:', err instanceof Error ? err.message : err)
     meta.factCheck = { status: 'done', warnings, correctedSceneIds, error: true }

@@ -3,7 +3,7 @@
    צבע המקצוע מופיע רק כנקודה קטנה ליד שם המקצוע (בטאב). ההתקדמות לאורך המסילה: מילוי כתום על מסילה עם קו דיו. */
 import { useState } from 'react'
 import { buildJourney, type JourneyLesson, type JourneyStation } from '../../shared/lib/gemModel'
-import { subjectVisual, subjectName, UNCLASSIFIED_LABEL } from '../../shared/lib/subjects'
+import { subjectVisual, subjectName } from '../../shared/lib/subjects'
 import { Gem } from '../../shared/ui/Gem'
 import { panelStudent, progressFill, progressTrack } from '../../styles/ui'
 import { JOURNEY_TEXT } from './gameFeel/text'
@@ -91,7 +91,7 @@ export function MyJourney({ lessons, onOpen }: { lessons: JourneyLesson[]; onOpe
               >
                 {/* צבע המקצוע: נקודה קטנה, תמיד ליד שם המקצוע */}
                 <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: '50%', flex: '0 0 auto', boxSizing: 'border-box', background: subjectVisual(j.subjectCode).color, border: '1.5px solid currentColor' }} />
-                {j.subjectCode ? subjectName(j.subjectCode) : UNCLASSIFIED_LABEL}
+                {subjectName(j.subjectCode)}
               </button>
             )
           })}

@@ -14,6 +14,14 @@ const MESSAGES = [
   'עוד רגע קט…',
 ]
 
+const IMAGE_MESSAGES = [
+  'מצייר את סצנות ההרפתקה…',
+  'מעצב את עטיפת השיעור…',
+  'מוסיף צבע, אור ופרטים תקופתיים…',
+  'מתאים את התמונות לעלילה…',
+  'עוד רגע והכול מוכן לשחק…',
+]
+
 /* mm:ss */
 function formatElapsed(sec: number): string {
   const m = Math.floor(sec / 60)
@@ -148,9 +156,19 @@ function useParticleCanvas(canvasRef: React.RefObject<HTMLCanvasElement | null>)
   }, [canvasRef])
 }
 
-/* מסך טעינת יצירת השיעור — אנימציית החלקיקים + הודעות מתחלפות + מונה זמן.
-   פעיל לכל אורך ההמתנה ל-Claude; ההורה מחליף ל-QuestPreview כשהיצירה מסתיימת. */
-export default function GeneratingScreen({ title, onCancel }: { title?: string; onCancel?: () => void }) {
+/* מסך טעינת יצירת השיעור — אנימציית החלקיקים + הודעות מתחלפות + יצירת תמונות אוטומטית + מונה זמן.
+   פעיל לכל אורך יצירת הסיפור והתמונות; ההורה מחליף ל-QuestPreview כשהכול מוכן. */
+export default function GeneratingScreen({
+  title,
+  stage = 'story',
+  imageProgress = null,
+  onCancel,
+}: {
+  title?: string
+  stage?: 'story' | 'images'
+  imageProgress?: { completed: number; total: number } | null
+  onCancel?: () => void
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [idx, setIdx] = useState(0)
   const [elapsed, setElapsed] = useState(0)
@@ -171,15 +189,21 @@ export default function GeneratingScreen({ title, onCancel }: { title?: string; 
 
   /* החלפת הודעות — ממשיכה ללא הגבלה כל עוד היצירה רצה */
   useEffect(() => {
-    const timer = setInterval(() => setIdx((i) => (i + 1) % MESSAGES.length), 3500)
+    setIdx(0)
+    const list = stage === 'images' ? IMAGE_MESSAGES : MESSAGES
+    const timer = setInterval(() => setIdx((i) => (i + 1) % list.length), 3500)
     return () => clearInterval(timer)
-  }, [])
+  }, [stage])
 
-  /* מונה זמן — מראה שהמערכת עובדת (החיווי הכן: אין אחוז מזויף) */
+  /* מונה זמן — מראה שהמערכת עובדת */
   useEffect(() => {
     const timer = setInterval(() => setElapsed((e) => e + 1), 1000)
     return () => clearInterval(timer)
   }, [])
+
+  const messages = stage === 'images' ? IMAGE_MESSAGES : MESSAGES
+  const hasImgPct = stage === 'images' && !!imageProgress && imageProgress.total > 0
+  const imgPct = hasImgPct ? Math.min(100, Math.round((imageProgress!.completed / imageProgress!.total) * 100)) : 0
 
   return (
     <div
@@ -244,30 +268,40 @@ export default function GeneratingScreen({ title, onCancel }: { title?: string; 
 
       {/* תוכן */}
       <div style={{ position: 'relative', zIndex: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', width: 420, maxWidth: '90vw' }}>
-        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, letterSpacing: '.28em', textTransform: 'uppercase', color: 'var(--color-muted)', marginBottom: 14 }}>◇ יוצר שיעור</div>
+        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, letterSpacing: '.28em', textTransform: 'uppercase', color: 'var(--color-muted)', marginBottom: 14 }}>
+          {stage === 'images' ? '◇ שלב 2 מתוך 2 · מצייר איורים' : '◇ שלב 1 מתוך 2 · כותב את השיעור'}
+        </div>
         <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--color-machine-deep)', marginBottom: 36, textAlign: 'center' }}>{title?.trim() || 'השיעור שלך'}</div>
 
         {/* מרווח לליבת ההולוגרמה (מצוירת בקנבס שמאחור) */}
         <div style={{ width: 240, height: 240, marginBottom: 36 }} />
 
         {/* סטטוס — ההודעות המתחלפות (אזור של ה-AI: רקע machine-tint) */}
-        <div key={idx} style={{ ...panelAi, padding: '7px 16px', fontFamily: 'var(--font-mono)', fontSize: 12, letterSpacing: '.12em', marginBottom: 18, textAlign: 'center', animation: 'ld-fadein .3s ease both', minHeight: 20 }}>
-          {MESSAGES[idx]}
+        <div key={`${stage}-${idx}`} style={{ ...panelAi, padding: '7px 16px', fontFamily: 'var(--font-mono)', fontSize: 12, letterSpacing: '.12em', marginBottom: 18, textAlign: 'center', animation: 'ld-fadein .3s ease both', minHeight: 20 }}>
+          {messages[idx % messages.length]}
           <span style={{ animation: 'ld-blink .8s infinite' }}>_</span>
         </div>
 
-        {/* בר התקדמות בלתי-מוגדר (משך היצירה אינו ידוע מראש) */}
-        <div style={{ ...progressTrack, position: 'relative', width: '100%', height: 12, marginBottom: 12 }}>
-          {/* מעוגן ל-left:0 — בלי זה, ב-RTL המקטע נצמד לימין וההחלקה מכסה רק את מרכז המסלול */}
-          <div style={{ ...progressFill, position: 'absolute', left: 0, top: 0, width: '30%', borderRadius: 999, animation: 'ld-sweep 1.6s ease-in-out infinite' }} />
+        {/* בר התקדמות: בשלב הסיפור — נע; בשלב התמונות — התקדמות אמיתית לפי תמונה */}
+        <div style={{ ...progressTrack, position: 'relative', width: '100%', height: 12, marginBottom: 12, overflow: 'hidden' }}>
+          {hasImgPct ? (
+            <div style={{ ...progressFill, width: `${Math.max(8, imgPct)}%`, height: '100%', borderRadius: 999, transition: 'width 0.35s ease' }} />
+          ) : (
+            /* מעוגן ל-left:0 — בלי זה, ב-RTL המקטע נצמד לימין וההחלקה מכסה רק את מרכז המסלול */
+            <div style={{ ...progressFill, position: 'absolute', left: 0, top: 0, width: '30%', borderRadius: 999, animation: 'ld-sweep 1.6s ease-in-out infinite' }} />
+          )}
         </div>
 
-        {/* מונה זמן + הערת המתנה */}
+        {/* מונה זמן + התקדמות תמונות */}
         <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--color-ink)', letterSpacing: '.12em' }}>
-          יוצר… {formatElapsed(elapsed)}
+          {hasImgPct
+            ? `תמונה ${imageProgress!.completed} מתוך ${imageProgress!.total} · ${formatElapsed(elapsed)}`
+            : `יוצר… ${formatElapsed(elapsed)}`}
         </div>
         <p style={{ fontSize: 12, color: 'var(--color-muted)', marginTop: 8, textAlign: 'center' }}>
-          יצירות עשירות יכולות לקחת כמה דקות — שווה לחכות ✨
+          {stage === 'images'
+            ? 'הסיפור מוכן! עכשיו מציירים את כל העמודים כדי שאפשר יהיה לשחק מיד ✨'
+            : 'בונים עלילה, חידות ותמונות מותאמות — עוד רגע מוכן ✨'}
         </p>
       </div>
     </div>

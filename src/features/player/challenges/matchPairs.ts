@@ -18,3 +18,13 @@ export function alignPair(rows: readonly number[], pair: number): number[] {
   ;[next[from], next[pair]] = [next[pair], next[from]]
   return next
 }
+
+/* נתיב SVG חלק (עקומת בזייה אופקית) בין עוגן התחלה לנקודת יעד/עכבר */
+export function connectorPath(x1: number, y1: number, x2: number, y2: number): string {
+  const dx = Math.abs(x2 - x1)
+  const bend = Math.max(24, dx * 0.45)
+  const dir = x2 >= x1 ? 1 : -1
+  const cx1 = x1 + dir * bend
+  const cx2 = x2 - dir * bend
+  return `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${cx1.toFixed(1)} ${y1.toFixed(1)}, ${cx2.toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`
+}

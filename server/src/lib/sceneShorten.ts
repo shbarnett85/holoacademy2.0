@@ -3,7 +3,7 @@
    כמו ביצירה — אימות דטרמיניסטי (נכנס במסך + העובדות נשמרו), בטיחות, דקדוק/ניסוח ובדיקת עובדות.
    **לא שומר**: מחזיר לפני/אחרי לאישור המורה; השמירה עוברת בנתיב עריכת הסצנה הרגיל.
    ────────────────────────────────────────────────────────────────────────── */
-import { gradeBandOfLevel, sceneDisplayText, sceneWordBudget, wordCount } from '../../../src/shared/lib/sceneText.js'
+import { gradeBandOfLevel, sceneDisplayText, storyWordBudget, wordCount } from '../../../src/shared/lib/sceneText.js'
 import type { GameData } from './questSchemas.js'
 import { lintDetachedClitics, lintHighRegister, lintKnownErrors, lintRepetition } from './questSchemas.js'
 import { runOutputSafetyCheck } from './contentSafety.js'
@@ -35,7 +35,7 @@ export async function proposeSceneShortening(scene: Scene, opts: { level: number
   try {
     const out = await shorten(
       [{ id: scene.id, narrative: before.narrative, drHoloDialog: before.drHoloDialog, mustKeep: anchorsOf(scene), words: before.words }],
-      { band, budget: sceneWordBudget(band), form: 'preserve' },
+      { band, budget: storyWordBudget(band), form: 'preserve' },
     )
     result = out.find((x) => x.id === scene.id)
   } catch {
@@ -50,7 +50,7 @@ export async function proposeSceneShortening(scene: Scene, opts: { level: number
     try {
       const second = await shorten(
         [{ id: scene.id, narrative: verdict.narrative, drHoloDialog: verdict.drHoloDialog, mustKeep: anchorsOf(scene), words: wordCount(sceneDisplayText({ narrative: verdict.narrative, drHoloDialog: verdict.drHoloDialog })) }],
-        { band, budget: Math.max(12, Math.floor(sceneWordBudget(band) * 0.7)), form: 'preserve' },
+        { band, budget: Math.max(20, Math.floor(storyWordBudget(band) * 0.75)), form: 'preserve' },
       )
       const r2 = second.find((x) => x.id === scene.id)
       if (r2) verdict = verifyShortened(scene, band, r2)

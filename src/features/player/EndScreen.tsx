@@ -16,11 +16,15 @@ import { END_TEXT } from './gameFeel/text'
 import { SubjectJourney } from './Journey'
 import { progressFill, progressTrack } from '../../styles/ui'
 import type { ChallengeResult, EndingScene, GameData } from './useGameEngine'
+import { useNarration } from './useNarration'
+import NarrationHeader from './NarrationHeader'
+import HoloSpeechBubble from './HoloSpeechBubble'
+import { getStudentToken } from '../../shared/lib/studentSession'
 
 interface ClassGems { available: boolean; classGems?: number; mine?: number; target?: number }
 
 function authHeaders(): Record<string, string> {
-  const token = sessionStorage.getItem('holo_token')
+  const token = getStudentToken()
   return token ? { Authorization: `Bearer ${token}` } : {}
 }
 
@@ -61,6 +65,8 @@ export default function EndScreen({ gameData, questId, questTitle, results, gemP
      והחלון והגבישים קופצים. עד אז הכול נבנה מתחת לכיסוי אטום, כך שהעבודה הכבדה של ההחלפה לא נראית כקרטוע.
      בתנועה מופחתת אין כיסוי ואין תנועה, ולכן מתחילים מיד */
   const [go, setGo] = useState(reduced)
+  /* קריינות מסך הסיום — ממשיכה אוטומטית אם הקריינות דלוקה מהסצנות הקודמות, וניתנת להדלקה/כיבוי */
+  const narration = useNarration(ending?.audioUrl, { active: go })
 
   const moralIds = useMemo(() => new Set(gameData.scenes.filter((s) => s.puzzle?.type === 'moralDilemma').map((s) => s.id)), [gameData])
   const { firstTry, retried } = growthCounts(results, moralIds)
@@ -142,7 +148,7 @@ export default function EndScreen({ gameData, questId, questTitle, results, gemP
           [data-end-screen] [data-end-head] h1 { order: -1; }
           [data-end-screen] [data-end-actions] { flex-direction: row !important; align-items: center !important; gap: 12px !important; }
           [data-end-screen] [data-play-again] { font-size: 12px !important; }
-          [data-end-screen] [data-class-gems], [data-end-screen] [data-end-journey] { padding: 5px 10px !important; }
+          [data-end-screen] [data-class-gems], [data-end-screen] [data-end-journey], [data-end-screen] [data-end-takeaway] { padding: 5px 10px !important; }
           [data-end-screen] [data-class-gems] h2, [data-end-screen] [data-end-journey] h2 { margin-bottom: 3px !important; font-size: 12px !important; }
           [data-end-screen] .holo-panel p, [data-end-screen] [data-growth] { font-size: 11px !important; line-height: 1.25 !important; }
           [data-end-screen] [data-end-gems] { gap: 3px !important; }
@@ -162,6 +168,9 @@ export default function EndScreen({ gameData, questId, questTitle, results, gemP
 
       {/* חלון לבן צף מעל המעבדה (קו דיו, פינות עגולות וצל), מימין לפורטל */}
       <div className={`holo-panel${popIn && closed && go ? ' end-panel-pop' : ''}`} style={{ position: 'relative', width: 'calc(50vw - max(20.1vw, 35.7vh) - clamp(12px, 2.5vh, 24px) - 4px)', justifySelf: 'start', maxHeight: 'calc(100dvh - 2 * clamp(12px, 2.5vh, 24px))', overflowY: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, textAlign: 'center', padding: 'clamp(12px, 2.2vh, 22px)' }}>
+        {ending?.audioUrl && (
+          <NarrationHeader enabled={narration.enabled} playing={narration.playing} onToggle={narration.toggle} />
+        )}
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, width: '100%', justifyContent: 'center' }}>
           <div data-end-head style={{ minWidth: 0, textAlign: 'start' }}>
             <div data-end-kicker style={{ fontSize: 13, fontWeight: 700, letterSpacing: '.06em', color: state === 'open' ? 'var(--color-human-deep)' : 'var(--color-machine-deep)' }}>{kicker}</div>
@@ -170,11 +179,34 @@ export default function EndScreen({ gameData, questId, questTitle, results, gemP
             {ending?.title && <h2 data-end-title style={{ margin: '2px 0 0', fontSize: 'clamp(15px, 1.7vw, 19px)', fontWeight: 800, lineHeight: 1.25, color: 'var(--color-ink)', textWrap: 'balance' }}>{ending.title}</h2>}
           </div>
         </div>
-        {/* טקסט העלילה של הסיום: בגופן הסיפור, כמו בעמודים */}
+        {/* טקסט העלילה של הסיום: בגופן הסיפור, כמו בעמודים; דברי ד"ר הולו בבועת דיבור ייעודית */}
         <p className={usesStoryFont(gameData.readingScale) ? 'holo-story-font' : undefined} data-end-narrative style={{ margin: 0, lineHeight: 1.5, textAlign: 'start', width: '100%', fontSize: 15 }}>
           {narrative}
-          {ending?.drHoloDialog ? ` ד״ר הולו אומר: "${ending.drHoloDialog}"` : ''}
         </p>
+        {ending?.drHoloDialog?.trim() && (
+          <HoloSpeechBubble text={ending.drHoloDialog.trim()} compact storyFont={usesStoryFont(gameData.readingScale)} />
+        )}
+
+        {/* מוסר השכל / משפט מסכם מעורר מחשבה — מוצג במסך הסיום הסגור (3 גבישים ומעלה) */}
+        {closed && ending?.takeaway?.trim() && (
+          <div
+            data-end-takeaway
+            style={{
+              width: '100%',
+              textAlign: 'start',
+              padding: '10px 14px',
+              borderRadius: 12,
+              background: 'var(--color-human-tint)',
+              border: '2px solid var(--color-human-deep)',
+              color: 'var(--color-ink)',
+            }}
+          >
+            <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--color-human-deep)', marginBottom: 4 }}>💡 נקודה למחשבה</div>
+            <p className={usesStoryFont(gameData.readingScale) ? 'holo-story-font' : undefined} style={{ margin: 0, fontSize: 15, lineHeight: 1.5, fontWeight: 600 }}>
+              {ending.takeaway.trim()}
+            </p>
+          </div>
+        )}
 
         {gemPossible > 0 && (
           <>

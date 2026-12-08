@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../shared/hooks/useAuth'
+import { getStudentName, getStudentToken } from '../../shared/lib/studentSession'
 import HoloBackdrop from '../../shared/ui/HoloBackdrop'
 import BrandIcon from '../../shared/ui/BrandIcon'
 import BrandLogo from '../../shared/ui/BrandLogo'
@@ -159,7 +160,7 @@ export default function StudentHome() {
   const leave = () => { const run = () => { leaveGuestStudent(); logout(); navigate('/') }; if (!swap('/', { dir: 'back', run })) leaveWith(run) }
   /* כניסת אורחים מהמסך הזה: אנימציית "ברוכים הבאים" ואז הבית של התלמיד */
   const [guestWelcome, setGuestWelcome] = useState(false)
-  const name = sessionStorage.getItem('holo_student_name') ?? (isGuestStudent() ? PORTAL_TEXT.guestName : '')
+  const name = getStudentName() ?? (isGuestStudent() ? PORTAL_TEXT.guestName : '')
   const [quests, setQuests] = useState<AssignedQuest[]>([])
   const [loading, setLoading] = useState(true)
   const [dbgError, setDbgError] = useState<string | null>(null)
@@ -216,7 +217,7 @@ export default function StudentHome() {
 
   useEffect(() => {
     if (!isLoggedIn) return
-    const token = sessionStorage.getItem('holo_token')
+    const token = getStudentToken()
     if (!token) { setLoading(false); setDbgError('אין token בסשן — נסו להתחבר מחדש'); return }
     /* דגל ביטול — ניווט החוצה באמצע הטעינה לא יפעיל setState על קומפוננטה מנותקת */
     let cancelled = false

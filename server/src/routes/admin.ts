@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { supabaseAdmin } from '../lib/supabase.js'
 import { AppError } from '../middleware/errors.js'
 import { requireSuperAdmin } from '../middleware/staffAuth.js'
-import { hasQuestReports, hasFictitious, hasApprovalStatus } from '../lib/activeColumn.js'
+import { hasQuestReports, hasFictitious, hasApprovalStatus, hasAiUsageLog } from '../lib/activeColumn.js'
 import { paidBudgetStatus } from '../lib/paidBudget.js'
 
 /* כל ה-routes כאן מוגנים ב-requireSuperAdmin (role=super_admin בלבד) */
@@ -413,6 +413,58 @@ adminRouter.get('/gen-stats', async (_req, res, next) => {
       anonActors: anonActors.size,
       /* התקרה היומית: כמה נוצל היום מתוך כל תקרה (lib/paidBudget.ts) */
       budget: paidBudgetStatus(),
+    })
+  } catch (err) {
+    next(err)
+  }
+})
+
+/* GET /api/admin/ai-usage — דוח צריכת AI ועלויות אמיתיות בדולרים (מטבלת ai_usage_log) */
+adminRouter.get('/ai-usage', async (req, res, next) => {
+  try {
+    if (!(await hasAiUsageLog())) {
+      res.json({ available: false, message: 'טבלת ai_usage_log עדיין לא הותקנה (migrations/ai_usage_log.sql)' })
+      return
+    }
+    const daysParam = Math.min(90, Math.max(1, Number(req.query.days) || 30))
+    const since = new Date(Date.now() - daysParam * 86_400_000).toISOString()
+    const { data, error } = await supabaseAdmin
+      .from('ai_usage_log')
+      .select('provider, model, feature, school_id, input_tokens, output_tokens, cached_tokens, grounded_queries, cost_usd, latency_ms, created_at')
+      .gte('created_at', since)
+      .order('created_at', { ascending: false })
+      .limit(10000)
+
+    if (error) throw new AppError(500, 'שגיאה בשליפת נתוני AI: ' + error.message)
+
+    interface UsageRow {
+      provider: string; model: string; feature: string; school_id: string | null
+      input_tokens: number; output_tokens: number; cached_tokens: number
+      grounded_queries: number; cost_usd: number; latency_ms: number | null
+    }
+    const rows = (data ?? []) as UsageRow[]
+    let totalCostUsd = 0
+    const byFeature: Record<string, { calls: number; costUsd: number }> = {}
+    const byModel: Record<string, { calls: number; costUsd: number }> = {}
+
+    for (const r of rows) {
+      const c = Number(r.cost_usd) || 0
+      totalCostUsd += c
+      const f = byFeature[r.feature] ?? { calls: 0, costUsd: 0 }
+      f.calls++; f.costUsd += c
+      byFeature[r.feature] = f
+      const m = byModel[`${r.provider}/${r.model}`] ?? { calls: 0, costUsd: 0 }
+      m.calls++; m.costUsd += c
+      byModel[`${r.provider}/${r.model}`] = m
+    }
+
+    res.json({
+      available: true,
+      days: daysParam,
+      totalCalls: rows.length,
+      totalCostUsd: Math.round(totalCostUsd * 10000) / 10000,
+      byFeature,
+      byModel,
     })
   } catch (err) {
     next(err)

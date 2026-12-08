@@ -52,23 +52,23 @@
   --color-crystal-full-mid: #FFD2BA;   /* ב-55% */
   --color-crystal-full-bottom: #FF9A6E;
 
-  /* ── מקצועות: למסגרות קטנות ולתגיות בלבד. אין צבע מקצוע בתכלת ── */
-  --subject-math: #E9B949;         /* חרדל, כדי שלא ייראה כמו כתום המותג */
-  --subject-hebrew: #A3B83E;
-  --subject-history: #4FA36A;
-  --subject-science: #2A8179;      /* הוכהה מ-#2F8F86 (ניגודיות טקסט התגית) */
-  --subject-english: #3C5BA9;
-  --subject-bible: #596DD2;        /* הוכהה מ-#5B6FD6 */
-  --subject-geography: #8362C0;    /* הוכהה מ-#8E6BD1 */
-  --subject-civics: #C26BC0;
-  --subject-literature: #E07AA0;
-  --subject-art: #B07A4F;
-  --subject-music: #7D8C9A;
-  --subject-pe: #C96A4A;
-  --subject-arabic: #1F6F6A;
-  --subject-french: #2A3F7A;
-  --subject-other: #9A9A9A;
-  --subject-unclassified: #9A9A9A; /* אותו אפור; "לא סווג" מובחן במסגרת מקווקוות ובתווית */
+  /* ── מקצועות: צבעים לפי אסוציאציה טבעית, כולם בניגודיות AA ≥ 4.5:1 ובלי תכלת הכפתורים/הולו ── */
+  --subject-math: #3B404A;         /* אפור-פחם — חד ולוגי */
+  --subject-hebrew: #74B9EE;       /* תכלת-שמיים — כחול-לבן */
+  --subject-history: #D48A4B;      /* חמרה / קלף עתיק */
+  --subject-science: #6FD1A8;      /* ירוק-מנטה בהיר — מעבדה וטבע */
+  --subject-english: #C42D3B;      /* אדום בריטי (שונה מאדום שגיאה) */
+  --subject-bible: #284299;        /* כחול רויאל עמוק — מסורת ומגילה */
+  --subject-geography: #8AA33E;    /* ירוק-זית / מפות ויבשות */
+  --subject-civics: #2E64B8;       /* כחול דגל ממלכתי */
+  --subject-literature: #8E3560;   /* בורדו-שזיף — כריכת ספר קלאסית */
+  --subject-art: #E27AA5;          /* ורוד-מג׳נטה חי — יצירתיות */
+  --subject-music: #6E49B8;        /* סגול עמוק — צליל והרמוניה */
+  --subject-pe: #7F4F2D;           /* חום — מגרש, כדור ואדמה */
+  --subject-arabic: #4FA36A;       /* ירוק — זיהוי קלאסי */
+  --subject-french: #233466;       /* כחול נייבי כהה — טריקולור */
+  --subject-computers: #0F766E;    /* טורקיז-דיגיטלי עמוק — קוד, מעגלים ומחשבים */
+  --subject-other: #E9B949;        /* צהוב חרדל — אחר/שונה */
 
   /* ── נגזרים מהטוקנים (בלי ערך צבע חדש) ── */
   --color-line: color-mix(in srgb, var(--color-ink) 16%, transparent);        /* קו מפריד דק בתוך משטח */

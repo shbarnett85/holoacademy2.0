@@ -7,7 +7,7 @@
    · הגופן לעולם לא מוקטן — רק הטקסט מתקצר או מתחלק (ובתצוגה: עמודים).
    ────────────────────────────────────────────────────────────────────────── */
 import {
-  OPTION_WORD_BUDGET, PRIMARY_SCREEN, fitsScreen, gradeBandOfLevel, questionWordBudget, sceneDisplayText, sceneWordBudget, wordCount,
+  MAX_SCENE_PAGES, OPTION_WORD_BUDGET, PRIMARY_SCREEN, fitsScreen, gradeBandOfLevel, questionWordBudget, sceneDisplayText, storyWordBudget, wordCount,
   GRADE_BAND_LABEL, type GradeBand,
 } from '../../../src/shared/lib/sceneText.js'
 import { paginate, splitUnits } from '../../../src/shared/lib/scenePages.js'
@@ -50,7 +50,8 @@ export function analyzeScene(scene: Scene, band: GradeBand): SceneFitInfo {
     lines: fit?.lines ?? 0,
     maxLines: fit?.maxLines ?? 0,
     pages: fit?.pages ?? 1,
-    overflow: fit ? !fit.fits : false,
+    /* סצנה מותרת עד MAX_SCENE_PAGES (2 עמודים קצרים ללא גלילה); חריגה = 3 עמודים ומעלה */
+    overflow: fit ? fit.pages > MAX_SCENE_PAGES : false,
     questionOverflow,
     optionOverflow,
   }
@@ -129,11 +130,12 @@ export type ShortenFn = (items: ShortenItem[], opts: { band: GradeBand; budget: 
 
 export function buildShortenPrompt(items: ShortenItem[], opts: { band: GradeBand; budget: number; form: ShortenForm }): string {
   const genderLine = 'פנייה לתלמידים בלשון רבים בלבד (אתם/בחרו) — בלי יחיד ובלי צורות עם לוכסן (בחר/י); דמויות מדברות כרגיל.'
-  return `אתה מקצר טקסט של סצנות במשחק לימודי בעברית לתלמידים, כך שכל סצנה תיכנס במסך אחד בלי גלילה.
+  return `אתה מקצר טקסט של סצנות במשחק הרפתקה לימודי בעברית לתלמידים, כך שכל סצנה תיכנס בעמוד אחד עד שניים קצרים בלי גלילה.
 שכבת היעד: ${GRADE_BAND_LABEL[opts.band]}. **הגבלה: סך הטקסט של סצנה — "narrative" ו-"drHoloDialog" יחד — עד ${opts.budget} מילים.**
 כללים:
 • **אל תמחק עובדה שהאתגר נשען עליה.** לכל סצנה ניתנת רשימת "mustKeep" — מילים/שמות/מספרים שחייבים להישאר בטקסט המקוצר (אפשר בהטיה, אבל לא להשמיט את העובדה).
-• משפטים קצרים, רעיון אחד, בלי הקדמות ובלי חזרות. אל תוסיף מידע חדש ואל תשנה משמעות.
+• **שמור על הנשמה העלילתית**: אל תהפוך את הסצנה למשפט אנציקלופדי יבש! שמור על הדמות הפועלת, על המתח ועל ההקשר שמוביל לחידה — קצר מילות-מילוי וחזרות, לא את הסיפור.
+• משפטים קצרים וברורים, בלי חזרות. אל תוסיף מידע חדש ואל תשנה משמעות.
 • "drHoloDialog" = דברי ד"ר הולו: משפט אחד קצר. אם אין מקום — אפשר להחזיר "" (ריק), אבל **רק** אם כל ה-mustKeep נשארים ב-narrative.
 • ${genderLine} עברית תקנית, יומיומית, התאמת מין ומספר מדויקת. אם הטקסט המקורי מנוקד — שמור על הניקוד.
 • אל תשנה שמות דמויות, ואל תכניס טקסט בלועזית.
@@ -175,18 +177,21 @@ export function canSplit(scene: Scene): boolean {
 export function trySplit(gd: GameData, scene: Scene, band: GradeBand): boolean {
   if (!canSplit(scene)) return false
   const text = sceneDisplayText(scene)
-  const fits = (s: string) => fitsScreen(s, band, PRIMARY_SCREEN).fits
-  const pages = paginate(text, fits)
-  if (pages.length !== 2) return false
-  /* מפצלים את הנרטיב בנקודה שבה הוא מסתיים בעמוד הראשון; ד״ר הולו נשאר בסצנה השנייה */
+  const fitsOne = (s: string) => fitsScreen(s, band, PRIMARY_SCREEN).fits
+  const pages = paginate(text, fitsOne)
+  if (pages.length <= MAX_SCENE_PAGES || pages.length > MAX_SCENE_PAGES * 2) return false
+  /* מפצלים את הנרטיב לשני חצאים מאוזנים שכל אחד מהם נכנס ב-MAX_SCENE_PAGES עמודים; ד״ר הולו נשאר בסצנה השנייה */
   const narrUnits = splitUnits(scene.narrative ?? '')
+  const fitsTwo = (s: string) => fitsScreen(s, band, PRIMARY_SCREEN).pages <= MAX_SCENE_PAGES
+  const half = Math.ceil(narrUnits.length / 2)
   let first = ''
   let used = 0
   for (const u of narrUnits) {
     const cand = first ? first + u.sep + u.text : u.text
-    if (!fits(cand)) break
+    if (!fitsTwo(cand)) break
     first = cand
     used++
+    if (used >= half) break
   }
   if (!first || used >= narrUnits.length) return false
   const restUnits = narrUnits.slice(used)
@@ -216,7 +221,7 @@ export async function enforceSceneFit(
   opts: { level: number; form: FormOfAddress; shorten?: ShortenFn },
 ): Promise<FitStats> {
   const band = gradeBandOfLevel(opts.level)
-  const budget = sceneWordBudget(band)
+  const budget = storyWordBudget(band)
   const stats: FitStats = { scenes: gd.scenes.length, overflow: 0, shortened: 0, split: 0, flagged: 0, questionFlags: 0 }
   const initial = analyzeQuest(gd, band)
   stats.questionFlags = initial.scenes.filter((s) => s.questionOverflow || s.optionOverflow).length

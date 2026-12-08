@@ -15,7 +15,10 @@ import { sceneDisplayText, wordCount } from '../../../src/shared/lib/sceneText.j
 type Scene = GameData['scenes'][number]
 
 const LONG_NARR =
-  'בפתח המעבדה עומד גבר בגלימה יוונית, נושם בכבדות, והאבק עדיין דבוק לסנדליו. הוא מספר שבאסיפה הגדולה של אתונה אזרחים מצביעים בהרמת יד על כל החלטה חשובה, ושמישהו זייף את אסימוני ההצבעה. כולם מחכים לתשובה, וגם אתה.'
+  'בפתח המעבדה עומד גבר בגלימה יוונית, נושם בכבדות, והאבק עדיין דבוק לסנדליו. הוא מספר שבאסיפה הגדולה של אתונה אזרחים מצביעים בהרמת יד על כל החלטה חשובה, ושמישהו זייף את אסימוני ההצבעה. כולם מחכים לתשובה, וגם אתם.'
+/* טקסט שחורג מ-MAX_SCENE_PAGES (3+ עמודים במסך הייחוס) */
+const OVER_NARR = `${LONG_NARR} ${LONG_NARR} ${LONG_NARR}`
+const STILL_OVER_NARR = `${LONG_NARR} ${LONG_NARR} ${LONG_NARR.split(' ').slice(0, 20).join(' ')}`
 const SHORT_NARR = 'בפתח המעבדה עומד גבר בגלימה יוונית. באסיפה מצביעים בהרמת יד, ומישהו זייף את האסימונים.'
 
 const mcScene = (id: string, narrative: string, next: string | null, extra: Partial<Scene> = {}): Scene => ({
@@ -29,12 +32,13 @@ const linear = (id: string, narrative: string, next: string | null, dialog?: str
 const gd = (scenes: Scene[]): GameData => ({ scenes, entrySceneId: scenes[0].id } as GameData)
 
 describe('analyzeScene / analyzeQuest', () => {
-  it('סצנה קצרה נכנסת, ארוכה חורגת וסופרת עמודים', () => {
+  it('סצנה של 1–2 עמודים נכנסת, סצנה של 3+ עמודים חורגת וסופרת עמודים', () => {
     expect(analyzeScene(linear('a', SHORT_NARR, null), 'g5_6').overflow).toBe(false)
-    const big = analyzeScene(linear('b', LONG_NARR + ' ' + LONG_NARR, null), 'g5_6')
+    expect(analyzeScene(linear('mid', LONG_NARR, null), 'g5_6').overflow).toBe(false)
+    const big = analyzeScene(linear('b', OVER_NARR, null), 'g5_6')
     expect(big.overflow).toBe(true)
-    expect(big.pages).toBeGreaterThan(1)
-    expect(analyzeQuest(gd([linear('a', SHORT_NARR, 'b'), linear('b', LONG_NARR + LONG_NARR, null)]), 'g5_6')).toMatchObject({ long: 1, total: 2 })
+    expect(big.pages).toBeGreaterThan(2)
+    expect(analyzeQuest(gd([linear('a', SHORT_NARR, 'b'), linear('b', OVER_NARR, null)]), 'g5_6')).toMatchObject({ long: 1, total: 2 })
   })
   it('שאלה/אפשרויות ארוכות מסומנות', () => {
     const s = mcScene('q', SHORT_NARR, null)
@@ -71,11 +75,10 @@ describe('עוגני עובדות (רגרסיה: אתגר הבנת הנקרא)',
 
 describe('verifyShortened', () => {
   it('לא קוצר / עדיין ארוך / נרטיב ריק — נדחים', () => {
-    const s = linear('a', LONG_NARR + ' ' + LONG_NARR, null)
-    expect(verifyShortened(s, 'g5_6', { narrative: LONG_NARR + ' ' + LONG_NARR, drHoloDialog: '' }).ok).toBe(false)
-    const stillLong = LONG_NARR + ' ' + LONG_NARR.split(' ').slice(0, 25).join(' ')
-    expect(analyzeScene(linear('x', stillLong, null), 'g5_6').overflow).toBe(true) /* הנחת יסוד */
-    expect(verifyShortened(s, 'g5_6', { narrative: stillLong, drHoloDialog: '' }).reasons.join(' ')).toContain('עדיין לא נכנס')
+    const s = linear('a', OVER_NARR, null)
+    expect(verifyShortened(s, 'g5_6', { narrative: OVER_NARR, drHoloDialog: '' }).ok).toBe(false)
+    expect(analyzeScene(linear('x', STILL_OVER_NARR, null), 'g5_6').overflow).toBe(true) /* הנחת יסוד */
+    expect(verifyShortened(s, 'g5_6', { narrative: STILL_OVER_NARR, drHoloDialog: '' }).reasons.join(' ')).toContain('עדיין לא נכנס')
     expect(verifyShortened(s, 'g5_6', { narrative: '  ', drHoloDialog: '' }).reasons.join(' ')).toContain('נרטיב ריק')
   })
 })
@@ -115,7 +118,7 @@ describe('trySplit', () => {
 
 describe('enforceSceneFit', () => {
   it('סצנה חורגת מקוצרת בבקשה אחת, והעובדות נשמרות', async () => {
-    const data = gd([mcScene('a', LONG_NARR + ' ' + LONG_NARR, 'b'), linear('b', SHORT_NARR, null)])
+    const data = gd([mcScene('a', OVER_NARR, 'b'), linear('b', SHORT_NARR, null)])
     const shorten = vi.fn<ShortenFn>(async (items) => items.map((i) => ({ id: i.id, narrative: SHORT_NARR, drHoloDialog: '' })))
     const stats = await enforceSceneFit(data, { level: 10, form: 'plural', shorten })
     expect(shorten).toHaveBeenCalledTimes(1)
@@ -124,7 +127,7 @@ describe('enforceSceneFit', () => {
     expect(analyzeScene(data.scenes[0], 'g5_6').overflow).toBe(false)
   })
   it('קיצור שמאבד עובדה נדחה — סצנה עם אתגר מסומנת, לא נשברת', async () => {
-    const orig = LONG_NARR + ' ' + LONG_NARR
+    const orig = OVER_NARR
     const data = gd([mcScene('a', orig, null)])
     const shorten: ShortenFn = async (items) => items.map((i) => ({ id: i.id, narrative: 'גבר בגלימה מדבר עם מישהו.', drHoloDialog: '' }))
     const stats = await enforceSceneFit(data, { level: 10, form: 'plural', shorten })
@@ -132,7 +135,7 @@ describe('enforceSceneFit', () => {
     expect(data.scenes[0].narrative).toBe(orig)
   })
   it('כשל בקריאת הקיצור לא מפיל: סצנה ליניארית מתפצלת או מסומנת', async () => {
-    const long = Array.from({ length: 10 }, (_, i) => `משפט מספר ${i + 1} שמספר חלק מהסיפור.`).join(' ')
+    const long = Array.from({ length: 18 }, (_, i) => `משפט מספר ${i + 1} שמספר חלק מהסיפור.`).join(' ')
     const data = gd([linear('a', long, 'b'), linear('b', SHORT_NARR, null)])
     const stats = await enforceSceneFit(data, { level: 10, form: 'plural', shorten: async () => { throw new Error('boom') } })
     expect(stats.overflow).toBe(1)
@@ -151,17 +154,16 @@ describe('proposeSceneShortening (עורך)', () => {
     const fine = await proposeSceneShortening(linear('a', SHORT_NARR, null), { level: 10 })
     expect(fine.needed).toBe(false)
     const shorten: ShortenFn = async (items) => items.map((i) => ({ id: i.id, narrative: SHORT_NARR, drHoloDialog: '' }))
-    const scene = mcScene('a', LONG_NARR + ' ' + LONG_NARR, null)
+    const scene = mcScene('a', OVER_NARR, null)
     const r = await proposeSceneShortening(scene, { level: 10, shorten })
     expect(r).toMatchObject({ needed: true, ok: true })
     expect(r.after!.words).toBeLessThan(r.before!.words)
     expect(r.after!.pages).toBe(1)
   })
   it('קיצור ראשון שעדיין ארוך — ניסיון שני אחד בתקציב קשיח יותר; העובדות נבדקות מול המקור', async () => {
-    const STILL_LONG = LONG_NARR + ' ' + LONG_NARR.split(' ').slice(0, 25).join(' ')
-    const scene = mcScene('a', LONG_NARR + ' ' + LONG_NARR + ' ' + LONG_NARR, null)
+    const scene = mcScene('a', `${OVER_NARR} ${LONG_NARR}`, null)
     const shorten = vi.fn<ShortenFn>()
-    shorten.mockResolvedValueOnce([{ id: 'a', narrative: STILL_LONG, drHoloDialog: '' }])
+    shorten.mockResolvedValueOnce([{ id: 'a', narrative: STILL_OVER_NARR, drHoloDialog: '' }])
     shorten.mockResolvedValueOnce([{ id: 'a', narrative: SHORT_NARR, drHoloDialog: '' }])
     const r = await proposeSceneShortening(scene, { level: 10, shorten })
     expect(shorten).toHaveBeenCalledTimes(2)
@@ -169,16 +171,15 @@ describe('proposeSceneShortening (עורך)', () => {
     expect(r).toMatchObject({ needed: true, ok: true })
   })
   it('ניסיון שני שנכשל לא נוסף על הראשון: מחזיר את הסיבה האחרונה ולא יותר משני ניסיונות', async () => {
-    const STILL_LONG = LONG_NARR + ' ' + LONG_NARR.split(' ').slice(0, 25).join(' ')
-    const scene = mcScene('a', LONG_NARR + ' ' + LONG_NARR + ' ' + LONG_NARR, null)
-    const shorten = vi.fn<ShortenFn>(async () => [{ id: 'a', narrative: STILL_LONG, drHoloDialog: '' }])
+    const scene = mcScene('a', `${OVER_NARR} ${LONG_NARR}`, null)
+    const shorten = vi.fn<ShortenFn>(async () => [{ id: 'a', narrative: STILL_OVER_NARR, drHoloDialog: '' }])
     const r = await proposeSceneShortening(scene, { level: 10, shorten })
     expect(shorten).toHaveBeenCalledTimes(2)
     expect(r.ok).toBe(false)
     expect(r.reasons.join(' ')).toContain('עדיין לא נכנס')
   })
   it('קיצור שאיבד עובדה לא מקבל ניסיון שני (לא "מתקנים" אובדן עובדות בקיצור נוסף)', async () => {
-    const scene = mcScene('a', LONG_NARR + ' ' + LONG_NARR, null)
+    const scene = mcScene('a', OVER_NARR, null)
     const shorten = vi.fn<ShortenFn>(async () => [{ id: 'a', narrative: 'גבר בגלימה מדבר עם מישהו.', drHoloDialog: '' }])
     const r = await proposeSceneShortening(scene, { level: 10, shorten })
     expect(shorten).toHaveBeenCalledTimes(1)

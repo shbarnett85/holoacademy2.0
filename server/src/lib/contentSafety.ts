@@ -97,12 +97,13 @@ function safetyCheckContent(gameData: GameData): string {
     }
   }
   /* סצנות הסיום (הסיפור נסגר / הסיפור נשאר פתוח) */
-  const gd = gameData as unknown as { endingGood?: { title?: string; narrative?: string; drHoloDialog?: string }; endingBad?: { title?: string; narrative?: string; drHoloDialog?: string } }
+  const gd = gameData as unknown as { endingGood?: { title?: string; narrative?: string; drHoloDialog?: string; takeaway?: string }; endingBad?: { title?: string; narrative?: string; drHoloDialog?: string } }
   for (const [eid, e] of [['__endingGood__', gd.endingGood], ['__endingBad__', gd.endingBad]] as const) {
     if (!e) continue
     lines.push(`[${eid}] כותרת: ${e.title ?? ''}`)
     if (e.narrative) lines.push(`  נרטיב: ${e.narrative}`)
     if (e.drHoloDialog) lines.push(`  דיאלוג ד"ר הולו: ${e.drHoloDialog}`)
+    if ('takeaway' in e && e.takeaway) lines.push(`  מוסר השכל: ${e.takeaway}`)
   }
   return lines.join('\n')
 }

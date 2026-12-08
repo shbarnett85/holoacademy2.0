@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { alignPair, shuffledPairOrder } from './matchPairs'
+import { alignPair, connectorPath, shuffledPairOrder } from './matchPairs'
 
 describe('shuffledPairOrder', () => {
   it('אף הסבר לא מתחיל מול המושג שלו, וכל ההסברים מופיעים פעם אחת', () => {
@@ -22,5 +22,16 @@ describe('alignPair', () => {
     const after = alignPair(rows, 0)
     expect(after[0]).toBe(0)
     expect(after[1]).toBe(1)
+  })
+})
+
+describe('connectorPath', () => {
+  it('מייצר נתיב בזייה חלק בין שתי נקודות בשני הכיוונים (RTL ו-LTR)', () => {
+    const rtl = connectorPath(300, 40, 200, 120)
+    expect(rtl).toMatch(/^M 300\.0 40\.0 C /)
+    expect(rtl).toMatch(/200\.0 120\.0$/)
+    const ltr = connectorPath(100, 20, 220, 20)
+    expect(ltr).toMatch(/^M 100\.0 20\.0 C /)
+    expect(ltr).toMatch(/220\.0 20\.0$/)
   })
 })

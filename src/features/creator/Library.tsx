@@ -13,9 +13,10 @@ import { useStaffAuth } from '../../shared/hooks/useStaffAuth'
 import { getGuestQuestIds, addGuestQuestId, removeGuestQuestId } from '../../shared/lib/guestLibrary'
 import LessonCard from '../../shared/ui/LessonCard'
 import StudioTopBar from './StudioTopBar'
+import QuickShareModal from './QuickShareModal'
 import { glass, micro } from './studioStyles'
 import { fieldStyle, infoChip, modalBackdrop, panelFinding, panelWrong, progressFill, progressTrack } from '../../styles/ui'
-import { SUBJECTS, UNCLASSIFIED_LABEL, subjectTagColors } from '../../shared/lib/subjects'
+import { OTHER_SUBJECT_LABEL, SUBJECTS, subjectTagColors } from '../../shared/lib/subjects'
 
 interface QuestSummary {
   id: string
@@ -29,8 +30,11 @@ interface QuestSummary {
   /* כלל "אורך טקסט לתלמיד": כמה סצנות ארוכות מדי למסך אחד (נספר בשרת; למורה בלבד) */
   longSceneCount?: number
   subject?: string | null
-  /* קוד המקצוע (subjects.code); null = "לא סווג" */
+  /* קוד המקצוע הראשי (subjects.code); null = "לא סווג" */
   subjectCode?: string | null
+  /* כל המקצועות של השיעור (רב-תחומי) */
+  subjectCodes?: string[]
+  subjects?: string[]
   /* תמונת השיעור (ממוזערת) ושכבותיו — אותו כרטיס (LessonCard) כמו ברשימת התלמיד */
   thumbUrl?: string | null
   gradeMin?: number | null
@@ -43,6 +47,8 @@ interface PublicQuest {
   title: string
   subject: string | null
   subjectCode?: string | null
+  subjectCodes?: string[]
+  subjects?: string[]
   thumbUrl?: string | null
   sceneCount: number
   puzzleTypes: string[]
@@ -160,7 +166,7 @@ export function QuestCard({ q, busy, isGuest, shareBlocked, onShareBlocked, onOp
 }) {
   return (
     <LessonCard
-      title={q.title} subjectCode={q.subjectCode} thumbUrl={q.thumbUrl} gradeMin={q.gradeMin} gradeMax={q.gradeMax} imageAspect="16 / 9"
+      title={q.title} subjectCode={q.subjectCode} subjectCodes={q.subjectCodes} thumbUrl={q.thumbUrl} gradeMin={q.gradeMin} gradeMax={q.gradeMax} imageAspect="16 / 9"
       onClick={onOpen}
       body={
         <>
@@ -214,7 +220,7 @@ export function QuestCard({ q, busy, isGuest, shareBlocked, onShareBlocked, onOp
 export function PublicCard({ q, busy, onCopy, onReport }: { q: PublicQuest; busy: boolean; onCopy: () => void; onReport: () => void }) {
   return (
     <LessonCard
-      title={q.title} subjectCode={q.subjectCode} thumbUrl={q.thumbUrl} gradeMin={q.gradeMin} gradeMax={q.gradeMax} imageAspect="16 / 9"
+      title={q.title} subjectCode={q.subjectCode} subjectCodes={q.subjectCodes} thumbUrl={q.thumbUrl} gradeMin={q.gradeMin} gradeMax={q.gradeMax} imageAspect="16 / 9"
       body={
         <>
           <div style={{ fontSize: 12, color: 'var(--color-muted)' }}>נוצר במקור על ידי {q.authorName}</div>
@@ -237,7 +243,7 @@ export function PublicCard({ q, busy, onCopy, onReport }: { q: PublicQuest; busy
 }
 
 /* ── מודאל השיתוף + ייצוא גרסאות אישיות ── */
-type ShareStep = 'pick' | 'students' | 'community' | 'generating' | 'generated'
+type ShareStep = 'pick' | 'quick' | 'students' | 'community' | 'generating' | 'generated'
 type GenStatus = 'pending' | 'working' | 'done' | 'error'
 interface GenSnapshot { textLevel: number }
 
@@ -327,9 +333,13 @@ function ShareModal({ quest, onClose, onDone }: {
     if (dueDay && dueDay < israelDay(new Date())) { setError(LESSON_DUE_TEXT.pastDay); return }
     setError(null)
 
-    /* assign — best-effort, לא חוסם את הייצוא */
-    apiJson(`/api/quests/${quest.id}/assign`, { method: 'POST', body: JSON.stringify({ classIds, ...(dueDay ? { dueDay } : {}) }) })
-      .catch(() => {})
+    /* ממתינים לתשובת ההקצאה לפני שממשיכים — כדי שלא תוצג הודעת "השיעור הוקצה" אם השמירה נכשלה */
+    try {
+      await apiJson(`/api/quests/${quest.id}/assign`, { method: 'POST', body: JSON.stringify({ classIds, ...(dueDay ? { dueDay } : {}) }) })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'שיוך השיעור לכיתה נכשל — נסו שוב')
+      return
+    }
 
     setGenStudents(selectedList)
     setGenStatuses(Object.fromEntries(selectedList.map(s => [s.id, 'pending' as GenStatus])))
@@ -414,9 +424,13 @@ function ShareModal({ quest, onClose, onDone }: {
   const genPct = genTotal > 0 ? Math.round((genDone + genError) / genTotal * 100) : 0
   const isGenerating = step === 'generating' || step === 'generated'
 
+  if (step === 'quick') {
+    return <QuickShareModal questId={quest.id} questTitle={quest.title} onClose={onClose} />
+  }
+
   return (
     <div onClick={() => { if (step !== 'generating') onClose() }} style={{ position: 'fixed', inset: 0, zIndex: 80, display: 'flex', alignItems: 'center', justifyContent: 'center', ...modalBackdrop }}>
-      <div onClick={(e) => e.stopPropagation()} style={{ ...glass, width: '92%', maxWidth: (step === 'students' || isGenerating) ? 560 : 420, maxHeight: '88vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ ...glass, width: '92%', maxWidth: (step === 'students' || isGenerating) ? 560 : 480, maxHeight: '88vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         {/* כותרת */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '20px 24px 0', flexShrink: 0 }}>
           {(step === 'pick' || step === 'students' || step === 'community') && step !== 'pick' && (
@@ -437,11 +451,16 @@ function ShareModal({ quest, onClose, onDone }: {
 
         {/* שלב 1 — בחירה */}
         {step === 'pick' && (
-          <div style={{ padding: '0 24px 24px', display: 'flex', gap: 14 }}>
+          <div style={{ padding: '0 24px 24px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <button onClick={() => setStep('quick')} className={BTN} style={{ ...selBtn, borderColor: 'var(--color-machine-deep)', background: 'var(--color-machine-tint)' }}>
+              <div style={{ fontSize: 26, marginBottom: 8 }}>🚀</div>
+              <div>שיתוף מהיר לכיתה</div>
+              <div style={{ fontSize: 11, fontWeight: 400, marginTop: 4 }}>קישור קצר + קוד 6 ספרות + לוח חי (בלי הרשמת תלמידים)</div>
+            </button>
             <button onClick={() => setStep('students')} className={BTN} style={selBtn}>
               <div style={{ fontSize: 26, marginBottom: 8 }}>👩‍🎓</div>
-              <div>תלמידים</div>
-              <div style={{ fontSize: 11, fontWeight: 400, marginTop: 4 }}>הקצה לכיתות ספציפיות</div>
+              <div>כיתה קבועה</div>
+              <div style={{ fontSize: 11, fontWeight: 400, marginTop: 4 }}>הקצה לכיתות רשומות עם התאמה אישית</div>
             </button>
             <button onClick={() => setStep('community')} className={BTN} style={selBtn}>
               <div style={{ fontSize: 26, marginBottom: 8 }}>🌐</div>
@@ -450,8 +469,8 @@ function ShareModal({ quest, onClose, onDone }: {
             </button>
             <button onClick={shareWhatsApp} className={BTN} style={selBtn}>
               <div style={{ fontSize: 26, marginBottom: 8 }}>💬</div>
-              <div>וואטסאפ / קישור</div>
-              <div style={{ fontSize: 11, fontWeight: 400, marginTop: 4 }}>שלחו לכל אחד — משחק מיידי</div>
+              <div>קישור פתוח</div>
+              <div style={{ fontSize: 11, fontWeight: 400, marginTop: 4 }}>שלחו לכל אחד — משחק מיידי ללא מעקב</div>
             </button>
           </div>
         )}
@@ -782,7 +801,7 @@ export default function Library() {
   const noSubjectCount = countNoSubject(mineBase)
   /* "הספרייה שלי" מסוננת לפי שם, לפי המקצועות שנבחרו בסרגל הסינון (כמו הקהילה), וגם לפי "ללא מקצוע" */
   const mineF = useMemo(
-    () => filterMine(mineBase, { query, subjects: subjOn, onlyNoSubject, unclassifiedLabel: UNCLASSIFIED_LABEL }),
+    () => filterMine(mineBase, { query, subjects: subjOn, onlyNoSubject, unclassifiedLabel: OTHER_SUBJECT_LABEL }),
     [mineBase, query, subjOn, onlyNoSubject],
   )
 
@@ -790,8 +809,8 @@ export default function Library() {
     return (publicQuests ?? []).filter((it) => {
       if (query.trim() && !`${it.title} ${it.authorName}`.toLowerCase().includes(query.trim().toLowerCase())) return false
       if (subjKeys.length) {
-        const ok = !!subjOn[it.subject ?? UNCLASSIFIED_LABEL]
-        if (!ok) return false
+        const names = it.subjects && it.subjects.length > 0 ? it.subjects : [it.subject ?? OTHER_SUBJECT_LABEL]
+        if (!names.some((n) => !!subjOn[n])) return false
       }
       /* פילטר טווח שכבות — רק כשהמורה צמצם את הטווח ולהדמיה יש מטא שכבה.
          GRADES[i] = שכבה i+1 (א׳=1); חפיפת טווחים = נכלל. הדמיה בלי מטא תמיד מוצגת. */
@@ -808,7 +827,11 @@ export default function Library() {
   return (
     <div dir="rtl" style={{ position: 'relative', minHeight: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-display)', background: 'var(--page-background)' }}>
 
-      <style>{`.lib-subject-select option { background: var(--color-surface); color: var(--color-ink); }`}</style>
+      <style>{`
+        .lib-subject-select option { background: var(--color-surface); color: var(--color-ink); }
+        .lib-subject-grid { display: grid; grid-template-columns: repeat(8, minmax(max-content, 1fr)); gap: 8px; }
+        @media (max-width: 1100px) { .lib-subject-grid { display: flex; flex-wrap: wrap; } }
+      `}</style>
       <StudioTopBar active="library" />
 
       <div data-studio-content className="holo-tab-enter" style={{ position: 'relative', zIndex: 2, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 16, padding: '12px 30px 26px' }}>
@@ -823,16 +846,16 @@ export default function Library() {
           <div>
             <div style={{ ...micro, marginBottom: 10 }}>מקצוע</div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, flex: 1, minWidth: 220 }}>
-                {/* כל כפתור בצבע המקצוע שלו (אותה חוקיות כמו התגית שעל כרטיס השיעור); נבחר: דיו, עם נקודה בצבע המקצוע וסימן ✓ */}
-                {[...SUBJECTS.map((sb) => ({ name: sb.nameHe, code: sb.code as string | null })), { name: UNCLASSIFIED_LABEL, code: null }].map(({ name: sub, code }) => {
+              <div className="lib-subject-grid" style={{ flex: 1, minWidth: 220 }}>
+                {/* כל כפתור בצבע המקצוע שלו (מסגרת צבעונית); נבחר: רקע דיו וטקסט לבן */}
+                {SUBJECTS.map((sb) => {
+                  const sub = sb.nameHe
                   const on = !!subjOn[sub]
-                  const tag = subjectTagColors(code)
+                  const tag = subjectTagColors(sb.code)
                   return (
                     <button key={sub} type="button" data-subject-filter={tag.code} aria-pressed={on} onClick={() => toggleSubj(sub)} className={BTN_SM + ' holo-button--subject'}
-                      style={{ padding: '8px 15px', fontSize: 13, fontWeight: 700, fontFamily: 'var(--font-display)', ['--btn-fill' as string]: tag.bg, ['--btn-ink' as string]: tag.fg }}>
+                      style={{ padding: '6px 10px', fontSize: 13, fontWeight: 700, fontFamily: 'var(--font-display)', justifyContent: 'center', whiteSpace: 'nowrap', ['--btn-fill' as string]: tag.bg, ['--btn-ink' as string]: tag.fg }}>
                       <span className="holo-subject-dot" aria-hidden="true" />
-                      {on && <span aria-hidden="true">✓</span>}
                       {sub}
                     </button>
                   )

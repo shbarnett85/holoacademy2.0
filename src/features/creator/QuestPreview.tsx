@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useCreatorStore, type GeneratedQuest } from './creatorStore'
 import { artStyleLabel } from '../../shared/lib/labels'
-import { apiJson } from '../../shared/lib/api'
-import QuestWorkspace, { WorkspaceActions } from './QuestWorkspace'
+import { apiFetch, apiJson } from '../../shared/lib/api'
+import { holoConfirm, holoAlert } from '../../shared/ui/dialog'
+import QuestWorkspace, { hasAllSceneImages } from './QuestWorkspace'
 
 type Scene = GeneratedQuest['game_data']['scenes'][number]
 
@@ -96,6 +97,22 @@ export default function QuestPreview() {
     })
   }
 
+  /* יציאה ללא שמירה — מוחק את הטיוטה החדשה שטרם נשמרה וחוזר למסך היצירה */
+  async function exitWithoutSaving() {
+    if (!result) return
+    if (!(await holoConfirm('לצאת ללא שמירה? השיעור החדש יימחק ולא יישמר בספרייה.', 'צא ללא שמירה', 'הישאר'))) return
+    try {
+      const res = await apiFetch(`/api/quests/${result.id}`, { method: 'DELETE' })
+      if (!res.ok && res.status !== 404) {
+        const body = await res.json().catch(() => null)
+        throw new Error(body?.error ?? 'מחיקת הטיוטה נכשלה')
+      }
+      reset()
+    } catch (e) {
+      void holoAlert(e instanceof Error ? e.message : 'מחיקת הטיוטה נכשלה')
+    }
+  }
+
   /* אזהרות המוצגות: בזמן בדיקה — אזהרות המבנה הראשוניות; בסיום — הסט המלא מהשרת */
   const shownWarnings = factStatus === 'done' ? factWarnings : warnings
   const correctedNote =
@@ -111,7 +128,7 @@ export default function QuestPreview() {
         <>
           {`השיעור נוצר! · ${scenes.length} סצנות · ${artStyleLabel(artStyle)}`}
           {factStatus === 'pending' && (
-            <span style={{ display: 'block', width: 'fit-content', marginTop: '0.4rem', padding: '3px 10px', borderRadius: 8, background: 'var(--color-machine-tint)', border: '1.5px solid var(--color-ink)', color: 'var(--color-ink)' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', marginInlineStart: 8, padding: '2px 9px', borderRadius: 8, background: 'var(--color-surface)', border: '1.5px solid var(--color-ink)', color: 'var(--color-ink)', verticalAlign: 'middle' }}>
               🔍 בודק עובדות ברקע…
             </span>
           )}
@@ -127,13 +144,15 @@ export default function QuestPreview() {
       patchEnding={patchEnding}
       objectives={result.game_data.objectives}
       readingScale={result.game_data.readingScale}
-      actions={
-        <WorkspaceActions
-          onSave={() => { reset(); navigate('/creator/library') }}
-          onRegenerate={() => generate()}
-          onPlay={() => navigate(`/play/${result.id}`)}
-        />
-      }
+      workspaceActions={{
+        onSave: () => { reset(); navigate('/creator/library') },
+        onRegenerate: () => generate(),
+        regenerateTooltip: 'יצירת שיעור חדש לגמרי מאפס לפי אותן הגדרות',
+        onPlay: () => navigate(`/play/${result.id}`),
+        playDisabled: !hasAllSceneImages(scenes),
+        onExitWithoutSave: exitWithoutSaving,
+        exitTooltip: 'יציאה ללא שמירה — מוחק את השיעור החדש וחוזר למסך היצירה',
+      }}
     />
   )
 }

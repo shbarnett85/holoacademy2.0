@@ -8,6 +8,7 @@ import { hasCanShare, hasApprovalStatus, hasIsActive } from '../lib/activeColumn
 import { planSignup, signupMail, confirmationRedirect, JOIN_UNAVAILABLE_MESSAGE } from '../lib/staffSignup.js'
 import { info as logInfo, error as logError } from '../lib/log.js'
 import { rateLimitByIp, recordFailure, isLocked, RATE_LIMIT_MESSAGE } from '../middleware/rateLimit.js'
+import { hashPin, isHashedPin, verifyPin } from '../lib/pinHash.js'
 
 export const authRouter = Router()
 
@@ -282,8 +283,36 @@ authRouter.post('/auth/guest-login', rateLimitByIp('guest-login', 10), async (re
   }
 })
 
-/* GET /api/class/:urlCode — שלב 1: פרטי כיתה ורשימת תלמידים (ללא PIN!) */
-authRouter.get('/class/:urlCode', async (req, res, next) => {
+const refreshSchema = z.object({ refresh_token: z.string().min(1) })
+
+/* POST /api/auth/refresh — רענון access_token שפג תוקפו (שעה ב-Supabase) באמצעות refresh_token,
+   כדי שמורה שנשאר בעמוד לא יתנתק בשקט ויעבור למצב ניסיון */
+authRouter.post('/auth/refresh', rateLimitByIp('auth-refresh', 30), async (req, res, next) => {
+  try {
+    const parsed = refreshSchema.safeParse(req.body)
+    if (!parsed.success) throw new AppError(400, 'חסר refresh_token')
+    const { data, error } = await supabaseAnon.auth.refreshSession({ refresh_token: parsed.data.refresh_token })
+    if (error || !data.session || !data.user) throw new AppError(401, 'פג תוקף ההתחברות — יש להתחבר מחדש')
+
+    if (!isSuperAdminEmail(data.user.email)) {
+      const { data: userRow } = await supabaseAdmin.from('users').select('id').eq('auth_id', data.user.id).single()
+      if (!userRow || !(await isUserActive(userRow.id))) {
+        throw new AppError(403, 'החשבון הושבת — פנה למנהל המערכת')
+      }
+    }
+
+    res.json({
+      access_token: data.session.access_token,
+      refresh_token: data.session.refresh_token,
+      expires_at: data.session.expires_at,
+    })
+  } catch (err) {
+    next(err)
+  }
+})
+
+/* GET /api/class/:urlCode — שלב 1: פרטי כיתה ורשימת תלמידים (ללא PIN!), מוגבל בקצב פר-IP נגד סריקה */
+authRouter.get('/class/:urlCode', rateLimitByIp('class-lookup', 30), async (req, res, next) => {
   try {
     const { urlCode } = req.params
 
@@ -351,9 +380,13 @@ authRouter.post('/auth/student-login', rateLimitByIp('student-login', 20), async
 
     if (error || !user) throw new AppError(401, 'תלמיד לא נמצא')
     if (!(await isUserActive(user.id))) throw new AppError(403, 'החשבון הושבת — פנה למורה')
-    if (String(user.pin) !== String(pin)) {
+    if (!verifyPin(pin, user.pin)) {
       recordFailure('student-pin', studentId, STUDENT_PIN_MAX_FAILS)
       throw new AppError(401, 'קוד PIN שגוי')
+    }
+    /* שדרוג שקוף של PIN גלוי ישן ל-scrypt hash בכניסה מוצלחת (best-effort) */
+    if (!isHashedPin(user.pin)) {
+      void supabaseAdmin.from('users').update({ pin: hashPin(pin) }).eq('id', user.id)
     }
 
     const secret = process.env.JWT_SECRET

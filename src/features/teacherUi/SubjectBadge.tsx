@@ -1,6 +1,7 @@
 /* תג/נקודת מקצוע (עיקרון 11): לכל מקצוע צבע ואייקון קבועים בכל המערכת (shared/lib/subjectStyle.ts).
    הצבע לעולם לא לבד — תמיד אייקון + שם המקצוע, יחד. code=null → "לא סווג". */
 import { Link } from 'react-router-dom'
+import { isSubjectCode, OTHER_SUBJECT_CODE } from '../../shared/lib/subjects'
 import { useSubjectStyle } from '../../shared/lib/subjectStyle'
 import { Icon } from './icons'
 import { BTN_SM } from './fills'
@@ -25,7 +26,7 @@ function Orb({ color, icon, size }: { color: string; icon: string; size: number 
 export function SubjectBadge({ code }: SubjectProps) {
   const s = useSubjectStyle(code)
   return (
-    <span data-subject={code ?? 'unclassified'} style={{
+    <span data-subject={isSubjectCode(code) ? code : OTHER_SUBJECT_CODE} style={{
       display: 'inline-flex', alignItems: 'center', gap: 8, padding: '3px 12px 3px 4px', borderRadius: 20,
       border: `1.5px solid ${s.color}`, fontFamily: FONT, fontSize: 16, fontWeight: 700, color: T.text, whiteSpace: 'nowrap', lineHeight: 1.4,
     }}>
@@ -39,7 +40,7 @@ export function SubjectBadge({ code }: SubjectProps) {
 export function SubjectDot({ code }: SubjectProps) {
   const s = useSubjectStyle(code)
   return (
-    <span data-subject={code ?? 'unclassified'} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontFamily: FONT, fontSize: 16, fontWeight: 600, color: T.text, whiteSpace: 'nowrap' }}>
+    <span data-subject={isSubjectCode(code) ? code : OTHER_SUBJECT_CODE} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontFamily: FONT, fontSize: 16, fontWeight: 600, color: T.text, whiteSpace: 'nowrap' }}>
       <Orb color={s.color} icon={s.icon} size={26} />
       <span>{s.label}</span>
     </span>
@@ -59,7 +60,7 @@ interface SubjectLinkButtonProps extends SubjectProps {
 export function SubjectLinkButton({ code, to, label, chevron = true }: SubjectLinkButtonProps) {
   const s = useSubjectStyle(code)
   return (
-    <Link to={to} data-tu-press data-subject={code ?? 'unclassified'} className={BTN_SM}
+    <Link to={to} data-tu-press data-subject={isSubjectCode(code) ? code : OTHER_SUBJECT_CODE} className={BTN_SM}
       style={{
         display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: MIN_TARGET, padding: '0 12px 0 8px', borderRadius: RADIUS.lg,
         fontFamily: FONT, fontSize: 16, fontWeight: 800,

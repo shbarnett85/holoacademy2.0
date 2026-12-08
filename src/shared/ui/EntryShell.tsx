@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { entryOpensFresh, holdEntryOpen } from './entryMotion'
+import { entryOpensFresh, holdEntryOpen, resetEntryFlow } from './entryMotion'
 import Home from '../../features/home'
 import BrandLogo from './BrandLogo'
 
@@ -18,11 +18,11 @@ export function EntryLogo() {
    (ה-showcase של הדף נשמר ב-cache מודול, אז רינדור-מחדש בין routes זהה פיקסלית).
    התנהגות אחידה: Escape וקליק מחוץ לחלון סוגרים (כשמוגדר onClose), פוקוס
    מקלדת כלוא בחלון וחוזר למקומו בסגירה, והדף שמתחת לא נגלל (overflow hidden). */
-export default function EntryShell({ children, onClose }: { children: ReactNode; onClose?: () => void }) {
+export default function EntryShell({ children, onClose, bare = false }: { children: ReactNode; onClose?: () => void; bare?: boolean }) {
   const panelRef = useRef<HTMLDivElement>(null)
   const prevFocus = useRef<HTMLElement | null>(null)
-  const closeRef = useRef(onClose)
-  closeRef.current = onClose
+  const closeRef = useRef<(() => void) | undefined>(undefined)
+  closeRef.current = onClose ? () => { resetEntryFlow(); onClose() } : undefined
   /* החלון נפתח מעל הדף (ולא שלב נוסף בזרימה): שכבת ההכהיה והחלון נכנסים בדהייה (entryMotion.ts) */
   const [fresh] = useState(entryOpensFresh)
   useEffect(() => holdEntryOpen(), [])
@@ -56,14 +56,18 @@ export default function EntryShell({ children, onClose }: { children: ReactNode;
         <Home />
       </div>
       {/* שכבת ההכהיה: שטוחה, מטוקן */}
-      <div onClick={onClose} className="entry-scrim" style={{ position: 'absolute', inset: 0, zIndex: 1, background: 'var(--color-scrim)' }} />
-      {/* החלון — ממורכז; קליקים בתוכו לא זולגים לשכבת הסגירה */}
-      <div style={{ position: 'absolute', inset: 0, zIndex: 2, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, pointerEvents: 'none' }}>
-        {/* הריפוד בימין ולמטה משאיר מקום לצל הקשיח של החלון (אחרת overflow חותך אותו) */}
-        <div ref={panelRef} role="dialog" aria-modal="true" className="entry-dialog" style={{ pointerEvents: 'auto', maxHeight: '94vh', maxWidth: '100%', overflowY: 'auto', borderRadius: 22, padding: '0 8px 8px 0' }}>
-          {children}
+      <div onClick={() => closeRef.current?.()} className="entry-scrim" style={{ position: 'absolute', inset: 0, zIndex: 1, background: 'var(--color-scrim)' }} />
+      {/* החלון — ממורכז; קליקים בתוכו לא זולגים לשכבת הסגירה. במצב bare (WelcomeBurst): ישירות על המסך בלי clipping */}
+      {bare ? (
+        <div style={{ position: 'absolute', inset: 0, zIndex: 2 }}>{children}</div>
+      ) : (
+        <div style={{ position: 'absolute', inset: 0, zIndex: 2, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, pointerEvents: 'none' }}>
+          {/* הריפוד בימין ולמטה משאיר מקום לצל הקשיח של החלון (אחרת overflow חותך אותו) */}
+          <div ref={panelRef} role="dialog" aria-modal="true" className="entry-dialog" style={{ pointerEvents: 'auto', maxHeight: '94vh', maxWidth: '100%', overflowY: 'auto', borderRadius: 22, padding: '0 8px 8px 0' }}>
+            {children}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   )
 }

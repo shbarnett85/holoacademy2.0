@@ -26,12 +26,15 @@ export function withNoSubjectFilter(params: URLSearchParams, on: boolean): URLSe
     subject = שם המקצוע בעברית או null ("לא סווג"); unclassifiedLabel = התווית של "לא סווג" בסרגל המקצועות. */
 export interface MineFilter { query: string; subjects: Record<string, boolean>; onlyNoSubject: boolean; unclassifiedLabel: string }
 
-export function filterMine<Q extends { title: string; subject?: string | null }>(quests: readonly Q[], f: MineFilter): Q[] {
+export function filterMine<Q extends { title: string; subject?: string | null; subjects?: string[] }>(quests: readonly Q[], f: MineFilter): Q[] {
   const q = f.query.trim().toLowerCase()
   const picked = Object.keys(f.subjects).filter((k) => f.subjects[k])
   return quests.filter((it) => {
     if (f.onlyNoSubject && it.subject) return false
-    if (picked.length > 0 && !f.subjects[it.subject ?? f.unclassifiedLabel]) return false
+    if (picked.length > 0) {
+      const names = it.subjects && it.subjects.length > 0 ? it.subjects : [it.subject ?? f.unclassifiedLabel]
+      if (!names.some((n) => !!f.subjects[n])) return false
+    }
     if (q && !it.title.toLowerCase().includes(q)) return false
     return true
   })

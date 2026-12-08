@@ -463,6 +463,11 @@ const completeSchema = z.object({
 sessionsRouter.post('/:id/complete', async (req, res, next) => {
   try {
     const session = await loadOwnSession(req, req.params.id)
+    /* אידמפוטנטיות: retry רשת על session שכבר הושלם לא מכייל מחדש ולא כותב אירועים כפולים */
+    if (session.completed_at) {
+      res.json({ ok: true, alreadyCompleted: true, profileUpdated: false })
+      return
+    }
     const parsed = completeSchema.safeParse(req.body)
     if (!parsed.success) throw new AppError(400, 'בקשה לא תקינה: ' + parsed.error.message)
     const { totalScore, crystalsFull, summary, challenges, sceneTimes } = parsed.data

@@ -8,6 +8,7 @@ import {
   buildRetryMessage,
   buildStructureRetryMessage,
   requiredKeyCount,
+  resolveDifficultyLevels,
   buildSkeletonPrompt,
   buildScenePrompt,
   buildClimaxPrompt,
@@ -17,7 +18,7 @@ import {
 } from '../prompts/questPrompt.js'
 import { validateHubStructure, type HubInfo } from '../lib/hubValidation.js'
 import { clampLevel, moralDilemmaDepth } from '../../../src/shared/lib/difficultyScaling.js'
-import { gradeToLevel } from '../../../src/shared/lib/difficultyCalibration.js'
+import { gradeToLevel, levelToGradeLabel } from '../../../src/shared/lib/difficultyCalibration.js'
 import { requireStaff, ensureOwner, isDemoGuest, requireCanShare, tryStaff, SHARING_DISABLED_MESSAGE } from '../middleware/staffAuth.js'
 import { hasCanShare } from '../lib/activeColumn.js'
 import { linkFocusedLesson } from '../lib/focusedLink.js'
@@ -32,14 +33,14 @@ import { loadReviewBasis } from '../lib/results/realResults.js'
 import { REVIEW_MIN_COMPLETED } from '../../../src/shared/lib/analyticsConfig.js'
 import { subjectByCode, subjectFieldsOfQuest, questSubjectOut } from '../lib/subjects.js'
 import { invalidateAllClassAnalyses } from '../lib/analyticsV2/analysisCache.js'
-import { subjectName as subjectName_, isSubjectCode } from '../../../src/shared/lib/subjects.js'
+import { subjectName as subjectName_, isSubjectCode, MAX_LESSON_SUBJECTS } from '../../../src/shared/lib/subjects.js'
 import { loadEffectiveProfile } from '../lib/profileCalibration.js'
 import { debug, info, warn, error as logError } from '../lib/log.js'
 /* המודולים שפוצלו מהקובץ הזה (E4) — סכמות/קריאות-מודל/בטיחות/בדיקת-עובדות/וריאציות */
-import { applyLabPolicy, extractJson, validateGameData, repairRawPuzzles, checkAnswerConsistency, healStaleFactCheck, collectOpenWarnings, shuffleAnswerPositions, generateRequestSchema, type GameData } from '../lib/questSchemas.js'
+import { applyLabPolicy, extractJson, validateGameData, restoreGameDataSchema, repairRawPuzzles, checkAnswerConsistency, healStaleFactCheck, healStaleGeneration, collectOpenWarnings, shuffleAnswerPositions, generateRequestSchema, type GameData } from '../lib/questSchemas.js'
 import { callClaude, callHaiku, generationModel } from '../lib/claudeCalls.js'
 import { runInputSafetyCheck, runOutputSafetyCheck, logContentSafety, SAFETY_BLOCK_MESSAGE, SAFETY_TECH_MESSAGE } from '../lib/contentSafety.js'
-import { runFactCheck, scopedFactFix, factWarning, factCheckInBackground, type FactCheckMeta } from '../lib/factCheck.js'
+import { refineGameData, factCheckInBackground, type FactCheckMeta } from '../lib/factCheck.js'
 import { rephraseForAddress } from '../lib/questVariants.js'
 import { prepareVariant, type VariantResult } from '../lib/variantShare.js'
 import { enforceSceneFit, analyzeQuest, bandOfGameData, type FitStats } from '../lib/sceneFit.js'
@@ -132,26 +133,33 @@ questsRouter.get('/', requireCreator, async (req, res, next) => {
 
     if (error) throw new AppError(500, 'שגיאה בשליפת שיעורים: ' + error.message)
 
-    const rows = (data ?? []) as unknown as { id: string; title: string; created_at: string; status: string; game_data?: { scenes?: unknown[]; reviewOf?: unknown }; is_public?: boolean; subject?: string | null; subject_id?: string | null; difficulty_settings?: unknown; grade_min?: number | null; grade_max?: number | null }[]
+    const rows = (data ?? []) as unknown as { id: string; title: string; created_at: string; status: string; game_data?: { scenes?: unknown[]; reviewOf?: unknown; subjectCodes?: string[] }; is_public?: boolean; subject?: string | null; subject_id?: string | null; difficulty_settings?: unknown; grade_min?: number | null; grade_max?: number | null }[]
     /* תמונות ממוזערות שמורות (נוצרות ברקע לשיעור שעוד אין לו) */
     const thumbs = await thumbsFor(rows)
-    const quests = await Promise.all(rows.map(async (q) => ({
-      id: q.id,
-      title: q.title,
-      created_at: q.created_at,
-      is_published: q.status === 'published',
-      is_public: pub ? q.is_public === true : false,
-      is_review: !!q.game_data?.reviewOf,
-      sceneCount: q.game_data?.scenes?.length ?? 0,
-      /* תמונת השיעור ברשימה — הממוזערת השמורה; אותו כרטיס (LessonCard) כמו ברשימת התלמיד */
-      thumbUrl: thumbs.get(q.id) ?? null,
-      /* תגית השכבות בכרטיס */
-      ...(lessonGradeRange(q) ?? { gradeMin: null, gradeMax: null }),
-      /* כלל "אורך טקסט לתלמיד": כמה סצנות ארוכות מדי למסך אחד (לפי fitsScreen המכוילת; למורה בלבד) */
-      longSceneCount: q.game_data?.scenes ? analyzeQuest({ scenes: q.game_data.scenes as never }, bandOfGameData(q.game_data as { readingScale?: number })).long : 0,
-      /* subject = שם לתצוגה; subjectCode = המזהה היציב; שניהם null = "לא סווג" */
-      ...(await questSubjectOut({ subject: subj ? q.subject : undefined, subject_id: subjId ? (q.subject_id ?? null) : undefined })),
-    })))
+    const quests = await Promise.all(rows.map(async (q) => {
+      const primarySubj = await questSubjectOut({ subject: subj ? q.subject : undefined, subject_id: subjId ? (q.subject_id ?? null) : undefined })
+      const extraCodes = Array.isArray(q.game_data?.subjectCodes) ? q.game_data.subjectCodes.filter(isSubjectCode) : []
+      const subjectCodes = [...new Set([...(primarySubj.subjectCode ? [primarySubj.subjectCode] : []), ...extraCodes])]
+      const subjects = subjectCodes.map((c) => subjectName_(c))
+      return {
+        id: q.id,
+        title: q.title,
+        created_at: q.created_at,
+        is_published: q.status === 'published',
+        is_public: pub ? q.is_public === true : false,
+        is_review: !!q.game_data?.reviewOf,
+        sceneCount: q.game_data?.scenes?.length ?? 0,
+        /* תמונת השיעור ברשימה — הממוזערת השמורה; אותו כרטיס (LessonCard) כמו ברשימת התלמיד */
+        thumbUrl: thumbs.get(q.id) ?? null,
+        /* תגית השכבות בכרטיס */
+        ...(lessonGradeRange(q) ?? { gradeMin: null, gradeMax: null }),
+        /* כלל "אורך טקסט לתלמיד": כמה סצנות ארוכות מדי למסך אחד (לפי fitsScreen המכוילת; למורה בלבד) */
+        longSceneCount: q.game_data?.scenes ? analyzeQuest({ scenes: q.game_data.scenes as never }, bandOfGameData(q.game_data as { readingScale?: number })).long : 0,
+        /* subject = שם לתצוגה; subjectCode = המזהה היציב; שניהם null = "לא סווג" */
+        ...primarySubj,
+        ...(subjectCodes.length > 0 ? { subjectCodes, subjects } : {}),
+      }
+    }))
 
     res.json({ quests, permissions: { canShare: req.staff ? req.staff.canShare !== false : false } })
   } catch (err) {
@@ -269,6 +277,12 @@ questsRouter.get('/:id', async (req, res, next) => {
     }
     delete (data as { created_by?: unknown }).created_by
 
+    /* watchdog ליצירה שנקטעה בדיפלוי/ריסטרט שרת — מונע שיעור תקוע על "נוצר..." לנצח */
+    if (data.game_data && healStaleGeneration(data.game_data, undefined, Date.now(), (data as { created_at?: string | null }).created_at)) {
+      void supabaseAdmin.from('quests').update({ game_data: data.game_data }).eq('id', data.id)
+        .then(({ error: healErr }) => { if (healErr) logError('[gen] שמירת ריפוי יצירה תקועה נכשלה:', healErr.message) })
+    }
+
     /* watchdog: fact-check שנתקע על 'pending' (ריסטרט שרת באמצע הריצה ברקע) — ריפוי עצלן
        בקריאה, בלי cron. מסומן done+stale, נשמר best-effort, וה-polling של הקליינט נעצר. */
     if (data.game_data && healStaleFactCheck(data.game_data as GameData)) {
@@ -363,9 +377,17 @@ questsRouter.post('/:id/variant', requireStaff, requireCanShare, async (req, res
     const { data: memberRow } = await supabaseAdmin.from('class_members').select('class_id').eq('user_id', studentId).maybeSingle()
     const classId = (memberRow as { class_id?: string } | null)?.class_id ?? null
     let gradeLabel: string | null = null
+    let classObj: { id: string; school_id: string | null } | null = null
     if (classId) {
-      const { data: classRow } = await supabaseAdmin.from('classes').select('grade_label').eq('id', classId).maybeSingle()
-      gradeLabel = (classRow as Record<string, unknown> | null)?.grade_label as string | null ?? null
+      const { data: classRow } = await supabaseAdmin.from('classes').select('id, school_id, grade_label').eq('id', classId).maybeSingle()
+      const row = classRow as { id?: string; school_id?: string | null; grade_label?: string | null } | null
+      gradeLabel = row?.grade_label ?? null
+      if (row?.id) classObj = { id: row.id, school_id: row.school_id ?? null }
+    }
+    /* פרטיות תלמידים: מוודאים שהתלמיד שייך לכיתה שהמורה מורשה לעבוד איתה (חוסם IDOR של פרופיל תלמיד זר) */
+    const viewer = await loadViewer(req)
+    if (viewer.role !== 'super_admin' && (!classObj || !canAssignToClass(viewer, classObj))) {
+      throw new AppError(403, 'אין הרשאה ליצור גרסה עבור תלמיד שאינו בכיתה שלך')
     }
 
     /* רמות: לפי שורת המקצוע של התלמיד (מקצוע חדש = רמת פתיחה), או הגלובלי לשיעור "לא סווג" */
@@ -497,7 +519,7 @@ questsRouter.post('/:id/review-quest', requireStaff, async (req, res, next) => {
       include_dr_holo: true,
       puzzle_preferences: params.puzzlePreferences ?? {},
       difficulty_settings: params.difficultySettings ?? {},
-      game_data: { generating: true },
+      game_data: { generating: true, startedAt: new Date().toISOString() },
       status: 'draft',
       created_by: req.staff!.userId,
       ...inheritedSubject.fields,
@@ -719,8 +741,10 @@ const patchSceneSchema = z.object({
   sceneId: z.string(),
   narrative: z.string().optional(),
   imagePrompt: z.string().optional(),
+  coverImagePrompt: z.string().optional(),
   drHoloExpression: z.string().optional(),
   drHoloDialog: z.string().optional(),
+  takeaway: z.string().optional(),
   title: z.string().optional(),
   puzzle: patchPuzzleSchema.optional(),
 })
@@ -759,6 +783,7 @@ interface EditableEnding {
   title?: string
   narrative?: string
   drHoloDialog?: string
+  takeaway?: string
   imagePrompt?: string
   imageUrl?: string
   drHoloExpression?: string
@@ -793,7 +818,7 @@ questsRouter.patch('/:id/scene', requireCreator, async (req, res, next) => {
     if (!parsed.success) {
       throw new AppError(400, 'בקשה לא תקינה: ' + parsed.error.message)
     }
-    const { sceneId, narrative, imagePrompt, drHoloExpression, drHoloDialog, title, puzzle } = parsed.data
+    const { sceneId, narrative, imagePrompt, coverImagePrompt, drHoloExpression, drHoloDialog, takeaway, title, puzzle } = parsed.data
 
     const { data: quest, error } = await supabaseAdmin
       .from('quests')
@@ -804,7 +829,12 @@ questsRouter.patch('/:id/scene', requireCreator, async (req, res, next) => {
     if (error || !quest?.game_data) throw new AppError(404, 'שיעור לא נמצא')
     await ensureQuestAccess(req, quest as { created_by?: string | null; anon_id?: string | null })
 
-    const gameData = quest.game_data as { scenes: EditableScene[]; endingGood?: EditableEnding; endingBad?: EditableEnding }
+    const gameData = quest.game_data as {
+      scenes: EditableScene[]
+      cover?: { imagePrompt?: string; imageUrl?: string }
+      endingGood?: EditableEnding
+      endingBad?: EditableEnding
+    }
 
     /* עדכון סצנת סיום (endingGood / endingBad) — sceneId סינתטי */
     if (sceneId === '__endingGood__' || sceneId === '__endingBad__') {
@@ -813,6 +843,7 @@ questsRouter.patch('/:id/scene', requireCreator, async (req, res, next) => {
       if (title !== undefined) ending.title = title
       if (narrative !== undefined) ending.narrative = narrative
       if (drHoloDialog !== undefined) ending.drHoloDialog = drHoloDialog
+      if (takeaway !== undefined && sceneId === '__endingGood__') ending.takeaway = takeaway
       if (imagePrompt !== undefined) ending.imagePrompt = imagePrompt
       if (drHoloExpression !== undefined) ending.drHoloExpression = drHoloExpression
       const { error: updateError } = await supabaseAdmin.from('quests').update({ game_data: gameData }).eq('id', quest.id)
@@ -827,6 +858,9 @@ questsRouter.patch('/:id/scene', requireCreator, async (req, res, next) => {
     if (title !== undefined) scene.title = title
     if (narrative !== undefined) scene.narrative = narrative
     if (imagePrompt !== undefined) scene.imagePrompt = imagePrompt
+    if (coverImagePrompt !== undefined) {
+      gameData.cover = { ...(gameData.cover ?? {}), imagePrompt: coverImagePrompt }
+    }
     if (drHoloExpression !== undefined) scene.drHoloExpression = drHoloExpression
     if (drHoloDialog !== undefined) scene.drHoloDialog = drHoloDialog
     if (puzzle !== undefined) {
@@ -867,17 +901,15 @@ questsRouter.patch('/:id/scene', requireCreator, async (req, res, next) => {
 })
 
 /* PATCH /api/quests/:id/restore — "בטל שינויים": משחזר את ה-game_data המלא לסנאפשוט
-   שנשמר בקליינט בטעינת דף העריכה (לפני כל עריכת סצנה/תמונה בסשן הנוכחי). כל שינוי
-   בעמוד הזה (שמירת סצנה, יצירת-תמונה-מחדש) כבר נשמר מיידית ל-DB ברגע שנעשה — אין
-   "טיוטה לא-שמורה" ברמת העמוד — ולכן שחזור אמיתי דורש כתיבה חוזרת לשרת, לא רק
-   איפוס state מקומי. מקבל את ה-game_data המלא כמות-שהוא (בלי ולידציית סכמה מחדש)
-   כדי לשמר שדות-מטא שהוזרקו בזמן ריצה (factCheck/genMeta/readingScale) בלי לאבד אותם. */
+   שנשמר בקליינט בטעינת דף העריכה (לפני כל עריכת סצנה/תמונה בסשן הנוכחי). מאמת מבנה
+   דרך restoreGameDataSchema (תוך שימור שדות-מטא של זמן ריצה כמו factCheck/readingScale). */
 questsRouter.patch('/:id/restore', requireCreator, async (req, res, next) => {
   try {
-    const gameData = req.body?.gameData
-    if (!gameData || !Array.isArray(gameData.scenes)) {
+    const parsedRestore = restoreGameDataSchema.safeParse(req.body?.gameData)
+    if (!parsedRestore.success) {
       throw new AppError(400, 'gameData לא תקין')
     }
+    const gameData = parsedRestore.data
     const { data: quest, error } = await supabaseAdmin
       .from('quests')
       .select('id, created_by, anon_id')
@@ -950,21 +982,12 @@ questsRouter.post('/:id/refine', requireCreator, rateLimitByUser('refine', 6), a
 
     await chargePaid(req, 'refine', { questId: quest.id })
     const gameData = quest.game_data as GameData
-    const fc = await runFactCheck(gameData)
-    let correctedSceneIds: string[] = []
-    let warnings: string[] = []
-    if (fc.ok && fc.errors.length > 0) {
-      const fix = await scopedFactFix(gameData, fc.errors)
-      correctedSceneIds = fix.corrected
-      /* אזהרות שנותרו: סצנות שלא תוקנו (כולל תיקון ששוחזר) + בדיקה חוזרת על מה שתוקן */
-      const unfixed = fc.errors.filter((e) => !e.sceneId || !fix.corrected.includes(e.sceneId))
-      warnings = unfixed.map(factWarning)
-      if (fix.corrected.length > 0) {
-        const recheck = await runFactCheck(gameData, fix.corrected)
-        if (recheck.ok) warnings = [...warnings, ...recheck.errors.map(factWarning)]
-      }
-      const meta = gameData as unknown as { factCheck?: FactCheckMeta }
-      meta.factCheck = { status: 'done', warnings, correctedSceneIds }
+    const meta = gameData as unknown as { factCheck?: FactCheckMeta }
+    const prevWarnings = meta.factCheck?.warnings ?? []
+    const result = await refineGameData(gameData)
+    const { correctedSceneIds, warnings } = result
+    meta.factCheck = { status: 'done', warnings, correctedSceneIds }
+    if (correctedSceneIds.length > 0 || JSON.stringify(prevWarnings) !== JSON.stringify(warnings)) {
       const { error: upErr } = await supabaseAdmin.from('quests').update({ game_data: gameData }).eq('id', quest.id)
       if (upErr) throw new AppError(500, 'שגיאה בשמירה: ' + upErr.message)
     }
@@ -1231,17 +1254,42 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
     /* בלי תמונות פתיחה וסיום, בלי {DR_HOLO}, ומצבי רוח מהרשימה הסגורה */
     applyLabPolicy(gameData)
 
+    /* הפרדה אמיתית בין שכבת הגיל (שפה/אורך/ניקוד/משלב) לקושי החידות (אתגרים) */
+    const { readingLevel, puzzleLevel } = resolveDifficultyLevels(params.difficultySettings)
+
     /* כלל "אורך טקסט לתלמיד" (CLAUDE.md): סצנה שחורגת מגובה המסך — קיצור (בקשה אחת, עם העובדות שהאתגר נשען עליהן),
        אחרת פיצול (סצנה ליניארית בלבד), אחרת סימון (התצוגה תחלק לעמודים). **לפני** בדיקת הבטיחות — כדי שהטקסט הסופי
        הוא שנבדק; בדיקות העובדות/הדקדוק הרקעיות רצות עליו אחרי. best-effort: כשל לא מפיל את היצירה. */
     let fitStats: FitStats | null = null
     try {
-      fitStats = await enforceSceneFit(gameData, { level: clampLevel(params.difficultySettings?.puzzleDifficulty as number | undefined), form: params.formOfAddress ?? 'plural' })
+      fitStats = await enforceSceneFit(gameData, { level: readingLevel, form: params.formOfAddress ?? 'plural' })
     } catch (err) {
       logError('[gen] בדיקת אורך הטקסט נכשלה:', err instanceof Error ? err.message : err)
     }
     if (fitStats && fitStats.flagged > 0) {
       warnings.push(`${fitStats.flagged} סצנות ארוכות מדי למסך אחד של התלמיד — הן יוצגו בכמה עמודים עם "המשך". אפשר לקצר אותן בעורך הסצנה.`)
+    }
+
+    /* רשת ביטחון למוסר השכל במסך הסיום הסגור (3 גבישים ומעלה): אם המודל השמיט את takeaway —
+       השלמה מהירה של משפט אחד ממוקד לפני בדיקת הבטיחות והשמירה, כך שכל שיעור חדש כולל אותו. */
+    const level = readingLevel
+    if (gameData.endingGood && !gameData.endingGood.takeaway?.trim()) {
+      try {
+        const grade = levelToGradeLabel(level)
+        const sceneTitles = gameData.scenes.map((s) => s.title).join(' · ')
+        const twPrompt = `כתוב משפט מסכם אחד (או שניים קצרים, 10–26 מילים) בעברית — מוסר השכל מעורר מחשבה למסך הסיום של השיעור "${params.title}" (שכבת ${grade}).
+חבר את נושא השיעור למציאות ולחיי היומיום של התלמידים היום, או סכם את התובנה האנושית/המדעית העמוקה של הנושא בצורה שנשארת בראש.
+סצנות השיעור: ${sceneTitles}
+סיכום הסיום: ${gameData.endingGood.narrative}
+כללים: לשון רבים ("אתם"), מותאם לגיל, בלי "כל הכבוד", בלי קלישאות פתיחה ("מוסר ההשכל הוא…", "השורה התחתונה היא…"), בלי מרכאות מסביב. החזר את המשפט בלבד.`
+        const rawTw = engineFor('phrasing') === 'gemini'
+          ? await callGeminiText(twPrompt, 400)
+          : await callHaiku([{ role: 'user', content: twPrompt }], 200)
+        const cleanedTw = rawTw.trim().replace(/^["״']+|["״']+$/g, '').trim()
+        if (cleanedTw) gameData.endingGood.takeaway = cleanedTw
+      } catch (e) {
+        warn('[gen] השלמת takeaway לסיום נכשלה (לא חוסם):', e instanceof Error ? e.message : e)
+      }
     }
 
     /* שכבת בטיחות — בדיקת פלט (רשת ביטחון, חוסמת *לפני* השמירה/החשיפה למורה בשורה
@@ -1257,12 +1305,11 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
     }
 
     /* הזרקת רמת הקושי לכל אתגר — לחישוב פרמטרי תצוגה בקליינט (פאזל/חיפוש מילים) */
-    const level = clampLevel(params.difficultySettings?.puzzleDifficulty as number | undefined)
-    for (const sc of gameData.scenes) if (sc.puzzle) sc.puzzle.difficulty = level
+    for (const sc of gameData.scenes) if (sc.puzzle) sc.puzzle.difficulty = puzzleLevel
     /* ערבוב מיקומי התשובות — מנטרל את הטיית "הנכונה ראשונה" של המודל */
     shuffleAnswerPositions(gameData)
-    /* רמת קריאה (1-20) ברמת ה-game_data — קובעת קצב אפקט ההקלדה בקליינט */
-    ;(gameData as unknown as { readingScale?: number }).readingScale = level
+    /* רמת קריאה (1-20) ברמת ה-game_data — קובעת קצב אפקט ההקלדה בקליינט, ניקוד ומשלב */
+    ;(gameData as unknown as { readingScale?: number }).readingScale = readingLevel
 
     /* יעדי למידה — נשמרים ב-game_data (מקור האמת למיפוי סצנה→יעד באנליטיקה).
        בדיקת כיסוי רכה: יעד שאף אתגר לא מתויג בו → אזהרה למורה, לא כשל. */
@@ -1295,6 +1342,11 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
     /* ניקוד Dicta (רמות ≤6) הועבר לשרשרת הרקע (factCheckInBackground) — חוסך את זמן
        ה-Dicta מ-time-to-teacher, וגם מתקן סדר: הניקוד רץ עכשיו *אחרי* שכתובי הניסוח
        הרקעיים (enforceNarrativePhrasing) במקום לפניהם, כך שהשכתוב לא מוחק אותו. */
+
+    /* שמירת רשימת המקצועות בשיעור רב-תחומי (הראשון תמיד תואם ל-subject_id) */
+    if (params.subjectCodes && params.subjectCodes.length > 0) {
+      gameData.subjectCodes = params.subjectCodes
+    }
 
     /* מטא ליצירה — הקליינט קורא בעת ה-polling. בדיקת עובדות תרוץ ברקע (pending). */
     ;(gameData as unknown as { factCheck?: FactCheckMeta }).factCheck = { status: 'pending', startedAt: new Date().toISOString() }
@@ -1349,10 +1401,18 @@ questsRouter.post('/generate', requireCreator, async (req, res, next) => {
       .map((t) => t.trim())
       .filter(Boolean)
       .map((text, i) => ({ id: `obj_${i + 1}`, text }))
-    /* מקצוע (חובה): קוד → שורה בטבלת subjects. לפני המיגרציה: שם מהרשימה המשותפת בלבד. */
-    const subjectRow = await subjectByCode(parsed.data.subjectCode)
-    const subjectName = subjectRow?.nameHe ?? subjectName_(parsed.data.subjectCode)
-    const params: QuestGenerationParams = { ...parsed.data, subjectName, objectives: objectives.length > 0 ? objectives : undefined }
+    /* מקצוע ראשי (חובה) + מקצועות נוספים (רב-תחומי): המקצוע הראשי נשמר ב-subject_id לאנליטיקה;
+       כל המקצועות מוזרקים לפרומפט ונשמרים ב-game_data.subjectCodes */
+    const allSubjectCodes = [...new Set([parsed.data.subjectCode, ...(parsed.data.subjectCodes ?? [])])].slice(0, MAX_LESSON_SUBJECTS)
+    const subjectRow = await subjectByCode(allSubjectCodes[0])
+    const primarySubjectName = subjectRow?.nameHe ?? subjectName_(allSubjectCodes[0])
+    const promptSubjectName = allSubjectCodes.map((c) => subjectName_(c)).join(', ')
+    const params: QuestGenerationParams = {
+      ...parsed.data,
+      subjectName: promptSubjectName,
+      subjectCodes: allSubjectCodes,
+      objectives: objectives.length > 0 ? objectives : undefined,
+    }
 
     /* שכבת בטיחות — בדיקת קלט (חוסמת, לפני יצירת ה-stub וקריאת Sonnet) */
     const inputSafety = await runInputSafetyCheck(params.title, params.curriculum)
@@ -1371,12 +1431,12 @@ questsRouter.post('/generate', requireCreator, async (req, res, next) => {
       include_dr_holo: params.includeDrHolo ?? true,
       puzzle_preferences: params.puzzlePreferences ?? {},
       difficulty_settings: params.difficultySettings ?? {},
-      game_data: { generating: true },
+      game_data: { generating: true, startedAt: new Date().toISOString() },
       status: 'draft',
       created_by: req.staff?.userId ?? null,
       anon_id: req.staff ? null : req.anonId,
     }
-    if (await hasQuestSubject()) stub.subject = subjectName
+    if (await hasQuestSubject()) stub.subject = primarySubjectName
     if (subjectRow && (await hasQuestSubjectId())) stub.subject_id = subjectRow.id
 
     const { data: quest, error } = await supabaseAdmin.from('quests').insert(stub).select().single()
@@ -1408,6 +1468,16 @@ questsRouter.post('/claim-anon', requireStaff, async (req, res, next) => {
   try {
     const anonId = readAnonId(req)
     if (!anonId) { res.json({ claimed: 0 }); return }
+    /* בדיקה אם יש בכלל שיעורים אנונימיים לתבוע — כדי שכניסה רגילה בלי שיעור ניסיון לא תיחסם */
+    const { data: pending, error: countErr } = await supabaseAdmin
+      .from('quests')
+      .select('id')
+      .eq('anon_id', anonId)
+      .limit(1)
+    if (countErr) throw new AppError(500, 'בדיקת השיעורים נכשלה: ' + countErr.message)
+    if (!pending || pending.length === 0) { res.json({ claimed: 0 }); return }
+    /* חסימת עקיפת חומת תשלום: מורה שהניסיון שלו הסתיים לא יכול לצאת, ליצור אנונימית ולתבוע בחזרה */
+    await assertCanCreate(req)
     const { data, error } = await supabaseAdmin
       .from('quests')
       .update({ created_by: req.staff!.userId, anon_id: null })

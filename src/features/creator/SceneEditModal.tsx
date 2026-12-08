@@ -12,9 +12,15 @@ interface Props {
   scene: Scene
   onClose: () => void
   onSaved: (scene: Scene) => void
-  /* יצירה מחדש של התמונה — מנוהל ב-QuestPreview (מעדכן את ה-store) */
+  /* יצירה מחדש של התמונה — מנוהל ב-QuestWorkspace (מעדכן את ה-store) */
   onRegenerateImage: (sceneId: string) => void
+  /* עדכון תמונת סצנה/עטיפה מהוראה חופשית בעברית (שכתוב פרומפט + יצירה) */
+  onEditImage?: (sceneId: string, instruction: string) => Promise<string | undefined>
   fixedLab?: boolean
+  /* עבור שקופית 1 (fixedLab): תמונת העטיפה והפרומפט שלה ניתנים לעריכה ישירות מתוך המודאל */
+  coverUrl?: string
+  coverPrompt?: string
+  onCoverPromptSaved?: (prompt: string) => void
   regenerating: boolean
   /* יעדי הלמידה של ההדמיה — לבורר תיוג האתגר (רק כשהוגדרו יעדים ביצירה) */
   objectives?: { id: string; text: string }[]
@@ -53,7 +59,11 @@ export default function SceneEditModal({
   onClose,
   onSaved,
   onRegenerateImage,
+  onEditImage,
   fixedLab = false,
+  coverUrl,
+  coverPrompt = '',
+  onCoverPromptSaved,
   regenerating,
   objectives = [],
   readingScale = null,
@@ -65,7 +75,29 @@ export default function SceneEditModal({
   const [shortenState, setShortenState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const [proposal, setProposal] = useState<ShortenProposal | null>(null)
   const [shortenMsg, setShortenMsg] = useState('')
-  const [imagePrompt, setImagePrompt] = useState(scene.imagePrompt ?? '')
+  const [imagePrompt, setImagePrompt] = useState(fixedLab ? coverPrompt : (scene.imagePrompt ?? ''))
+  const [editInstruction, setEditInstruction] = useState('')
+  const [editingImage, setEditingImage] = useState(false)
+  const imageTargetId = fixedLab ? '__cover__' : scene.id
+  const previewImageUrl = fixedLab ? coverUrl : scene.imageUrl
+
+  async function applyHebrewImageEdit() {
+    if (!onEditImage || editingImage || regenerating || !editInstruction.trim()) return
+    setEditingImage(true)
+    setError(null)
+    try {
+      const nextPrompt = await onEditImage(imageTargetId, editInstruction.trim())
+      if (nextPrompt) {
+        setImagePrompt(nextPrompt)
+        if (fixedLab) onCoverPromptSaved?.(nextPrompt)
+      }
+      setEditInstruction('')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'עדכון התמונה נכשל')
+    } finally {
+      setEditingImage(false)
+    }
+  }
 
   const hasPuzzle = !!scene.puzzle
   const band = gradeBandOfLevel(readingScale)
@@ -116,6 +148,38 @@ export default function SceneEditModal({
 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const [panelEl, setPanelEl] = useState<HTMLDivElement | null>(null)
+
+  /* זיהוי שינויים שלא נשמרו — למניעת אובדן עבודה בלחיצה מקרית על Escape / רקע / ✕ */
+  const isDirty = useMemo(() => {
+    if (title !== (scene.title ?? '')) return true
+    if (narrative !== (scene.narrative ?? '')) return true
+    if (dialog !== (scene.drHoloDialog ?? '')) return true
+    if (imagePrompt !== (fixedLab ? coverPrompt : (scene.imagePrompt ?? ''))) return true
+    if (hasPuzzle) {
+      if (question !== (scene.puzzle?.question ?? '')) return true
+      if (explCorrect !== (scene.puzzle?.explanationCorrect ?? '')) return true
+      if (explIncorrect !== (scene.puzzle?.explanationIncorrect ?? '')) return true
+      if (JSON.stringify(choices) !== JSON.stringify(scene.puzzle?.choices ?? [])) return true
+      if (JSON.stringify(pairs) !== JSON.stringify(scene.puzzle?.pairs ?? [])) return true
+      if (JSON.stringify(words) !== JSON.stringify(scene.puzzle?.words ?? [])) return true
+      if (sentence !== (scene.puzzle?.sentence ?? '')) return true
+      if (JSON.stringify(items) !== JSON.stringify(scene.puzzle?.items ?? [])) return true
+      if (situation !== (scene.puzzle?.situation ?? '')) return true
+      if (JSON.stringify(moralChoices) !== JSON.stringify(scene.puzzle?.moralChoices ?? [])) return true
+      if (JSON.stringify(quizQuestions) !== JSON.stringify(scene.puzzle?.questions ?? [])) return true
+      if (objectiveId !== (scene.puzzle?.objectiveId ?? '')) return true
+    }
+    return false
+  }, [title, narrative, dialog, imagePrompt, fixedLab, coverPrompt, scene, hasPuzzle, question, explCorrect, explIncorrect, choices, pairs, words, sentence, items, situation, moralChoices, quizQuestions, objectiveId])
+
+  function requestClose() {
+    if (saving) return
+    if (!isDirty) { onClose(); return }
+    setConfirmDiscard(true)
+    panelEl?.scrollTo({ top: 0, behavior: 'smooth' })
+  }
 
   function updateChoice(id: string, text: string) {
     setChoices((cs) => cs.map((c) => (c.id === id ? { ...c, text } : c)))
@@ -133,7 +197,12 @@ export default function SceneEditModal({
     const t = title.trim()
     if (!t) throw new Error('כותרת הסצנה לא יכולה להיות ריקה')
     if (t.length > 80) throw new Error('כותרת הסצנה ארוכה מדי (עד 80 תווים)')
-    const payload: Record<string, unknown> = { sceneId: scene.id, title: t, narrative, ...(fixedLab ? {} : { imagePrompt }) }
+    const payload: Record<string, unknown> = {
+      sceneId: scene.id,
+      title: t,
+      narrative,
+      ...(fixedLab ? { coverImagePrompt: imagePrompt } : { imagePrompt }),
+    }
     if (dialog !== (scene.drHoloDialog ?? '')) payload.drHoloDialog = dialog
     if (hasPuzzle) {
       const puzzlePayload: Record<string, unknown> = {
@@ -167,6 +236,7 @@ export default function SceneEditModal({
       throw new Error(body?.error ?? 'שמירת הסצנה נכשלה')
     }
     const { scene: updated } = await res.json()
+    if (fixedLab) onCoverPromptSaved?.(imagePrompt)
     onSaved(updated)
     return true
   }
@@ -191,24 +261,25 @@ export default function SceneEditModal({
     setError(null)
     try {
       await persist()
-      onRegenerateImage(scene.id)
+      onRegenerateImage(imageTargetId)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'שמירת הסצנה נכשלה')
     }
   }
 
-  useEscToClose(onClose)
+  useEscToClose(requestClose)
 
   return (
     <div
       className="fixed inset-0 flex items-center justify-center p-4"
       style={{ ...modalBackdrop, zIndex: 60 }}
-      onClick={onClose}
+      onClick={requestClose}
       role="dialog"
       aria-modal="true"
       aria-label="עריכת סצנה"
     >
       <div
+        ref={setPanelEl}
         className="holo-panel holo-panel--staff w-full"
         style={{
           maxWidth: '40rem',
@@ -220,7 +291,7 @@ export default function SceneEditModal({
         <div className="flex items-center justify-between mb-4">
           <h2 className="holo-text-glow text-xl font-black">✏️ עריכת סצנה — {scene.title}</h2>
           <button
-            onClick={onClose}
+            onClick={requestClose}
             className="cursor-pointer holo-button holo-button--staff holo-button--sm"
             style={iconBtn}
             title="סגור"
@@ -228,6 +299,43 @@ export default function SceneEditModal({
             ✕
           </button>
         </div>
+
+        {confirmDiscard && (
+          <div
+            role="alert"
+            style={{
+              ...attention,
+              borderRadius: 12,
+              padding: '12px 14px',
+              marginBottom: 16,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 10,
+            }}
+          >
+            <span style={{ fontSize: 13.5, fontWeight: 700 }}>יש שינויים שלא נשמרו — לצאת בלי לשמור?</span>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                onClick={onClose}
+                className="holo-button holo-button--sm"
+                style={{ padding: '5px 12px', fontSize: 12.5, fontWeight: 700, background: 'var(--color-wrong)', color: 'var(--color-surface)' }}
+              >
+                צא בלי לשמור
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDiscard(false)}
+                className="holo-button holo-button--staff holo-button--sm"
+                style={{ padding: '5px 12px', fontSize: 12.5, fontWeight: 700 }}
+              >
+                המשך עריכה
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* כותרת הסצנה */}
         <div className="mb-4">
@@ -505,13 +613,14 @@ export default function SceneEditModal({
           </div>
         )}
 
-        {/* פרומפט תמונה + thumbnail. למעבדה הקבועה אין תמונה משלה */}
-        {!fixedLab && (
+        {/* פרומפט תמונה + thumbnail (בשקופית 1: פרומפט ותמונת העטיפה של השיעור) */}
         <div className="mb-4">
           <div className="flex items-center gap-2 mb-1">
-            <label style={{ ...labelStyle, marginBottom: 0 }}>פרומפט לתמונה (imagePrompt)</label>
+            <label style={{ ...labelStyle, marginBottom: 0 }}>
+              {fixedLab ? 'פרומפט לתמונת העטיפה (cover imagePrompt)' : 'פרומפט לתמונה (imagePrompt)'}
+            </label>
             <button
-              title="שומר את הפרומפט ויוצר ממנו תמונה"
+              title={fixedLab ? 'שומר את פרומפט העטיפה ויוצר ממנו תמונה' : 'שומר את הפרומפט ויוצר ממנו תמונה'}
               disabled={regenerating || saving}
               onClick={generateFromPrompt}
               className="holo-button holo-button--staff holo-button--sm"
@@ -520,12 +629,17 @@ export default function SceneEditModal({
               {regenerating ? 'יוצר…' : 'צור תמונה 🎨'}
             </button>
           </div>
+          {fixedLab && (
+            <p className="text-xs mb-2" style={{ color: 'var(--color-muted)' }}>
+              התמונה שמייצגת את השיעור בפורטל ובספרייה (לשקופית 1 עצמה יש את רקע המעבדה הקבוע).
+            </p>
+          )}
           <div className="flex gap-3 items-start">
-            {scene.imageUrl && (
+            {previewImageUrl && (
               <div className="relative shrink-0">
                 <img
-                  src={scene.imageUrl}
-                  alt={scene.title}
+                  src={previewImageUrl}
+                  alt={fixedLab ? 'תמונת עטיפה' : scene.title}
                   className="rounded-lg"
                   style={{
                     width: '7rem',
@@ -538,7 +652,7 @@ export default function SceneEditModal({
                 <button
                   title="צור תמונה מחדש"
                   disabled={regenerating}
-                  onClick={() => onRegenerateImage(scene.id)}
+                  onClick={() => onRegenerateImage(imageTargetId)}
                   className="holo-button holo-button--staff holo-button--sm mt-1 w-full"
                   style={{ padding: '0.25rem', fontSize: '0.75rem' }}
                 >
@@ -551,11 +665,37 @@ export default function SceneEditModal({
               onChange={(e) => setImagePrompt(e.target.value)}
               rows={4}
               style={fieldStyle}
-              placeholder="English image prompt…"
+              placeholder={fixedLab ? 'English cover image prompt…' : 'English image prompt…'}
             />
           </div>
+
+          {onEditImage && (
+            <div className="mt-3 p-3 rounded-lg" style={panelAi}>
+              <label style={{ ...labelStyle, marginBottom: '0.35rem' }}>
+                {fixedLab ? '✨ עדכון תמונת העטיפה בעברית' : '✨ עדכון תמונה בעברית'}
+              </label>
+              <div className="flex gap-2 items-center">
+                <input
+                  value={editInstruction}
+                  onChange={(e) => setEditInstruction(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void applyHebrewImageEdit() } }}
+                  disabled={editingImage || regenerating}
+                  placeholder="למשל: הפוך לשקיעה, הוסף טלסקופ על השולחן, תאורה חמה יותר…"
+                  style={{ ...fieldStyle, padding: '0.45rem 0.75rem', resize: 'none' }}
+                />
+                <button
+                  type="button"
+                  disabled={editingImage || regenerating || !editInstruction.trim()}
+                  onClick={() => void applyHebrewImageEdit()}
+                  className="holo-button holo-button--staff holo-button--sm shrink-0"
+                  style={{ padding: '0.45rem 0.9rem', fontSize: '0.82rem', whiteSpace: 'nowrap' }}
+                >
+                  {editingImage ? 'מעדכן…' : 'עדכן תמונה ✨'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
-        )}
 
         {error && (
           <p className="text-sm mb-3" style={{ ...panelWrong, padding: '0.45rem 0.8rem' }}>
@@ -566,7 +706,7 @@ export default function SceneEditModal({
         <div className="flex gap-3 justify-end">
           <button
             className="holo-button holo-button--staff"
-            onClick={onClose}
+            onClick={requestClose}
             disabled={saving}
           >
             ביטול

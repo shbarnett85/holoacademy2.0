@@ -18,18 +18,18 @@ describe('כרטיס שיעור משותף', () => {
     for (const s of SUBJECTS) expect(html).not.toContain(subjectVisual(s.code).glyph)
   })
 
-  it('מסגרת בצבע המקצוע, ותגית המקצוע באותו צבע עם טקסט בניגודיות AA', () => {
+  it('מסגרת בצבע המקצוע, ותגית המקצוע כבועה קבועה עם מסגרת עבה בצבע המקצוע', () => {
     const html = card()
     const t = subjectTagColors('science', 'dark')
     expect(html).toContain('border:3px solid var(--color-ink)')
     expect(html).toMatch(/data-subject-stripe[^>]*background:var\(--subject-science\)/)
-    expect(html).toContain(`background:${t.bg};color:${t.fg}`)
+    expect(html).toContain(`background:var(--color-surface);color:var(--color-ink);border:4px solid ${t.bg}`)
   })
 
-  it('"לא סווג": מסגרת אפורה ותגית "לא סווג"', () => {
+  it('שיעור ללא סיווג ממופה אוטומטית אל "אחר/שונה"', () => {
     const html = card({ subjectCode: null })
-    expect(html).toContain('border:3px dashed var(--color-ink)')
-    expect(html).toMatch(/data-subject-tag="unclassified"[^>]*>[\s\S]*?לא סווג/)
+    expect(html).toContain('border:3px solid var(--color-ink)')
+    expect(html).toMatch(/data-subject-tag="other"[^>]*>[\s\S]*?אחר\/שונה/)
   })
 
   it('בלי תמונה: משטח בצבע המקצוע ועליו שם המקצוע, בלי <img> ובלי תגית כפולה', () => {
@@ -38,8 +38,8 @@ describe('כרטיס שיעור משותף', () => {
     expect(html).toContain(`background:${subjectVisual('science').color}`)
     expect(html).toMatch(/data-thumb-name[^>]*>מדעים</)
     expect(html).not.toContain('data-subject-tag')
-    /* "לא סווג" בלי תמונה: משטח אפור עם "לא סווג" */
-    expect(card({ thumbUrl: null, subjectCode: null })).toMatch(/data-thumb-name[^>]*>לא סווג</)
+    /* ללא סיווג בלי תמונה: משטח "אחר/שונה" */
+    expect(card({ thumbUrl: null, subjectCode: null })).toMatch(/data-thumb-name[^>]*>אחר\/שונה</)
   })
 
   it('פעולות ותגיות מצב נשלחות מבחוץ: הכרטיס לא ממציא כפתורים', () => {

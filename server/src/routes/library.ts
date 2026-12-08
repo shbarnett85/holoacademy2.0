@@ -7,13 +7,14 @@ import { hasPublicQuests, hasQuestReports, hasQuestSubject, hasQuestSubjectId, h
 import { loadStoredThumbs, THUMB_COLUMNS, thumbsFor } from '../lib/lessonThumbStore.js'
 import { lessonGradeRange } from '../../../src/shared/lib/lessonGrade.js'
 import { subjectByCode, subjectByLegacyName, questSubjectOut, subjectFieldsOfQuest } from '../lib/subjects.js'
+import { isSubjectCode, subjectName as subjectNameHe } from '../../../src/shared/lib/subjects.js'
 
 /* ספרייה ציבורית — כל מורה במערכת רואה הדמיות משותפות, מעתיק אותן לעריכה, ומדווח. */
 export const libraryRouter = Router()
 libraryRouter.use(requireStaff)
 
 interface PublicScene { puzzle?: { type?: string } }
-interface PublicGameData { scenes?: PublicScene[] }
+interface PublicGameData { scenes?: PublicScene[]; subjectCodes?: string[] }
 
 /* סוגי האתגרים הייחודיים בהדמיה */
 function puzzleTypes(gd: PublicGameData | null | undefined): string[] {
@@ -64,11 +65,15 @@ libraryRouter.get('/', async (req, res, next) => {
     const quests = await Promise.all(rows.map(async (r) => {
       const authorId = r.original_author_id ?? r.created_by
       const subj = await questSubjectOut({ subject: withSubjectId ? undefined : r.subject, subject_id: withSubjectId ? (r.subject_id ?? null) : undefined })
+      const extraCodes = Array.isArray(r.game_data?.subjectCodes) ? r.game_data.subjectCodes.filter(isSubjectCode) : []
+      const subjectCodes = [...new Set([...(subj.subjectCode ? [subj.subjectCode] : []), ...extraCodes])]
+      const subjects = subjectCodes.map((c) => subjectNameHe(c))
       return {
         id: r.id,
         title: r.title,
         subject: subj.subject,
         subjectCode: subj.subjectCode,
+        ...(subjectCodes.length > 0 ? { subjectCodes, subjects } : {}),
         sceneCount: r.game_data?.scenes?.length ?? 0,
         thumbUrl: thumbs.get(r.id) ?? null,
         puzzleTypes: puzzleTypes(r.game_data),

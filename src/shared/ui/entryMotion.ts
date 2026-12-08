@@ -16,3 +16,7 @@ export function holdEntryOpen(): () => void {
   open++
   return () => { open = Math.max(0, open - 1); closedAt = performance.now() }
 }
+/* סגירה מפורשת (✕ / Escape / רקע) חזרה לדף הבית — הפתיחה הבאה היא תמיד כניסה חדשה */
+export function resetEntryFlow(): void {
+  closedAt = -Infinity
+}

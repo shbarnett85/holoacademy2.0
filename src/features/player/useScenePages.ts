@@ -2,24 +2,44 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { paginate } from '../../shared/lib/scenePages'
 
 /* ──────────────────────────────────────────────────────────────────────────
-   useScenePages — מחלק את טקסט הסצנה לעמודים לפי **גובה מוצג אמיתי** של תיבת הטקסט.
-   תיבת הטקסט לעולם לא גוללת (כלל אורך הטקסט לתלמיד): מה שלא נכנס מתחלק לעמודים בגבולות משפט.
-   · המדידה: אלמנט מדידה נסתר בתוך התיבה, באותו רוחב ואותן מחלקות גופן/שורה כמו הטקסט עצמו.
-   · הגופן לעולם לא מוקטן — רק מחשבים כמה נכנס בגודל הגופן שנקבע.
+   useScenePages — מחלק את טקסט הסצנה (נרטיב + בועת הדיבור של ד״ר הולו) לעמודים
+   לפי **גובה מוצג אמיתי** של תיבת הטקסט, כך שהתיבה לעולם לא גוללת והבועה לא נחתכת.
+   · מודד בתוך DOM נסתר עם אותה בועת דיבור (`.holo-speech-bubble`) ואותו גופן בדיוק.
    · מחשב מחדש כשהתיבה משנה גודל (חלון/סיבוב טלפון) וכשהגופנים נטענו.
    ────────────────────────────────────────────────────────────────────────── */
 const SAFETY_PX = 2 /* סבילות עיגול: לא ממלאים עד הפיקסל האחרון */
 
-interface PagesState { text: string; pages: string[] }
+export interface ScenePage {
+  narrative: string
+  holo?: string
+}
 
-export function useScenePages(text: string, areaRef: RefObject<HTMLElement | null>, enabled = true): string[] {
-  const [state, setState] = useState<PagesState>(() => ({ text, pages: [text] }))
+interface PagesState { key: string; pages: ScenePage[] }
+
+function fallbackPages(narrative: string, holo?: string): ScenePage[] {
+  return [{ narrative, ...(holo ? { holo } : {}) }]
+}
+
+export function useScenePages(
+  narrative: string,
+  drHoloDialog: string | null | undefined,
+  areaRef: RefObject<HTMLElement | null>,
+  enabled = true,
+): ScenePage[] {
+  const narr = narrative.trim()
+  const holo = drHoloDialog?.trim() || undefined
+  const contentKey = `${narr}\u0002${holo ?? ''}`
+  const [state, setState] = useState<PagesState>(() => ({ key: contentKey, pages: fallbackPages(narr, holo) }))
   const lastKey = useRef('')
   const minHeight = useRef<{ scope: string; h: number } | null>(null)
 
   useLayoutEffect(() => {
     const area = areaRef.current
-    if (!area || !enabled || !text.trim()) { lastKey.current = ''; setState({ text, pages: [text] }); return }
+    if (!area || !enabled || (!narr && !holo)) {
+      lastKey.current = ''
+      setState({ key: contentKey, pages: fallbackPages(narr, holo) })
+      return
+    }
 
     const compute = () => {
       const cs = getComputedStyle(area)
@@ -29,29 +49,63 @@ export function useScenePages(text: string, areaRef: RefObject<HTMLElement | nul
       const measuredH = area.clientHeight - padY - SAFETY_PX
       if (width <= 0 || measuredH <= 0) return /* עדיין לא מצויר */
 
-      /* הכפתור בעמוד האחרון יכול להישבר לשתי שורות ולקצר את התיבה: אז נוצר עוד עמוד, במקומו מופיע "המשך" הקצר,
-         התיבה גדלה בחזרה, והחלוקה נכנסת ללולאה אינסופית שבה הכפתור לא לחיץ (8/8 ↔ 8/9). לכן לאותו טקסט ואותו חלון
-         הגובה רק יורד, והחלוקה מתייצבת */
-      const scope = `${text}|${width}|${window.innerWidth}x${window.innerHeight}`
+      /* ייצוב גובה: מונע לולאת גובה עם כפתור "המשך" בתחתית */
+      const scope = `${contentKey}|${width}|${window.innerWidth}x${window.innerHeight}`
       if (minHeight.current?.scope !== scope || measuredH < minHeight.current.h) minHeight.current = { scope, h: measuredH }
       const maxH = minHeight.current.h
 
-      /* אלמנט מדידה **בתוך הזרימה** (בלי רוחב מפורש): מקבל בדיוק את רוחב הפסקה האמיתית בשבר הפיקסל.
-         רוחב מחושב מ-clientWidth (מעוגל לשלם) היה צר ב-0.2px, ושורה אחת נשברה אחרת — עמוד של 12 שורות
-         "נכנס" בתיבה של 11 (נמדד בטאבלט 1024×768). נשאר רק לצורך הדגל width>0. */
-      const probe = document.createElement('p')
-      probe.className = 'text-lg leading-relaxed'
-      probe.setAttribute('aria-hidden', 'true')
-      Object.assign(probe.style, { display: 'block', visibility: 'hidden', pointerEvents: 'none', margin: '0', padding: '0', whiteSpace: 'pre-line' })
-      area.appendChild(probe)
-      const fits = (s: string): boolean => { probe.textContent = s; return probe.offsetHeight <= maxH }
-      let result: string[]
-      try { result = paginate(text, fits) } finally { probe.remove() }
+      /* אלמנט מדידה **בתוך הזרימה** הכולל גם את הפסקה וגם את בועת הדיבור האמיתית של ד"ר הולו */
+      const wrap = document.createElement('div')
+      wrap.setAttribute('aria-hidden', 'true')
+      Object.assign(wrap.style, { display: 'block', visibility: 'hidden', pointerEvents: 'none', margin: '0', padding: '0' })
 
-      const key = `${text}|${width}|${maxH}|${result.join('\u0001')}`
+      const pEl = document.createElement('p')
+      pEl.className = 'text-lg leading-relaxed'
+      Object.assign(pEl.style, { margin: '0', padding: '0', whiteSpace: 'pre-line' })
+
+      const bubbleEl = document.createElement('div')
+      bubbleEl.className = 'holo-speech-bubble'
+      const headEl = document.createElement('div')
+      headEl.className = 'holo-speech-bubble__head'
+      headEl.textContent = 'ד״ר הולו'
+      const bubbleText = document.createElement('p')
+      bubbleText.className = 'text-lg leading-relaxed holo-speech-bubble__text'
+      bubbleEl.append(headEl, bubbleText)
+
+      area.appendChild(wrap)
+
+      const fitsCombo = (n: string, h?: string): boolean => {
+        wrap.replaceChildren()
+        if (n) { pEl.textContent = n; wrap.appendChild(pEl) }
+        if (h) { bubbleText.textContent = h; wrap.appendChild(bubbleEl) }
+        return wrap.offsetHeight <= maxH
+      }
+
+      let result: ScenePage[]
+      try {
+        if (!narr && holo) {
+          result = paginate(holo, (s) => fitsCombo('', s)).map((h) => ({ narrative: '', holo: h }))
+        } else {
+          const narrPages = paginate(narr, (s) => fitsCombo(s))
+          result = narrPages.map((n) => ({ narrative: n }))
+          if (holo) {
+            const last = result[result.length - 1]
+            if (last && fitsCombo(last.narrative, holo)) {
+              last.holo = holo
+            } else {
+              const holoPages = paginate(holo, (s) => fitsCombo('', s))
+              for (const hp of holoPages) result.push({ narrative: '', holo: hp })
+            }
+          }
+        }
+      } finally {
+        wrap.remove()
+      }
+
+      const key = `${contentKey}|${width}|${maxH}|${result.map((p) => `${p.narrative}\u0003${p.holo ?? ''}`).join('\u0001')}`
       if (key === lastKey.current) return
       lastKey.current = key
-      setState({ text, pages: result })
+      setState({ key: contentKey, pages: result })
     }
 
     compute()
@@ -60,8 +114,7 @@ export function useScenePages(text: string, areaRef: RefObject<HTMLElement | nul
     let cancelled = false
     void document.fonts?.ready.then(() => { if (!cancelled) compute() })
     return () => { cancelled = true; ro.disconnect() }
-  }, [text, areaRef, enabled])
+  }, [contentKey, narr, holo, areaRef, enabled])
 
-  /* טקסט חדש שעוד לא נמדד — מחזירים אותו שלם (לא עמודים של הטקסט הקודם) */
-  return state.text === text ? state.pages : [text]
+  return state.key === contentKey ? state.pages : fallbackPages(narr, holo)
 }

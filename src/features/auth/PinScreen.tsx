@@ -16,25 +16,39 @@ interface Props {
 export default function PinScreen({ student, onBack, onSuccess }: Props) {
   const [pin, setPin] = useState('')
   const [shake, setShake] = useState(false)
-  const [error, setError] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   async function submit(fullPin: string) {
     setBusy(true)
+    setErrorMsg(null)
     try {
       const res = await fetch('/api/auth/student-login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ studentId: student.id, pin: fullPin }),
       })
-      if (!res.ok) throw new Error('wrong pin')
-      const { token } = await res.json()
-      onSuccess(token)
+      const body = (await res.json().catch(() => null)) as { token?: string; error?: string } | null
+      if (!res.ok) {
+        if (res.status === 401) {
+          setErrorMsg('קוד סודי שגוי — נסו שוב')
+          setShake(true)
+          setTimeout(() => { setShake(false); setPin('') }, 700)
+        } else if (res.status === 429 || res.status === 403) {
+          setErrorMsg(body?.error ?? 'הכניסה נחסמה זמנית — פנו למורה')
+          setPin('')
+        } else {
+          setErrorMsg('תקלה זמנית בשרת — נסו שוב בעוד רגע')
+          setPin('')
+        }
+        return
+      }
+      if (!body?.token) throw new Error('missing token')
+      onSuccess(body.token)
     } catch {
-      /* PIN שגוי — אנימציית shake, צביעה אדומה וניקוי */
-      setError(true)
-      setShake(true)
-      setTimeout(() => { setShake(false); setError(false); setPin('') }, 700)
+      /* תקלת רשת אמיתית — לא מבלבלים את התלמיד עם "קוד שגוי" */
+      setErrorMsg('אין חיבור לאינטרנט כרגע — בדקו חיבור ונסו שוב')
+      setPin('')
     } finally {
       setBusy(false)
     }
@@ -42,18 +56,19 @@ export default function PinScreen({ student, onBack, onSuccess }: Props) {
 
   function press(digit: string) {
     if (busy || pin.length >= 4) return
+    setErrorMsg(null)
     const next = pin + digit
     setPin(next)
     if (next.length === 4) setTimeout(() => submit(next), 120)
   }
 
   function erase() {
-    if (!busy) { setPin(pin.slice(0, -1)); setError(false) }
+    if (!busy) { setPin(pin.slice(0, -1)); setErrorMsg(null) }
   }
 
   /* התחלה מחדש (לבקשת המשתמש: המקום הריק במקלדת הפריע בעין): מוחק את כל הספרות בלחיצה אחת */
   function restart() {
-    if (!busy) { setPin(''); setError(false) }
+    if (!busy) { setPin(''); setErrorMsg(null) }
   }
 
   const keys = [1, 2, 3, 4, 5, 6, 7, 8, 9, '↺', 0, '⌫'] as const
@@ -74,19 +89,25 @@ export default function PinScreen({ student, onBack, onSuccess }: Props) {
         <div style={{ fontSize: 14, color: 'var(--color-muted)', marginBottom: 28, lineHeight: 1.6 }}>מה הקוד הסודי שלכם?</div>
 
         {/* 4 משבצות */}
-        <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginBottom: 24 }} dir="ltr">
+        <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginBottom: errorMsg ? 12 : 24 }} dir="ltr">
           {[0, 1, 2, 3].map((i) => (
             <div key={i} style={{
               width: 52, height: 58, borderRadius: 12, background: 'var(--color-surface)',
-              border: `2px solid ${error ? 'var(--color-wrong)' : pin.length > i ? 'var(--color-ink)' : 'var(--color-line-strong)'}`,
+              border: `2px solid ${errorMsg ? 'var(--color-wrong)' : pin.length > i ? 'var(--color-ink)' : 'var(--color-line-strong)'}`,
               display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 28, fontWeight: 900,
-              color: error ? 'var(--color-wrong)' : 'var(--color-ink)', fontFamily: 'var(--font-mono)',
+              color: errorMsg ? 'var(--color-wrong)' : 'var(--color-ink)', fontFamily: 'var(--font-mono)',
               transition: 'all .15s',
             }}>
               {pin.length > i ? '●' : ''}
             </div>
           ))}
         </div>
+
+        {errorMsg && (
+          <div role="alert" style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--color-wrong)', marginBottom: 16, lineHeight: 1.45 }}>
+            {errorMsg}
+          </div>
+        )}
 
         {/* מקלדת */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 10, maxWidth: 220, margin: '0 auto' }} dir="ltr">

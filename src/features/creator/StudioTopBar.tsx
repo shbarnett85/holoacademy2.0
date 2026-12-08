@@ -5,18 +5,38 @@ import { leaveWith } from '../../shared/lib/leave'
 import { useStaffAuth } from '../../shared/hooks/useStaffAuth'
 import BrandIcon from '../../shared/ui/BrandIcon'
 import BrandLogo from '../../shared/ui/BrandLogo'
+import Tooltip from '../../shared/ui/Tooltip'
 import { checkNavGuard } from '../../shared/lib/navGuard'
 import { useSoundSettings } from '../../shared/lib/sound'
 import { withGuestLens } from '../teacherUi/guestLens'
+import { useCreatorStore } from './creatorStore'
 
 export type TabId = 'create' | 'library' | 'results' | 'analytics' | 'students'
 
-const TABS: { id: TabId; label: string; to: string }[] = [
+const TABS: { id: TabId; label: string; to: string; staffOnly?: boolean; lockedTip?: string }[] = [
   { id: 'create', label: 'שיעור חדש', to: '/creator' },
   { id: 'library', label: 'ספריית שיעורים', to: '/creator/library' },
-  { id: 'results', label: 'סיכום שיעור', to: '/results' },
-  { id: 'analytics', label: 'התקדמות', to: '/analytics' },
-  { id: 'students', label: 'כיתות ותלמידים', to: '/manage/students' },
+  {
+    id: 'results',
+    label: 'סיכום שיעור',
+    to: '/results',
+    staffOnly: true,
+    lockedTip: 'זמין בחשבון מורה (הרשמה חינם) — צפייה בתוצאות התלמידים בכל שיעור',
+  },
+  {
+    id: 'analytics',
+    label: 'התקדמות',
+    to: '/analytics',
+    staffOnly: true,
+    lockedTip: 'זמין בחשבון מורה (הרשמה חינם) — מעקב אחר מגמות למידה ושליטה בנושאים',
+  },
+  {
+    id: 'students',
+    label: 'כיתות ותלמידים',
+    to: '/manage/students',
+    staffOnly: true,
+    lockedTip: 'זמין בחשבון מורה (הרשמה חינם) — ניהול כיתות, תלמידים והתאמת רמה אישית',
+  },
 ]
 
 /* כותרת הסרגל העליון לפי הטאב הפעיל */
@@ -54,9 +74,7 @@ export default function StudioTopBar({ active }: { active: TabId }) {
   const showBilling = useShowBillingLink(isStaff && !isGuest ? user?.userId ?? null : null)
   const { muted, toggleMuted } = useSoundSettings()
 
-  /* "סיכום שיעור" לכל הצוות המחובר: מורה — הרשימה; מנהל בית ספר/רשות — טבלה כללית אחת (שכבה × מקצוע), בלי תוצאות ברמת תלמיד. האנונימי לא מחובר */
-  const showResults = isStaff
-  const tabs = TABS.filter((t) => t.id !== 'results' || showResults || active === 'results')
+  const tabs = TABS
 
   /* מעבר טאב: מנגן יציאה (holo-tab-out) על תוכן העמוד ואז מנווט; היעד נכנס עם holo-tab-in */
   async function navTab(to: string) {
@@ -92,8 +110,40 @@ export default function StudioTopBar({ active }: { active: TabId }) {
       <nav aria-label="ניווט ראשי" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {tabs.map((t) => {
           const isActive = t.id === active
+          const isLocked = !!t.staffOnly && !isStaff
+          if (isLocked) {
+            return (
+              <Tooltip key={t.id} text={t.lockedTip} style={{ cursor: 'not-allowed' }}>
+                <button
+                  type="button"
+                  disabled
+                  aria-disabled="true"
+                  className="holo-button holo-button--staff"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    minHeight: TARGET,
+                    padding: '0 14px',
+                    fontFamily: 'var(--font-display)',
+                    fontSize: 16,
+                    fontWeight: 600,
+                    whiteSpace: 'nowrap',
+                    background: 'var(--color-surface-subtle)',
+                    color: 'var(--color-muted)',
+                    borderColor: 'var(--color-line-strong)',
+                    boxShadow: 'none',
+                    opacity: 0.72,
+                    pointerEvents: 'none',
+                  }}
+                >
+                  {t.label}
+                </button>
+              </Tooltip>
+            )
+          }
           return (
-            <button key={t.id} type="button" aria-current={isActive ? 'page' : undefined} onClick={() => !isActive && navTab(tabHref(t))}
+            <button key={t.id} type="button" aria-current={isActive ? 'page' : undefined} onClick={() => { if (isActive) return; if (t.id === 'create') useCreatorStore.getState().reset(); void navTab(tabHref(t)) }}
               /* כפתור בתכלת על הפס הסגול; הלשונית הפעילה ברקע דיו עם טקסט לבן ובמשקל כבד (לא בצבע בלבד) */
               className={`holo-button holo-button--staff${isActive ? ' is-selected' : ''}`}
               style={{
@@ -120,10 +170,11 @@ export default function StudioTopBar({ active }: { active: TabId }) {
         )}
         {showBilling && <BarButton onClick={() => { void navTab('/billing') }} label={BILLING_TEXT.myPlanLink} icon={<BrandIcon name="brief" size={16} />} />}
         <BarButton onClick={toggleMuted} pressed={muted} label={muted ? 'הפעל סאונד' : 'השתק סאונד'} icon={<BrandIcon name={muted ? 'speakerOff' : 'speaker'} size={16} />} />
-        {isStaff && (
-          <BarButton onClick={() => leaveWith(() => { logout(); navigate('/') })} label="יציאה"
-            icon={<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ transform: 'rotate(180deg)' }}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></svg>} />
-        )}
+        <BarButton
+          onClick={() => leaveWith(() => { if (isStaff) logout(); navigate('/') })}
+          label={isStaff ? 'התנתקות' : 'יציאה'}
+          icon={<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ transform: 'rotate(180deg)' }}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></svg>}
+        />
       </div>
     </header>
   )

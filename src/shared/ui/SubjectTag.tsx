@@ -25,11 +25,12 @@ export default function SubjectTag({ code, mode = 'auto', size = 'md', ring = tr
   return (
     <span data-subject-tag={c.code} style={{
       display: 'inline-flex', alignItems: 'center', maxWidth: '100%', boxSizing: 'border-box',
-      padding: sm ? '1px 8px' : '3px 12px', borderRadius: 999, lineHeight: 1.35,
+      padding: sm ? '1px 8px' : '2px 11px', borderRadius: 999, lineHeight: 1.35,
       fontFamily: 'var(--font-display)', fontSize: sm ? 14 : 16, fontWeight: 800, whiteSpace: 'nowrap',
-      background: c.bg, color: c.fg,
-      /* קו מתאר בדיו מפריד את התגית מהתמונה ומהרקע */
-      border: ring ? '2px solid var(--color-ink)' : 'none',
+      /* בועת טקסט קבועה (רקע לבן וטקסט בדיו) מוקפת מסגרת עבה בצבע המקצוע; טבעת דיו דקה מפרידה מהתמונה */
+      background: 'var(--color-surface)', color: 'var(--color-ink)',
+      border: `${sm ? 3 : 4}px solid ${c.bg}`,
+      boxShadow: ring ? '0 0 0 1.5px var(--color-ink)' : undefined,
       ...style,
     }}>
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.label}</span>

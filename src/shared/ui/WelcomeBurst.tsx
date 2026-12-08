@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { playSound } from '../lib/sound'
 import { nameChip, panelStaff } from '../../styles/ui'
 
@@ -7,14 +7,30 @@ import { nameChip, panelStaff } from '../../styles/ui'
 const BURST = ['var(--color-human)', 'var(--color-human-soft)', 'var(--color-surface)']
 
 export default function WelcomeBurst({ name, role = 'teacher', onDone }: { name?: string; role?: 'teacher' | 'admin' | 'municipal_admin' | 'super_admin' | 'student' | 'guest'; onDone: () => void }) {
+  const doneRef = useRef(onDone)
+  doneRef.current = onDone
+
   useEffect(() => {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    /* צליל קבלת-הפנים — נורה מיד; ההתחברות עצמה היא ה-user-gesture, אז אין
-       בעיית autoplay */
+    /* צליל קבלת-הפנים — נורה מיד; ההתחברות עצמה היא ה-user-gesture, אז אין בעיית autoplay */
     playSound('welcome')
-    const t = window.setTimeout(onDone, reduce ? 400 : 2200)
+    const t = window.setTimeout(() => doneRef.current(), reduce ? 400 : 2200)
     return () => window.clearTimeout(t)
-  }, [onDone])
+  }, [])
+
+  const pixels = useMemo(() => Array.from({ length: 30 }, (_, i) => {
+    const angle = (i / 30) * Math.PI * 2
+    const dist = 60 + Math.random() * 90
+    return {
+      color: BURST[i % BURST.length],
+      size: 4 + Math.random() * 8,
+      radius: i % 3 === 0 ? 0 : 1,
+      dx: Math.cos(angle) * dist + 'px',
+      dy: Math.sin(angle) * dist + 'px',
+      dur: 0.5 + Math.random() * 0.7,
+      delay: Math.random() * 0.25,
+    }
+  }), [])
 
   const accessLabel = role === 'teacher' ? 'TEACHER · ACCESS GRANTED' : role === 'student' ? 'STUDENT · ACCESS GRANTED' : role === 'guest' ? 'GUEST · ACCESS GRANTED' : 'STAFF · ACCESS GRANTED'
 
@@ -29,22 +45,16 @@ export default function WelcomeBurst({ name, role = 'teacher', onDone }: { name?
       <div style={{ position: 'absolute', width: 140, height: 140, borderRadius: '50%', border: '1px solid var(--color-human-soft)', animation: 'd-ring2 1.1s .18s ease forwards', pointerEvents: 'none' }} />
 
       {/* התפרצות פיקסלים */}
-      {Array.from({ length: 30 }, (_, i) => {
-        const angle = (i / 30) * Math.PI * 2
-        const dist = 60 + Math.random() * 90
-        const color = BURST[i % BURST.length]
-        const size = 4 + Math.random() * 8
-        return (
-          <div key={i} style={{
-            position: 'absolute', width: size, height: size, background: color,
-            borderRadius: i % 3 === 0 ? 0 : 1,
-            ['--dx' as string]: Math.cos(angle) * dist + 'px',
-            ['--dy' as string]: Math.sin(angle) * dist + 'px',
-            animation: `d-pixel ${0.5 + Math.random() * 0.7}s ${Math.random() * 0.25}s ease forwards`,
-            pointerEvents: 'none',
-          }} />
-        )
-      })}
+      {pixels.map((p, i) => (
+        <div key={i} style={{
+          position: 'absolute', width: p.size, height: p.size, background: p.color,
+          borderRadius: p.radius,
+          ['--dx' as string]: p.dx,
+          ['--dy' as string]: p.dy,
+          animation: `d-pixel ${p.dur}s ${p.delay}s ease forwards`,
+          pointerEvents: 'none',
+        }} />
+      ))}
 
       {/* אייקון וי */}
       <div style={{ position: 'relative', zIndex: 3, width: 100, height: 100, borderRadius: '50%', background: 'var(--color-surface)', color: 'var(--color-ink)', border: 'var(--border-staff)', boxShadow: 'var(--shadow-staff)', display: 'flex', alignItems: 'center', justifyContent: 'center', animation: 'd-check .65s cubic-bezier(.22,.7,.35,1) both' }}>

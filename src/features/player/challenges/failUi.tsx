@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { useIsPhonePortrait } from '../../../shared/lib/useIsMobile'
 import { progressFill, progressTrack } from '../../../styles/ui'
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -46,13 +45,8 @@ export function Countdown({ seconds, running, onExpire }: { seconds: number; run
   const expiredRef = useRef(false)
   const onExpireRef = useRef(onExpire)
   onExpireRef.current = onExpire
-  /* השהיה כששער הסיבוב פתוח (טלפון לאורך): השער מכסה את המסך, והתלמיד לא יכול
-     לשחק — ספירה שממשיכה מאחוריו הייתה מכשילה אותו בלי שיראה דבר. זה הטיימר
-     היחיד במשחק, ולכן ההשהיה כאן מכסה את כל התרחיש בלי לגעת בלוגיקת האתגרים. */
-  const gated = useIsPhonePortrait()
-
   useEffect(() => {
-    if (!running || gated) return
+    if (!running) return
     const id = window.setInterval(() => {
       setLeft((prev) => {
         if (prev <= 1) {
@@ -64,7 +58,7 @@ export function Countdown({ seconds, running, onExpire }: { seconds: number; run
       })
     }, 1000)
     return () => window.clearInterval(id)
-  }, [running, gated])
+  }, [running])
 
   const frac = seconds > 0 ? left / seconds : 0
   const low = frac <= 0.2

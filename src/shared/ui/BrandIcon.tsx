@@ -36,6 +36,15 @@ export const BRAND_PATHS = {
   /* רמקול */
   speaker: <><path d="M4 9.5H8L13 5V19L8 14.5H4Z" /><path d="M16 9L18.5 12L16 15" /><path d="M18.5 6.5L21 12L18.5 17.5" /></>,
   speakerOff: <><path d="M4 9.5H8L13 5V19L8 14.5H4Z" /><path d="M16.5 9.5L21 14.5" /><path d="M21 9.5L16.5 14.5" /></>,
+  /* בועת דיבור גיאומטרית עם גלי קול — הקראה קולית */
+  voiceRead: (
+    <>
+      <path d="M4 5H20V15.5H11.5L7 19.5V15.5H4Z" />
+      <path className="holo-voice-bar holo-voice-bar--1" d="M8.5 8.75V11.75" />
+      <path className="holo-voice-bar holo-voice-bar--2" d="M12 7.25V13.25" />
+      <path className="holo-voice-bar holo-voice-bar--3" d="M15.5 8.75V11.75" />
+    </>
+  ),
   /* שמש / ירח — מתג התאורה (גרסאות גיאומטריות חדות) */
   sun: <><path d="M12 8L16 12L12 16L8 12Z" /><path d="M12 2.5V5M12 19V21.5M2.5 12H5M19 12H21.5M5.3 5.3L7 7M17 17L18.7 18.7M5.3 18.7L7 17M17 7L18.7 5.3" /></>,
   moon: <path d="M20 13.5A8 8 0 0 1 10.5 4A8 8 0 1 0 20 13.5Z" />,
@@ -43,9 +52,9 @@ export const BRAND_PATHS = {
 
 export type BrandIconName = keyof typeof BRAND_PATHS
 
-export default function BrandIcon({ name, size = 18, style }: { name: BrandIconName; size?: number; style?: React.CSSProperties }) {
+export default function BrandIcon({ name, size = 18, strokeWidth = 1.6, style }: { name: BrandIconName; size?: number; strokeWidth?: number; style?: React.CSSProperties }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth}
       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
       style={{ display: 'inline-block', verticalAlign: '-0.18em', flexShrink: 0, ...style }}>
       {BRAND_PATHS[name]}

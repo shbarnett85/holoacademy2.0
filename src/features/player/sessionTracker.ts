@@ -86,11 +86,15 @@ export interface SessionStart {
   isReplay?: boolean
 }
 
+import { getStudentToken } from '../../shared/lib/studentSession'
+
 const API = '/api/sessions'
 const PENDING_KEY = 'holo_pending_complete'
+const PENDING_QUEUE_KEY = 'holo_pending_complete_queue'
+const MAX_PENDING_QUEUE = 10
 
 function authFetch(path: string, opts: RequestInit = {}) {
-  const token = sessionStorage.getItem('holo_token')
+  const token = getStudentToken()
   return fetch(path, {
     ...opts,
     headers: {
@@ -101,14 +105,33 @@ function authFetch(path: string, opts: RequestInit = {}) {
   })
 }
 
-/* יצירה/resume של session בתחילת המשחק. null אם אין token או שהקריאה נכשלה (המשחק ימשיך ללא תיעוד). */
+async function fetchWithRetry(path: string, opts: RequestInit, delaysMs: number[]): Promise<Response> {
+  let lastErr: unknown
+  for (let i = 0; i <= delaysMs.length; i++) {
+    try {
+      const res = await authFetch(path, opts)
+      if (res.ok || (res.status >= 400 && res.status < 500)) return res
+      lastErr = new Error(String(res.status))
+    } catch (err) {
+      lastErr = err
+    }
+    if (i < delaysMs.length) await new Promise((r) => setTimeout(r, delaysMs[i]))
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('network error')
+}
+
+/* יצירה/resume של session בתחילת המשחק (עם ניסיון חוזר קצר בתקלת רשת/5xx). null אם אין token או שהקריאה נכשלה. */
 export async function startSession(questId: string, assignmentId?: string): Promise<SessionStart | null> {
-  if (!sessionStorage.getItem('holo_token')) return null
+  if (!getStudentToken()) return null
   try {
-    const res = await authFetch(`${API}/start`, {
-      method: 'POST',
-      body: JSON.stringify({ questId, ...(assignmentId ? { assignmentId } : {}) }),
-    })
+    const res = await fetchWithRetry(
+      `${API}/start`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ questId, ...(assignmentId ? { assignmentId } : {}) }),
+      },
+      [350, 1000],
+    )
     if (!res.ok) return null
     return (await res.json()) as SessionStart
   } catch {
@@ -130,53 +153,96 @@ export async function reportLive(sessionId: string, r: LiveReport): Promise<void
   } catch { /* ignore */ }
 }
 
-/* שליחה מרוכזת אחת בסיום. כשל → שמירה ב-sessionStorage ל-retry. מחזיר האם הצליח. */
+/* שליחה מרוכזת אחת בסיום (עם retry והשהיה). כשל → נשמר בתור עמיד ב-localStorage לשליחה כשהרשת חוזרת. */
 export async function completeSession(sessionId: string, payload: CompletePayload): Promise<boolean> {
   try {
-    const res = await authFetch(`${API}/${sessionId}/complete`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    })
+    const res = await fetchWithRetry(
+      `${API}/${encodeURIComponent(sessionId)}/complete`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      [500, 1500],
+    )
     if (!res.ok) throw new Error(String(res.status))
     clearPending(sessionId)
     return true
   } catch {
-    /* לא מאבדים אנליטיקה של משחק שהושלם — נשמר ל-retry בכניסה הבאה */
+    /* לא מאבדים אנליטיקה של משחק שהושלם — נשמר בתור עמיד ל-retry כשהרשת חוזרת / בכניסה הבאה */
     savePending(sessionId, payload)
     return false
   }
 }
 
-function savePending(sessionId: string, payload: CompletePayload) {
-  try {
-    sessionStorage.setItem(PENDING_KEY, JSON.stringify({ sessionId, payload }))
-  } catch {
-    /* אחסון מלא / לא זמין — מתעלמים */
+interface PendingEntry { sessionId: string; payload: CompletePayload }
+
+function readPendingQueue(): PendingEntry[] {
+  const out: PendingEntry[] = []
+  const seen = new Set<string>()
+  const push = (item: unknown) => {
+    if (!item || typeof item !== 'object') return
+    const { sessionId, payload } = item as { sessionId?: unknown; payload?: unknown }
+    if (typeof sessionId === 'string' && sessionId && payload && typeof payload === 'object' && !seen.has(sessionId)) {
+      seen.add(sessionId)
+      out.push({ sessionId, payload: payload as CompletePayload })
+    }
   }
+  try {
+    const raw = localStorage.getItem(PENDING_QUEUE_KEY)
+    if (raw) {
+      const arr = JSON.parse(raw) as unknown
+      if (Array.isArray(arr)) arr.forEach(push)
+    }
+  } catch { /* ignore */ }
+  /* תאימות לאחור לפריט בודד ישן ב-sessionStorage */
+  try {
+    const legacy = sessionStorage.getItem(PENDING_KEY)
+    if (legacy) push(JSON.parse(legacy))
+  } catch { /* ignore */ }
+  return out
+}
+
+function writePendingQueue(queue: PendingEntry[]) {
+  try {
+    if (queue.length === 0) localStorage.removeItem(PENDING_QUEUE_KEY)
+    else localStorage.setItem(PENDING_QUEUE_KEY, JSON.stringify(queue.slice(-MAX_PENDING_QUEUE)))
+  } catch { /* אחסון מלא / לא זמין */ }
+}
+
+function savePending(sessionId: string, payload: CompletePayload) {
+  const next = readPendingQueue().filter((x) => x.sessionId !== sessionId)
+  next.push({ sessionId, payload })
+  writePendingQueue(next)
 }
 
 function clearPending(sessionId: string) {
+  writePendingQueue(readPendingQueue().filter((x) => x.sessionId !== sessionId))
   try {
     const raw = sessionStorage.getItem(PENDING_KEY)
     if (raw && (JSON.parse(raw) as { sessionId?: string }).sessionId === sessionId) {
       sessionStorage.removeItem(PENDING_KEY)
     }
-  } catch {
-    /* ignore */
+  } catch { /* ignore */ }
+}
+
+/* ניסיון חוזר לשליחת אנליטיקה מהתור העמיד — נקרא בטעינת הדף וברגע שהרשת חוזרת (online). */
+let flushingQueue = false
+export async function retryPendingComplete(): Promise<void> {
+  if (flushingQueue || !getStudentToken()) return
+  const queue = readPendingQueue()
+  if (queue.length === 0) return
+  flushingQueue = true
+  try {
+    for (const item of queue) {
+      await completeSession(item.sessionId, item.payload)
+    }
+  } finally {
+    flushingQueue = false
   }
 }
 
-/* ניסיון חוזר לשליחת אנליטיקה של משחק שהושלם אך השליחה נכשלה — נקרא בטעינת הדף. */
-export async function retryPendingComplete(): Promise<void> {
-  let pending: { sessionId: string; payload: CompletePayload } | null = null
-  try {
-    const raw = sessionStorage.getItem(PENDING_KEY)
-    if (raw) pending = JSON.parse(raw) as { sessionId: string; payload: CompletePayload }
-  } catch {
-    return
-  }
-  if (!pending?.sessionId) return
-  await completeSession(pending.sessionId, pending.payload)
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => { void retryPendingComplete() })
 }
 
 /* ── שמירת המקום (resume) — מקומית, ללא קריאת רשת במהלך המשחק ──

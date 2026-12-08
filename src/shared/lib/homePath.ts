@@ -1,5 +1,6 @@
 import { isGuestStudent } from './guestStudent'
 import { getSession } from './staffSession'
+import { getStudentToken } from './studentSession'
 
 /* בית המשתמש לפי רול — מקור יחיד לניווט "הביתה" (יציאה מהדמיה וכו').
    המשתמש הפעיל בלשונית קובע: אם יש token תלמיד (PIN) — הוא תלמיד ויחזור ל-/student
@@ -9,10 +10,10 @@ import { getSession } from './staffSession'
    אנונימי (לא תלמיד ולא צוות — למשל הדמיית דמו מהעמוד הראשי) → '/' (עמוד הבית). */
 export function homePathForRole(): string {
   try {
-    if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('holo_token')) return '/student'
+    if (getStudentToken()) return '/student'
     /* תלמיד אורח (בלי טוקן): גם הוא חוזר לבית של התלמיד */
     if (isGuestStudent()) return '/student'
-  } catch { /* sessionStorage לא זמין */ }
+  } catch { /* storage לא זמין */ }
   const s = getSession()
   if (s) return s.staff.role === 'super_admin' ? '/admin' : '/creator'
   return '/'

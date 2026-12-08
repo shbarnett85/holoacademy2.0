@@ -42,8 +42,9 @@ function HomeMark() {
   )
 }
 
-/* cache מודול לחלון הראווה — הבית מרונדר שוב כרקע חי של מסכי הכניסה */
+/* cache מודול לחלון הראווה + מיקום השיעור הנוכחי — הבית מרונדר שוב כרקע חי של מסכי הכניסה בלי קפיצה */
 let showcaseMemo: ShowcaseQuest[] | null = null
+let showcaseCurMemo = 0
 
 const reduceMotion =
   typeof window !== 'undefined' &&
@@ -54,9 +55,9 @@ const reduceMotion =
 /* שלושת השלבים: אדם מתאר → המכונה בונה → משחקים יחד. צבע התג של כל שלב לפי תפקידי הצבע
    (אנושיות / המכונה / משטח), והמספר כתוב בתוכו, כך שהצבע לא נושא משמעות לבד. */
 const STEPS: { n: string; icon: 'doc' | 'crystal' | 'chart'; title: string; text: string; fill: string }[] = [
-  { n: '1', icon: 'doc', title: 'מתארים חומר לימוד', text: 'המורה כותב במשפט-שניים מה ללמד — כל מקצוע, כל שכבה.', fill: 'var(--color-human-soft)' },
-  { n: '2', icon: 'crystal', title: 'ד״ר הולו יוצר הרפתקה', text: 'סצנות, אתגרים ותמונות מותאמים לגיל ולרמת הקריאה — תוך דקות.', fill: 'var(--color-machine)' },
-  { n: '3', icon: 'chart', title: 'משחקים — והמורה רואה', text: 'התלמידים נכנסים עם קוד אישי, משחקים בלומדה מותאמת אישית להם, והמורה מקבל משוב מיידי על הישגיהם.', fill: 'var(--color-surface)' },
+  { n: '1', icon: 'doc', title: 'כותבים נושא או מעלים PDF / צילום ספר', text: 'כל מקצוע וכל שכבה — אפשר להקליד משפט או לצלם דף מספר הלימוד.', fill: 'var(--color-human-soft)' },
+  { n: '2', icon: 'crystal', title: 'ד״ר הולו יוצר שיעור הרפתקה מלא', text: 'איורים מקוריים, קריינות עברית ואתגרים מותאמים לגיל — תוך פחות מדקה.', fill: 'var(--color-machine)' },
+  { n: '3', icon: 'chart', title: 'שולחים קישור קצר ורואים הכול חי', text: 'קישור למשו״ב/Classroom או קוד 6 ספרות לחדר מחשבים — בלי הרשמת תלמידים ובלי טלפונים.', fill: 'var(--color-surface)' },
 ]
 
 /* כמה זמן שיעור אחד מוצג בפורטל לפני שהוא מתחלף */
@@ -74,6 +75,7 @@ export default function Home() {
   const { busy: leaving, loading, launch } = useLessonLaunch()
   const swap = useScreenSwap()
   const [guestWelcome, setGuestWelcome] = useState(false)
+  const [creatorWelcome, setCreatorWelcome] = useState(false)
   const [showPricing, setShowPricing] = useState(false)
   const [showCodeModal, setShowCodeModal] = useState(false)
   const [classCode, setClassCode] = useState('')
@@ -93,7 +95,8 @@ export default function Home() {
   /* השיעור שבפורטל: מתחלף מעצמו, ונעצר בריחוף ובפוקוס על הפורטל ועל שם השיעור, בתנועה מופחתת ובזמן הצלילה.
      אין כפתור "שחקו עכשיו" (הוסר לבקשת המשתמש): על הפורטל מוקרן "נסו עכשיו", ולחיצה עליו צוללת לשיעור */
   /* אחרי יציאה מאמצע שיעור (portalExit) יוצאים מהפורטל של אותו שיעור, ולכן הוא זה שמוצג בו */
-  const [cur, setCur] = useState(() => { const id = pendingPortalExit()?.questId; return Math.max(0, id && showcaseMemo ? showcaseMemo.findIndex((q) => q.id === id) : 0) })
+  const [cur, setCur] = useState(() => { const id = pendingPortalExit()?.questId; return id && showcaseMemo ? Math.max(0, showcaseMemo.findIndex((q) => q.id === id)) : showcaseCurMemo })
+  useEffect(() => { showcaseCurMemo = cur }, [cur])
   const [paused, setPaused] = useState(false)
   const n = showcase.length
   const featured: ShowcaseQuest | undefined = n ? showcase[cur % n] : undefined
@@ -127,6 +130,12 @@ export default function Home() {
 
   function enterClass() {
     const code = classCode.trim()
+    const digitsOnly = code.replace(/[\s-]+/g, '')
+    /* קוד 6 ספרות = שיתוף מהיר לכיתה (/join/:code); אחרת קוד כיתה קבוע (/class/:code) */
+    if (/^\d{6}$/.test(digitsOnly)) {
+      navigate(`/join/${digitsOnly}`)
+      return
+    }
     if (code.length < 3) { setShake(true); setTimeout(() => setShake(false), 500); return }
     navigate(`/class/${code}`)
   }
@@ -138,13 +147,19 @@ export default function Home() {
       <div className="home4-strip" data-home-strip>
         <span className="home4-strip-brand" dir="ltr">© 2026 HoloAcademy</span>
         <ul className="home4-strip-chips">
-          {['עברית מלאה, RTL', 'התאמת קושי אישית', 'בדיקת עובדות ובטיחות תוכן', 'ללא התקנה — עובד בדפדפן'].map((c) => (
+          {['עברית מלאה וניקוד לגיל', 'העלאת PDF / צילום ספר', 'שיתוף בקישור ללא טלפונים', 'בדיקת עובדות ובטיחות תוכן'].map((c) => (
             <li key={c} style={infoChip} className="home4-strip-chip"><BrandIcon name="check" size={11} /> {c}</li>
           ))}
         </ul>
-        <button type="button" className="holo-link home4-strip-link" onClick={() => setShowPricing(true)} data-home-pricing aria-haspopup="dialog">
-          <BrandIcon name="brief" size={14} style={{ marginLeft: 5 }} />מחירים למורים
-        </button>
+        <div className="home4-strip-actions">
+          <button type="button" className="holo-link home4-strip-link" onClick={() => navigate('/staff/login')}>
+            כניסת מורים
+          </button>
+          <span aria-hidden="true" style={{ color: 'var(--color-line-strong)' }}>·</span>
+          <button type="button" className="holo-link home4-strip-link" onClick={() => setShowPricing(true)} data-home-pricing aria-haspopup="dialog">
+            <BrandIcon name="brief" size={14} style={{ marginLeft: 5 }} />מחירים למורים
+          </button>
+        </div>
       </div>
 
       {/* ── הבמה: הספרייה, הפורטל, ד"ר הולו והכניסות ── */}
@@ -175,19 +190,17 @@ export default function Home() {
         </>}
         panel={<>
           <HomeMark />
-          <h1 style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)', margin: 0 }}>HoloAcademy</h1>
-          <p className="home4-tagline">ממד חדש של למידה!</p>
-          <p className="home4-lead">שיעורים אינטראקטיביים בהדמיה: המורה מתאר את חומר הלימוד, וד״ר הולו יוצר ממנו הרפתקה.</p>
+          <h1 style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)', margin: 0 }}>HoloAcademy — שיעורי הרפתקה אינטראקטיביים בעברית</h1>
+          <p className="home4-tagline">הפכו כל חומר לימוד לשיעור הרפתקה תוך דקה!</p>
+          <p className="home4-lead">הקלידו נושא או העלו PDF / צילום ספר — וד״ר הולו בונה שיעור עם איורים, קריינות ואתגרים לכל שכבה.</p>
           <div className="home4-doors">
-            <button onClick={() => navigate('/staff/login')} className="holo-button home4-door home4-door--teacher" data-home-door="teacher">
+            <button onClick={() => setCreatorWelcome(true)} className="holo-button holo-button--main home4-door home4-door--cta" data-home-door="create">
               <span className="home4-door-icon" aria-hidden="true">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 2L2 7l10 5 10-5-10-5z" /><path d="M2 17l10 5 10-5" /><path d="M2 12l10 5 10-5" />
-                </svg>
+                <BrandIcon name="spark" size={22} />
               </span>
               <span className="home4-door-text">
-                <span className="home4-door-title">כניסת מורים</span>
-                <span className="home4-door-sub">יצירת שיעורים, כיתות והתקדמות</span>
+                <span className="home4-door-title">צרו שיעור עכשיו — בלי הרשמה</span>
+                <span className="home4-door-sub">נושא, PDF או צילום ספר · חינם לניסיון</span>
               </span>
               <span className="home4-door-arrow" aria-hidden="true">←</span>
             </button>
@@ -199,16 +212,22 @@ export default function Home() {
               </span>
               <span className="home4-door-text">
                 <span className="home4-door-title">כניסת תלמידים</span>
-                <span className="home4-door-sub">עם קוד הכיתה מהמורה</span>
+                <span className="home4-door-sub">קוד כיתה או קוד 6 ספרות מהמורה</span>
               </span>
               <span className="home4-door-arrow" aria-hidden="true">←</span>
             </button>
           </div>
-          {/* רק כשהשלבים מתחת למסך הראשון (מסך צר או נמוך); במסך רגיל הם כבר מוצגים מתחת לבמה */}
-          <button className="holo-link home4-how-link" onClick={() => document.getElementById('home-how')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })}
-            style={{ alignSelf: 'center', minHeight: 30, fontSize: 'var(--fs-chip)', fontWeight: 600 }}>
-            איך זה עובד?
-          </button>
+          <div className="home4-panel-links">
+            <button type="button" className="holo-link" onClick={() => navigate('/staff/login')} data-home-door="teacher"
+              style={{ minHeight: 28, fontSize: 'var(--fs-chip)', fontWeight: 700 }}>
+              כבר יש לכם חשבון? לכניסת מורים ←
+            </button>
+            {/* רק כשהשלבים מתחת למסך הראשון (מסך צר או נמוך); במסך רגיל הם כבר מוצגים מתחת לבמה */}
+            <button className="holo-link home4-how-link" onClick={() => document.getElementById('home-how')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })}
+              style={{ alignSelf: 'center', minHeight: 28, fontSize: 'var(--fs-chip)', fontWeight: 600 }}>
+              איך זה עובד?
+            </button>
+          </div>
         </>}
       />
 
@@ -234,8 +253,25 @@ export default function Home() {
         </ol>
       </section>
 
+      <footer className="home4-legal-bar" aria-label="קישורים משפטיים ויצירת קשר">
+        <a href="/privacy" onClick={(e) => { e.preventDefault(); navigate('/privacy') }} style={{ color: 'inherit', textDecoration: 'none' }}>מדיניות פרטיות</a>
+        <span aria-hidden="true">·</span>
+        <a href="/terms" onClick={(e) => { e.preventDefault(); navigate('/terms') }} style={{ color: 'inherit', textDecoration: 'none' }}>תנאי שימוש</a>
+        <span aria-hidden="true">·</span>
+        <a href="/accessibility" onClick={(e) => { e.preventDefault(); navigate('/accessibility') }} style={{ color: 'inherit', textDecoration: 'none' }}>הצהרת נגישות</a>
+        <span aria-hidden="true">·</span>
+        <a href="mailto:support@holoacademy.ai" style={{ color: 'inherit', textDecoration: 'none' }}>support@holoacademy.ai</a>
+      </footer>
+
       {showWhere && <WhereAmI onClose={() => setShowWhere(false)} />}
       {showPricing && <Pricing onClose={() => setShowPricing(false)} />}
+
+      {/* כניסת ניסיון ליוצר השיעורים: אותה אנימציית "ברוכים הבאים" חגיגית כמו בכניסת מורים */}
+      {creatorWelcome && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 190, ...modalBackdrop }}>
+          <WelcomeBurst name="יוצר השיעורים" role="teacher" onDone={() => navigate('/creator')} />
+        </div>
+      )}
 
       {/* כניסת אורחים: אותה אנימציית "ברוכים הבאים" של כניסת הצוות (לבקשת המשתמש), ואז הבית של התלמיד */}
       {guestWelcome && (
@@ -263,14 +299,14 @@ export default function Home() {
           >
             <EntryClose onClose={() => { setShowCodeModal(false); setClassCode('') }} />
             <div className="entry-logo" data-entry-logo><BrandLogo height="var(--entry-logo-h)" /></div>
-            <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--color-machine-deep)', marginBottom: 8 }}>קוד כיתה</div>
-            <div style={{ fontSize: 14, color: 'var(--color-muted)', marginBottom: 28, lineHeight: 1.6 }}>מה קוד הכיתה שקיבלתם מהמורה?</div>
+            <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--color-machine-deep)', marginBottom: 8 }}>קוד כיתה או שיעור</div>
+            <div style={{ fontSize: 14, color: 'var(--color-muted)', marginBottom: 28, lineHeight: 1.6 }}>הזינו קוד כיתה או קוד 6 ספרות שקיבלתם מהמורה</div>
             <input
               autoFocus
               value={classCode}
               onChange={(e) => setClassCode(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && enterClass()}
-              placeholder="למשל: demo-7b"
+              placeholder="למשל: 482915 או demo-7b"
               maxLength={32}
               dir="ltr"
               style={{

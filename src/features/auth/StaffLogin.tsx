@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import { apiJson, ApiError } from '../../shared/lib/api'
 import { setSession, type StaffSession } from '../../shared/lib/staffSession'
 import EntryShell, { EntryLogo } from '../../shared/ui/EntryShell'
+import { resetEntryFlow } from '../../shared/ui/entryMotion'
 import EntryClose from '../../shared/ui/EntryClose'
 import WelcomeBurst from '../../shared/ui/WelcomeBurst'
 import { fieldStyle as fieldBase, panelStaff } from '../../styles/ui'
@@ -27,6 +28,11 @@ export default function StaffLogin() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
+  /* חזרה למסך שממנו המורה הגיע (למשל אם הטוקן פג באמצע עבודה) — נקרא לפני ניקוי ה-URL */
+  const [returnTo] = useState<string | null>(() => {
+    const raw = new URLSearchParams(window.location.search).get('next') ?? ''
+    return raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/staff/login') ? raw : null
+  })
   /* חזרה מקישור אימות המייל (?verified=1). קישור שפג תוקף חוזר עם error_code=otp_expired ב-hash. */
   const [verified] = useState(() => new URLSearchParams(window.location.search).get('verified') === '1' && !window.location.hash.includes('error'))
   const [linkExpired] = useState(() => window.location.hash.includes('otp_expired'))
@@ -72,7 +78,7 @@ export default function StaffLogin() {
       setSession({ ...session, staff })
       /* העברת הדמיות שנוצרו כאנונימי לחשבון (עוגיית anon — צד שרת) */
       void apiJson('/api/quests/claim-anon', { method: 'POST' }).catch(() => {})
-      setWelcome({ name: staff.name, role: staff.role, to: staff.role === 'super_admin' ? '/admin' : '/creator' })
+      setWelcome({ name: staff.name, role: staff.role, to: returnTo ?? (staff.role === 'super_admin' ? '/admin' : '/creator') })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'ההתחברות נכשלה')
       setNeedsConfirm(err instanceof ApiError && err.code === 'EMAIL_NOT_CONFIRMED')
@@ -96,7 +102,7 @@ export default function StaffLogin() {
   /* אנימציית המעבר מוצגת בתוך אותה קליפה — הרקע המטושטש נשאר יציב */
   if (welcome) {
     return (
-      <EntryShell>
+      <EntryShell bare>
         <WelcomeBurst name={welcome.name} role={welcome.role} onDone={() => navigate(welcome.to)} />
       </EntryShell>
     )
@@ -112,7 +118,7 @@ export default function StaffLogin() {
           animation: shake ? 'shake .4s ease' : 'none',
         }}
       >
-        <EntryClose staff onClose={() => navigate('/')} />
+        <EntryClose staff onClose={() => { resetEntryFlow(); navigate('/') }} />
         <EntryLogo />
         <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--color-machine-deep)', marginBottom: 6 }}>מורים ומנהלים</div>
         <div style={{ fontSize: 13.5, color: 'var(--color-muted)', marginBottom: 28 }}>אימייל וסיסמה</div>

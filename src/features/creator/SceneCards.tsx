@@ -1,6 +1,12 @@
-import { OPENING_STAGE } from '../player/lab/labComposition'
 import { puzzleTypeLabel } from '../../shared/lib/labels'
+import Tooltip from '../../shared/ui/Tooltip'
 import { infoChip, panelStaff } from '../../styles/ui'
+
+const COVER_TOOLTIP = 'התמונה שמייצגת את השיעור. התלמידים רואים אותה בפורטל לפני הכניסה לשיעור, והיא מופיעה בכרטיס השיעור בספרייה. לחצו כדי לערוך את הפרומפט שלה.'
+const SCENE_IMG_TOOLTIP = 'תמונת הרקע שתוצג לתלמידים בעמוד זה. לחצו כדי לערוך את תיאור התמונה (פרומפט) או לשנות אותה בעברית.'
+const SCENE_IMG_EMPTY_TOOLTIP = 'עדיין אין תמונה לעמוד זה. לחצו כדי לפתוח עריכה וליצור תמונה, או השתמשו בכפתור השלמת התמונות.'
+const REGEN_COVER_TOOLTIP = 'יצירה מחדש של תמונת העטיפה בלבד לפי הפרומפט הנוכחי'
+const REGEN_SCENE_TOOLTIP = 'יצירה מחדש של תמונת עמוד זה בלבד'
 
 export interface SceneData {
   id: string
@@ -14,6 +20,9 @@ export interface SceneData {
 
 interface Props {
   scenes: SceneData[]
+  coverUrl?: string
+  coverRegenerating?: boolean
+  onRegenerateCover?: () => void
   onRegenerateImage?: (sceneId: string) => void
   regeneratingSceneId?: string | null
   onEditScene?: (sceneId: string) => void
@@ -35,11 +44,13 @@ const IconScene = ({ c = 'var(--color-muted)' }: { c?: string }) => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" style={{ stroke: c }} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5z" /><path d="m2 17 10 5 10-5" /><path d="m2 12 10 5 10-5" /></svg>
 )
 
-function SceneRow({ scene, n, last, onRegenerateImage, regenerating, onEdit }: {
+function SceneRow({ scene, n, last, coverUrl, coverRegenerating, onRegenerateCover, onRegenerateImage, regenerating, onEdit }: {
   scene: SceneData; n: number; last: boolean
+  coverUrl?: string; coverRegenerating?: boolean; onRegenerateCover?: () => void
   onRegenerateImage?: (id: string) => void; regenerating: boolean; onEdit?: (id: string) => void
 }) {
-  /* הסצנה הראשונה היא המעבדה הקבועה: אין לה תמונה משלה (חוץ מפאזל החלפה, שבנוי מתמונת הסצנה) */
+  /* הסצנה הראשונה היא המעבדה הקבועה: אין לה תמונת סצנה משלה (חוץ מפאזל החלפה),
+     ולכן לצידה מוצגת תמונת העטיפה של השיעור */
   const fixedLab = n === 1 && scene.puzzle?.type !== 'tileSwap'
   const locked = !!scene.requiresItemId
   const summary = scene.puzzle?.type === 'finalQuiz'
@@ -104,30 +115,69 @@ function SceneRow({ scene, n, last, onRegenerateImage, regenerating, onEdit }: {
         </div>
       </div>
 
-      {/* ── תמונת ה-preview: בגובה מלא של הכרטיס, משמאל לו ── */}
-      <div
-        onClick={onEdit ? () => onEdit(scene.id) : undefined}
-        style={{ position: 'relative', alignSelf: 'stretch', width: 'clamp(150px, 26%, 240px)', flexShrink: 0, borderRadius: 12, overflow: 'hidden', border: '2px solid var(--color-ink)', background: 'var(--color-surface)', cursor: onEdit ? 'pointer' : 'default' }}>
-        {fixedLab ? (
-          <img src={OPENING_STAGE.src} alt="המעבדה" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
-        ) : scene.imageUrl ? (
-          <>
-            <img src={scene.imageUrl} alt={scene.title} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', opacity: regenerating ? 0.4 : 1 }} />
-            {onRegenerateImage && (
-              <button title="צור תמונה מחדש" disabled={regenerating} className="holo-button holo-button--staff holo-button--sm"
-                onClick={(e) => { e.stopPropagation(); onRegenerateImage(scene.id) }}
-                style={{ position: 'absolute', bottom: 6, left: 6, width: 28, height: 28, padding: 0, borderRadius: 8, fontSize: 13, display: 'grid', placeItems: 'center' }}>
-                {regenerating ? '…' : '🔄'}
-              </button>
+      {/* ── תמונת ה-preview: בגובה מלא של הכרטיס, משמאל לו. בשקופית 1 מוצגת תמונת העטיפה עם כותרת קטנה והסבר בריחוף ── */}
+      {fixedLab ? (
+        <div style={{ alignSelf: 'stretch', width: 'clamp(150px, 26%, 240px)', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 5 }}>
+          <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--color-machine-deep)', textAlign: 'center', lineHeight: 1.2 }}>תמונת עטיפה</div>
+          <div style={{ position: 'relative', flex: 1, minHeight: 110, width: '100%', borderRadius: 12, overflow: 'hidden', border: '2px solid var(--color-ink)', background: 'var(--color-surface)', display: 'flex' }}>
+            <Tooltip text={COVER_TOOLTIP} block style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+              <div
+                onClick={onEdit ? () => onEdit(scene.id) : undefined}
+                style={{ position: 'relative', flex: 1, width: '100%', minHeight: 110, cursor: onEdit ? 'pointer' : 'default' }}
+              >
+                {coverUrl ? (
+                  <img src={coverUrl} alt="תמונת עטיפה" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block', opacity: coverRegenerating ? 0.4 : 1 }} />
+                ) : (
+                  <div style={{ width: '100%', height: '100%', minHeight: 110, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, background: 'var(--color-ink-wash)', padding: 8, textAlign: 'center' }}>
+                    <IconScene />
+                    <span style={{ ...micro, fontSize: 8.5, color: 'var(--color-muted)' }}>{coverRegenerating ? 'יוצר תמונת עטיפה…' : 'אין תמונת עטיפה'}</span>
+                  </div>
+                )}
+              </div>
+            </Tooltip>
+            {coverUrl && onRegenerateCover && (
+              <div style={{ position: 'absolute', bottom: 6, left: 6, zIndex: 2 }}>
+                <Tooltip text={REGEN_COVER_TOOLTIP}>
+                  <button aria-label="צור תמונת עטיפה מחדש" disabled={coverRegenerating} className="holo-button holo-button--staff holo-button--sm"
+                    onClick={(e) => { e.stopPropagation(); onRegenerateCover() }}
+                    style={{ width: 28, height: 28, padding: 0, borderRadius: 8, fontSize: 13, display: 'grid', placeItems: 'center' }}>
+                    {coverRegenerating ? '…' : '🔄'}
+                  </button>
+                </Tooltip>
+              </div>
             )}
-          </>
-        ) : (
-          <div style={{ width: '100%', height: '100%', minHeight: 120, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, background: 'var(--color-ink-wash)' }}>
-            <IconScene />
-            <span style={{ ...micro, fontSize: 8.5, color: 'var(--color-muted)' }}>אין תמונה עדיין</span>
           </div>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div style={{ position: 'relative', alignSelf: 'stretch', width: 'clamp(150px, 26%, 240px)', flexShrink: 0, borderRadius: 12, overflow: 'hidden', border: '2px solid var(--color-ink)', background: 'var(--color-surface)', display: 'flex' }}>
+          <Tooltip text={scene.imageUrl ? SCENE_IMG_TOOLTIP : SCENE_IMG_EMPTY_TOOLTIP} block style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+            <div
+              onClick={onEdit ? () => onEdit(scene.id) : undefined}
+              style={{ position: 'relative', flex: 1, width: '100%', minHeight: 120, cursor: onEdit ? 'pointer' : 'default' }}
+            >
+              {scene.imageUrl ? (
+                <img src={scene.imageUrl} alt={scene.title} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block', opacity: regenerating ? 0.4 : 1 }} />
+              ) : (
+                <div style={{ width: '100%', height: '100%', minHeight: 120, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, background: 'var(--color-ink-wash)' }}>
+                  <IconScene />
+                  <span style={{ ...micro, fontSize: 8.5, color: 'var(--color-muted)' }}>אין תמונה עדיין</span>
+                </div>
+              )}
+            </div>
+          </Tooltip>
+          {scene.imageUrl && onRegenerateImage && (
+            <div style={{ position: 'absolute', bottom: 6, left: 6, zIndex: 2 }}>
+              <Tooltip text={REGEN_SCENE_TOOLTIP}>
+                <button aria-label="צור תמונה מחדש" disabled={regenerating} className="holo-button holo-button--staff holo-button--sm"
+                  onClick={(e) => { e.stopPropagation(); onRegenerateImage(scene.id) }}
+                  style={{ width: 28, height: 28, padding: 0, borderRadius: 8, fontSize: 13, display: 'grid', placeItems: 'center' }}>
+                  {regenerating ? '…' : '🔄'}
+                </button>
+              </Tooltip>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* spacer לאיזון מול השדרה — ממרכז את זוג הכרטיס+תמונה */}
       <div style={{ width: SPINE, flexShrink: 0 }} aria-hidden />
@@ -136,12 +186,13 @@ function SceneRow({ scene, n, last, onRegenerateImage, regenerating, onEdit }: {
 }
 
 /* כרטיסי סצנות — ציר-מסע הולוגרפי (שדרה ממוספרת + כרטיסים). משותף לטיוטה/תצוגה מקדימה. */
-export default function SceneCards({ scenes, onRegenerateImage, regeneratingSceneId, onEditScene }: Props) {
+export default function SceneCards({ scenes, coverUrl, coverRegenerating, onRegenerateCover, onRegenerateImage, regeneratingSceneId, onEditScene }: Props) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', width: '100%', maxWidth: 920, margin: '0 auto' }}>
       {scenes.map((scene, i) => (
         <SceneRow
           key={scene.id} scene={scene} n={i + 1} last={i === scenes.length - 1}
+          coverUrl={coverUrl} coverRegenerating={coverRegenerating} onRegenerateCover={onRegenerateCover}
           onRegenerateImage={onRegenerateImage} regenerating={regeneratingSceneId === scene.id} onEdit={onEditScene}
         />
       ))}

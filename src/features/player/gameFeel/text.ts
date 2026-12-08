@@ -154,7 +154,7 @@ export const JOURNEY_TEXT = {
   open: 'מחכה לכם',
   done: (gems: number): string => (gems === 1 ? 'גביש אחד' : `${gems} גבישים`),
   classClosed: 'כל הכיתה סגרה את הסיפור',
-  unclassified: 'לא סווג',
+  unclassified: 'אחר/שונה',
   empty: 'השיעורים שתקבלו יופיעו כאן כתחנות במסע.',
   subjectJourney: (name: string): string => `המסע ב${name}`,
 } as const

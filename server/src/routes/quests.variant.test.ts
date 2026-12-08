@@ -18,7 +18,7 @@ const h = vi.hoisted(() => {
           single: async () => (table === 'quests' && state.quest ? { data: state.quest, error: null } : { data: null, error: { message: 'x' } }),
           maybeSingle: async () => {
             if (table === 'class_members') return { data: { class_id: 'c-1' }, error: null }
-            if (table === 'classes') return { data: { grade_label: 'ו׳1' }, error: null }
+            if (table === 'classes') return { data: { id: 'c-1', school_id: 'sch-1', grade_label: 'ו׳1' }, error: null }
             return { data: null, error: null }
           },
         }),
@@ -39,6 +39,11 @@ vi.mock('../middleware/staffAuth.js', async (orig) => ({
   isDemoGuest: () => false,
 }))
 vi.mock('../lib/activeColumn.js', async (orig) => ({ ...(await orig<Record<string, unknown>>()), hasQuestVariants: vi.fn(async () => true) }))
+vi.mock('../lib/authz.js', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  loadViewer: vi.fn(async () => ({ userId: 'u-1', role: 'teacher', schoolId: 'sch-1', homeroomIds: new Set(['c-1']), subjectClasses: new Map(), adminSchoolIds: new Set() })),
+  canAssignToClass: vi.fn((_v: unknown, cls: { id: string }) => cls.id === 'c-1'),
+}))
 vi.mock('../lib/profileCalibration.js', async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   loadEffectiveProfile: vi.fn(async (studentId: string) => ({ profile: h.state.profiles[studentId], source: 'subject' })),

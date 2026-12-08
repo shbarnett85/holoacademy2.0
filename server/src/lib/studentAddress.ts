@@ -80,6 +80,7 @@ export function listTextSlots(gd: GameData): TextSlot[] {
     add(e, 'title', `end:${name}:title`, sid, 'title')
     add(e, 'narrative', `end:${name}:narrative`, sid, 'narrative')
     add(e, 'drHoloDialog', `end:${name}:dlg`, sid, 'dialog')
+    if (name === 'endingGood') add(e, 'takeaway', `end:${name}:takeaway`, sid, 'narrative')
   }
   return slots
 }

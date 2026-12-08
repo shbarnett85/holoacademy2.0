@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { createElement, lazy, Suspense, useEffect, useState } from 'react'
 import Splash from './features/home/Splash'
+import StaffLogin from './features/auth/StaffLogin'
 import LeaveTransition from './shared/ui/LeaveTransition'
 import { loadPlayer, loadedPlayer } from './shared/lib/playerChunk'
 import MemoryDevHarness from './features/player/MemoryDevHarness'
@@ -12,7 +13,6 @@ import { initSound, installGlobalClickSound } from './shared/lib/sound'
 /* טעינה עצלה לכל feature */
 const Home       = lazy(() => import('./features/home'))
 const ClassEntry = lazy(() => import('./features/auth'))
-const StaffLogin = lazy(() => import('./features/auth/StaffLogin'))
 const Forgot = lazy(() => import('./features/auth/PasswordReset').then((m) => ({ default: m.ForgotPassword })))
 const Reset  = lazy(() => import('./features/auth/PasswordReset').then((m) => ({ default: m.ResetPassword })))
 const StaffSignup = lazy(() => import('./features/auth/StaffSignup'))
@@ -30,6 +30,8 @@ const Students   = lazy(() => import('./features/management/Students'))
 const Analytics  = lazy(() => import('./features/analytics'))
 const Results    = lazy(() => import('./features/results'))
 const Billing    = lazy(() => import('./features/billing'))
+const LegalPage  = lazy(() => import('./features/legal/LegalPage'))
+const QuickJoinPage = lazy(() => import('./features/auth/QuickJoinPage'))
 const TeacherUiGallery = import.meta.env.DEV ? lazy(() => import('./features/teacherUi/DevGallery')) : null
 
 /* מסכי מורה (יושבים על טוקני הערכה, ברירת מחדל בהירה) — הטוען שלהם בצבעי הערכה כדי שלא יהבהב כהה לפני מסך בהיר */
@@ -61,8 +63,13 @@ function Loader() {
 
 export default function App() {
   /* ספלאש פתיחה — פעם אחת לכל טעינת לשונית (sessionStorage), לא בכל ניווט.
-     קישור ישיר לשיעור (/play/:id, למשל מוואטסאפ) נפתח ישר בשיעור, בלי הספלאש. */
-  const [splashDone, setSplashDone] = useState(() => sessionStorage.getItem('holo_splash_seen') === '1' || window.location.pathname.startsWith('/play/'))
+     קישור ישיר לשיעור (/play/:id, למשל מוואטסאפ) או למסמך משפטי נפתח ישר, בלי הספלאש. */
+  const [splashDone, setSplashDone] = useState(() =>
+    sessionStorage.getItem('holo_splash_seen') === '1'
+    || window.location.pathname.startsWith('/play/')
+    || window.location.pathname.startsWith('/join')
+    || ['/privacy', '/terms', '/accessibility'].includes(window.location.pathname),
+  )
 
   /* סאונד: preload + צליל קליק גלובלי על כל הכפתורים בכל האפליקציה (מורה/תלמיד/משחק) */
   useEffect(() => { initSound(); installGlobalClickSound() }, [])
@@ -79,6 +86,8 @@ export default function App() {
         <Routes>
           <Route path="/"                element={<Home />} />
           <Route path="/class/:urlCode"  element={<ClassEntry />} />
+          <Route path="/join"            element={<QuickJoinPage />} />
+          <Route path="/join/:code"      element={<QuickJoinPage />} />
           <Route path="/staff/login"     element={<StaffLogin />} />
           <Route path="/staff/signup"    element={<StaffSignup />} />
           <Route path="/staff/forgot"    element={<Forgot />} />
@@ -109,6 +118,9 @@ export default function App() {
           {import.meta.env.DEV && TeacherUiGallery && <Route path="/dev/teacher-ui" element={<TeacherUiGallery />} />}
           {/* עמוד סודי (לא מקושר): מצגת GESAwards 2026 */}
           <Route path="/ges2026" element={<SecretDeck />} />
+          <Route path="/privacy" element={<LegalPage kind="privacy" />} />
+          <Route path="/terms" element={<LegalPage kind="terms" />} />
+          <Route path="/accessibility" element={<LegalPage kind="accessibility" />} />
           <Route path="/student"         element={<StudentHome />} />
         </Routes>
         </div>

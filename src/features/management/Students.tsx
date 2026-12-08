@@ -287,7 +287,7 @@ function DifficultyModal({
 
   const currentRow = subject ? resp?.subjectLevels?.find((l) => l.subjectCode === subject) : undefined
   const subjectOptions = [
-    ...(resp?.editable?.global ? [{ code: '', name: 'גלובלי — שיעורים "לא סווג"' }] : []),
+    ...(resp?.editable?.global ? [{ code: '', name: 'גלובלי — ברירת מחדל כללית' }] : []),
     ...(resp?.editable?.subjects ?? []).map((s) => ({ code: s.code, name: s.name })),
   ]
   async function unlockLevels() {
@@ -339,7 +339,7 @@ function DifficultyModal({
                 ? (currentRow
                   ? <span>רמת טקסט נוכחית במקצוע: <b style={{ color: 'var(--color-ink)' }}>{Math.round(currentRow.textLevel)}</b>/20</span>
                   : <span>עוד אין פרופיל במקצוע זה — יוצג רמת פתיחה לפי שכבת הכיתה ({gradeDefault}).</span>)
-                : <span>הפרופיל הגלובלי משמש שיעורים שלא סווגו למקצוע.</span>}
+                : <span>הפרופיל הגלובלי משמש כברירת מחדל לשיעורים במקצוע אחר/שונה.</span>}
               {currentRow?.teacherLocked && (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                   <b style={findingChip}>🔒 נעול על ידי מורה</b>

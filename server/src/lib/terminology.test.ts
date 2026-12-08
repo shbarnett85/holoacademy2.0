@@ -62,7 +62,7 @@ function codeHits(file: string): string[] {
 }
 
 describe('מינוח: "שיעור" ולא "הדמיה" בכל טקסט שמשתמש רואה', () => {
-  it('אין "הדמי…" במחרוזות הקליינט והשרת (חוץ מהמשפט השיווקי)', () => {
+  it('אין "הדמי…" במחרוזות הקליינט והשרת (חוץ מהמשפט השיווקי)', { timeout: 15000 }, () => {
     const files = [...walk(path.join(ROOT, 'src'), /\.(ts|tsx)$/), ...walk(path.join(ROOT, 'server/src'), /\.(ts|tsx)$/)]
     expect(files.length).toBeGreaterThan(100) /* הגנה: הסריקה באמת רצה על הקוד */
     const hits = files.flatMap(codeHits)

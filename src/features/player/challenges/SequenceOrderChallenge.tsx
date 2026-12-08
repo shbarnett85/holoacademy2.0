@@ -28,6 +28,20 @@ function shuffledIds(ids: string[]): string[] {
   return arr
 }
 
+/* ממקם מחדש רק את הפריטים הלא-נעולים; פריטים ירוקים (במקום הנכון) לעולם לא זזים ממקומם */
+export function reorderUnlocked(order: string[], locked: ReadonlySet<string>, draggedId: string, targetSlot: number): string[] {
+  if (locked.has(draggedId)) return order
+  const freeSlots = order.map((id, i) => (locked.has(id) ? -1 : i)).filter((i) => i >= 0)
+  const insertAt = freeSlots.indexOf(targetSlot)
+  if (insertAt < 0) return order
+  const freeIds = freeSlots.map((i) => order[i]).filter((id) => id !== draggedId)
+  if (freeIds.length !== freeSlots.length - 1) return order
+  freeIds.splice(insertAt, 0, draggedId)
+  const next = [...order]
+  freeSlots.forEach((slot, k) => { next[slot] = freeIds[k] })
+  return next
+}
+
 const ORDER_HINTS: Record<string, string> = {
   chronological: '🕓 סדרו מהמוקדם ביותר (למעלה) למאוחר ביותר (למטה)',
   logical: '⚙️ סדרו לפי סדר שלבי התהליך — מהראשון לאחרון',
@@ -43,9 +57,12 @@ export default function SequenceOrderChallenge({ puzzle, onResult, tel }: Props)
   /* תנאי כישלון: מספר נסיונות הגשה שגויים לפי הרמה */
   const maxAttempts = scaleSequenceOrder(puzzle.difficulty ?? 5).maxAttempts
   const [order, setOrder] = useState(() => shuffledIds(items.map((i) => i.id)))
+  /* פריטים שכבר זוהו בבדיקה כיושבים במקום הנכון — נצבעים בירוק וננעלים במקומם */
+  const [locked, setLocked] = useState<Set<string>>(() => new Set())
   const [draggingId, setDraggingId] = useState<string | null>(null)
   /* המקום שאליו השורה הנגררת תיפול אם יעזבו אותה עכשיו */
   const [overIndex, setOverIndex] = useState<number | null>(null)
+  const [slotTops, setSlotTops] = useState<number[]>([])
   const [result, setResult] = useState<'correct' | 'wrong' | null>(null)
   const [finished, setFinished] = useState<'win' | 'lose' | null>(null)
   const [wrong, setWrong] = useState(0)
@@ -75,31 +92,42 @@ export default function SequenceOrderChallenge({ puzzle, onResult, tel }: Props)
     prevTops.current = next
   }, [order])
 
-  /* גרירה: השורה נצמדת לאצבע בלי רינדור (משתנה CSS), והשאר מחליקות מהדרך. הגאומטריה נמדדת פעם אחת בתחילת הגרירה,
-     ולכן המקום המחושב לא "רוטט" בזמן שהשורות זזות. הסדר עצמו מתעדכן רק כשעוזבים. */
-  const dragRef = useRef<{ id: string; el: HTMLElement; startY: number; target: number; top: number; height: number; minY: number; maxY: number; others: { center: number; before: boolean }[]; scroller: HTMLElement | null; scroll0: number; pointerY: number } | null>(null)
+  /* גרירה: השורה נצמדת לאצבע בלי רינדור (משתנה CSS), והשורות הלא-נעולות מחליקות מהדרך (מעל שורות ירוקות נעולות).
+     הגאומטריה נמדדת פעם אחת בתחילת הגרירה, ולכן המקום המחושב לא "רוטט" בזמן שהשורות זזות. הסדר עצמו מתעדכן רק כשעוזבים. */
+  const dragRef = useRef<{
+    id: string; el: HTMLElement; startY: number; target: number; top: number; height: number
+    minY: number; maxY: number; freeSlots: number[]
+    otherFree: { slot: number; center: number; before: boolean }[]
+    scroller: HTMLElement | null; scroll0: number; pointerY: number
+  } | null>(null)
   const orderRef = useRef(order)
   useEffect(() => { orderRef.current = order }, [order])
-  const [travel, setTravel] = useState(0)
+  const lockedRef = useRef(locked)
+  useEffect(() => { lockedRef.current = locked }, [locked])
 
   function startDrag(id: string, el: HTMLElement, y: number) {
+    if (lockedRef.current.has(id)) return
     const rows = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-seq-id]') ?? [])].map((r) => ({ id: r.getAttribute('data-seq-id') ?? '', rect: r.getBoundingClientRect() }))
     const index = rows.findIndex((r) => r.id === id)
     if (index < 0) return
+    const freeSlots = rows.map((r, i) => (lockedRef.current.has(r.id) ? -1 : i)).filter((i) => i >= 0)
+    if (freeSlots.length < 2) return
     const { top, height } = rows[index].rect
-    const gap = rows.length > 1 ? rows[1].rect.top - rows[0].rect.bottom : 0
     /* רשימה ארוכה מהמסך: האזור נגלל כשהאצבע מגיעה לקצה שלו */
     let scroller: HTMLElement | null = listRef.current?.parentElement ?? null
     while (scroller && !(scroller.scrollHeight > scroller.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) scroller = scroller.parentElement
+    const firstFree = freeSlots[0]
+    const lastFree = freeSlots[freeSlots.length - 1]
     dragRef.current = {
       id, el, startY: y, target: index, top, height,
-      minY: rows[0].rect.top - top,
-      maxY: rows[rows.length - 1].rect.bottom - height - top,
-      others: rows.flatMap((r, i) => (i === index ? [] : [{ center: r.rect.top + r.rect.height / 2, before: i < index }])),
+      minY: rows[firstFree].rect.top - top,
+      maxY: rows[lastFree].rect.bottom - height - top,
+      freeSlots,
+      otherFree: freeSlots.flatMap((slot) => (slot === index ? [] : [{ slot, center: rows[slot].rect.top + rows[slot].rect.height / 2, before: slot < index }])),
       scroller, scroll0: scroller?.scrollTop ?? 0, pointerY: y,
     }
     el.style.setProperty('--seq-drag-y', '0px')
-    setTravel(height + gap)
+    setSlotTops(rows.map((r) => r.rect.top))
     setOverIndex(index)
     setDraggingId(id)
   }
@@ -110,9 +138,10 @@ export default function SequenceOrderChallenge({ puzzle, onResult, tel }: Props)
       const scrolled = (d.scroller?.scrollTop ?? d.scroll0) - d.scroll0
       const dy = Math.max(d.minY, Math.min(d.maxY, d.pointerY - d.startY + scrolled))
       d.el.style.setProperty('--seq-drag-y', `${dy}px`)
-      /* שורה מפנה מקום ברגע שקצה השורה הנגררת עובר את האמצע שלה, ולכן אפשר להגיע גם לקצוות הרשימה */
+      /* שורה פנויה מפנה מקום ברגע שקצה השורה הנגררת עובר את האמצע שלה; שורות נעולות (ירוקות) מדולגות */
       const top = d.top + dy
-      const target = d.others.filter((o) => (o.before ? o.center <= top : o.center < top + d.height)).length
+      const k = d.otherFree.filter((o) => (o.before ? o.center <= top : o.center < top + d.height)).length
+      const target = d.freeSlots[k] ?? d.target
       if (target !== d.target) { d.target = target; setOverIndex(target) }
     }
     let raf = 0
@@ -142,9 +171,7 @@ export default function SequenceOrderChallenge({ puzzle, onResult, tel }: Props)
       dragRef.current = null
       /* המיקום שרואים עכשיו (כולל ההזזות) הוא נקודת המוצא של ההיצמדות */
       prevTops.current = rowTops()
-      const next = orderRef.current.filter((x) => x !== d.id)
-      next.splice(d.target, 0, d.id)
-      setOrder(next)
+      setOrder(reorderUnlocked(orderRef.current, lockedRef.current, d.id, d.target))
       setDraggingId(null)
       setOverIndex(null)
     }
@@ -175,23 +202,29 @@ export default function SequenceOrderChallenge({ puzzle, onResult, tel }: Props)
       setTimeout(() => onResult({ correct: true, score: 1 }), sweepMs)
       return
     }
-    /* הגשה שגויה — ניקוב מד הניסיונות; כישלון רק במיצוי */
+    /* הגשה חלקית/שגויה — נועלים בירוק כל פריט שכבר יושב במקום הנכון, ומנקבים מד ניסיונות */
+    const nextLocked = new Set(locked)
+    order.forEach((id, i) => { if (id === correctOrder[i]) nextLocked.add(id) })
+    const newlyLocked = nextLocked.size > locked.size
+    setLocked(nextLocked)
     const w = wrong + 1
     setWrong(w)
     setResult('wrong')
+    if (newlyLocked) sounds.chain(0)
     triggerErrorFlash()
     if (w >= maxAttempts) {
       setFinished('lose')
       setOrder([...correctOrder]) /* חשיפת הסדר הנכון — עם אותו סוויפ מדורג (לומדים ממנו) */
       setTimeout(() => onResult({ correct: false, score: 0 }), sweepMs + 250)
     } else {
-      setTimeout(() => setResult(null), 450) /* ניקוי הרעד, מאפשר ניסיון נוסף */
+      setTimeout(() => setResult(null), 450) /* ניקוי הרעד, מאפשר ניסיון נוסף על שאר הפריטים */
     }
   }
 
   const remaining = maxAttempts - wrong
 
   const hint = ORDER_HINTS[puzzle.orderType ?? ''] ?? '↕ גררו את הפריטים לרצף הנכון'
+  const previewOrder = draggingId && overIndex !== null ? reorderUnlocked(order, locked, draggingId, overIndex) : order
 
   return (
     <div className={finished ? 'mt-0' : 'mt-3'}>
@@ -219,21 +252,29 @@ export default function SequenceOrderChallenge({ puzzle, onResult, tel }: Props)
       {finished === 'lose' && (
         <p className="text-sm text-center mb-1" style={{ color: 'var(--color-wrong)' }}>נגמרו הניסיונות — זהו הסדר הנכון</p>
       )}
+      {!finished && wrong > 0 && (
+        <p className="text-xs text-center mb-2 font-bold" style={{ color: locked.size > 0 ? 'var(--color-correct-text)' : 'var(--color-wrong-text)' }}>
+          {locked.size > 0
+            ? `${locked.size} מתוך ${items.length} במקום הנכון (נעולים בירוק) — סדרו את השאר`
+            : 'עדיין לא במקום הנכון — נסו שוב'}
+        </p>
+      )}
 
-      <div ref={listRef} className={`flex flex-col ${finished ? 'gap-1' : 'gap-1.5'} ${result === 'wrong' ? 'seq-wrong' : ''}`} style={{ touchAction: 'none' }}>
+      <div ref={listRef} className={`flex flex-col ${finished ? 'gap-1' : 'gap-1.5'}`} style={{ touchAction: 'none' }}>
         {order.map((id, pos) => {
+          const isLocked = locked.has(id)
           const isDragging = draggingId === id
-          /* המקום של השורה אם יעזבו עכשיו: קובע את המספר שלה ואת ההזזה שלה */
-          const from = draggingId ? order.indexOf(draggingId) : -1
-          const over = overIndex ?? from
-          const shift = !draggingId || isDragging ? 0 : pos > from && pos <= over ? -1 : pos < from && pos >= over ? 1 : 0
-          const shownPos = isDragging ? over : pos + shift
+          const shownPos = isDragging ? (overIndex ?? pos) : previewOrder.indexOf(id)
+          const shiftPx = !draggingId || isDragging || isLocked ? 0 : (slotTops[shownPos] ?? 0) - (slotTops[pos] ?? 0)
+          const settled = !!finished || isLocked
+          const shakeRow = !finished && !isLocked && result === 'wrong'
           return (
             <div
               key={id}
               data-seq-id={id}
-              onPointerDown={(e) => { if (!finished) { e.preventDefault(); startDrag(id, e.currentTarget, e.clientY) } }}
-              className={finished ? 'seq-sweep' : ''}
+              data-seq-locked={isLocked ? 'true' : undefined}
+              onPointerDown={(e) => { if (!finished && !isLocked) { e.preventDefault(); startDrag(id, e.currentTarget, e.clientY) } }}
+              className={finished ? 'seq-sweep' : shakeRow ? 'seq-wrong' : ''}
               style={{
                 ...(finished ? { animationDelay: `${pos * 0.15}s` } : {}),
                 display: 'flex',
@@ -242,24 +283,24 @@ export default function SequenceOrderChallenge({ puzzle, onResult, tel }: Props)
                 /* קו המתאר עבה ב-1px מבעבר, ולכן הריפוד האנכי קטן ב-1px: גובה השורה לא השתנה */
                 padding: finished ? 'calc(0.2rem - 1px) 0.8rem' : 'calc(0.4rem - 1px) 0.9rem',
                 borderRadius: '0.7rem',
-                cursor: finished ? 'default' : isDragging ? 'grabbing' : 'grab',
+                cursor: settled ? 'default' : isDragging ? 'grabbing' : 'grab',
                 userSelect: 'none',
                 lineHeight: finished ? 1.2 : undefined,
                 position: 'relative',
                 zIndex: isDragging ? 2 : undefined,
-                willChange: draggingId ? 'transform' : undefined,
+                willChange: draggingId && !isLocked ? 'transform' : undefined,
                 /* שורה שאפשר לגרור = לחיצה: המתכון של כפתור (בגרסה הקטנה). בגרירה: לחוץ, בלי צל.
-                   בסיום השורות כבר לא לחיצות: הסדר הנכון ב-correct עם ✓ */
-                background: finished ? 'var(--color-correct)' : isDragging ? 'var(--color-action-pressed)' : 'var(--color-action)',
+                   פריט ירוק (במקום הנכון) ובסיום: כבר לא לחיץ, בצבע correct עם ✓ */
+                background: settled ? 'var(--color-correct)' : isDragging ? 'var(--color-action-pressed)' : 'var(--color-action)',
                 border: '2px solid var(--color-ink)',
-                boxShadow: finished || isDragging ? 'none' : '2px 2px 0 var(--color-ink)',
+                boxShadow: settled || isDragging ? 'none' : '2px 2px 0 var(--color-ink)',
                 scale: isDragging ? '1.02' : '1',
                 /* translate ולא transform לשורה הנגררת: scale חל אחרי transform ומגדיל גם את המרחק, והשורה הייתה מתרחקת מהאצבע */
-                ...(finished ? {} : isDragging ? { translate: '0 var(--seq-drag-y, 0px)' } : { transform: `translateY(${shift * travel}px)` }),
-                opacity: draggingId && !isDragging ? 0.75 : 1,
-                /* transform עם מעבר רק בזמן גרירה ורק לשורות שמפנות מקום: השורה הנגררת צמודה לאצבע, וברגע העזיבה ההיצמדות נעשית מהמיקום שנמדד */
-                transition: `background 0.15s, border 0.15s, scale 0.12s, opacity 0.15s${draggingId && !isDragging ? ', transform 0.18s cubic-bezier(.2,.8,.2,1)' : ''}`,
-                color: finished ? 'var(--color-surface)' : 'var(--color-ink)',
+                ...(finished || isLocked ? {} : isDragging ? { translate: '0 var(--seq-drag-y, 0px)' } : { transform: `translateY(${shiftPx}px)` }),
+                opacity: draggingId && !isDragging && !isLocked ? 0.75 : 1,
+                /* transform עם מעבר רק בזמן גרירה ורק לשורות פנויות שמפנות מקום: השורה הנגררת צמודה לאצבע, וברגע העזיבה ההיצמדות נעשית מהמיקום שנמדד */
+                transition: `background 0.15s, border 0.15s, scale 0.12s, opacity 0.15s${draggingId && !isDragging && !isLocked ? ', transform 0.18s cubic-bezier(.2,.8,.2,1)' : ''}`,
+                color: settled ? 'var(--color-surface)' : 'var(--color-ink)',
               }}
             >
               {/* מספר המיקום הנוכחי */}
@@ -274,8 +315,8 @@ export default function SequenceOrderChallenge({ puzzle, onResult, tel }: Props)
                 {shownPos + 1}
               </span>
               <span className="flex-1 text-start"><MathText text={textById.get(id) ?? id} /></span>
-              {!finished && <span style={{ opacity: 0.6, fontSize: '1.1rem' }} title="גררו">⣿</span>}
-              {finished && <span aria-hidden style={{ fontWeight: 700 }}>✓</span>}
+              {!settled && <span style={{ opacity: 0.6, fontSize: '1.1rem' }} title="גררו">⣿</span>}
+              {settled && <span aria-hidden style={{ fontWeight: 700 }} title={isLocked && !finished ? 'במקום הנכון' : undefined}>✓</span>}
             </div>
           )
         })}

@@ -13,7 +13,7 @@ describe('קובץ הטוקנים — ערכי הפלטה כפי שהוגדרו'
     ['--color-crystal-cyan-top', '#ffffff'], ['--color-crystal-cyan-mid', '#8fd0f7'], ['--color-crystal-cyan-bottom', '#3ab0f2'],
     ['--color-crystal-pulse', '#ffe2cf'], ['--color-crystal-full-top', '#ffffff'], ['--color-crystal-full-mid', '#ffd2ba'], ['--color-crystal-full-bottom', '#ff9a6e'],
     ['--color-ink', '#1e1830'], ['--color-surface', '#ffffff'], ['--color-muted', '#4f4866'], ['--color-wrong', '#d7263d'],
-    ['--subject-math', '#e9b949'], ['--subject-arabic', '#1f6f6a'], ['--subject-french', '#2a3f7a'], ['--subject-other', '#9a9a9a'],
+    ['--subject-math', '#3b404a'], ['--subject-arabic', '#4fa36a'], ['--subject-french', '#233466'], ['--subject-computers', '#0f766e'], ['--subject-other', '#e9b949'],
   ])('%s = %s', (name, hex) => {
     expect(T[name]).toBe(hex)
   })

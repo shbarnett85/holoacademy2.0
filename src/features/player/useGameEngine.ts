@@ -116,6 +116,7 @@ export interface GameScene {
   title: string
   narrative?: string
   imageUrl?: string
+  audioUrl?: string
   /* הבעת הפנים של ד"ר הולו בסצנה (לשימוש יצירת התמונה בלבד; לא מוצג לתלמיד) */
   drHoloExpression?: string
   drHoloDialog?: string
@@ -131,9 +132,12 @@ export interface EndingScene {
   title: string
   narrative: string
   drHoloDialog?: string
+  /* מוסר השכל / משפט מסכם מעורר מחשבה — מוצג במסך הסיום הסגור (3 גבישים ומעלה) */
+  takeaway?: string
   /* תמונת סיום ייעודית (שונה מסצנת הפתיחה) + הבעת הדוקטור התואמת לסוג הסיום */
   imagePrompt?: string
   imageUrl?: string
+  audioUrl?: string
   drHoloExpression?: string
 }
 

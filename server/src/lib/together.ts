@@ -29,10 +29,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 const BASE_NEGATIVE = 'text, letters, words, captions, watermark, signature'
 
-/* תוספת ל-negative בהדמיות היסטוריות — מונע הריסות מודרניות */
+/* תוספת ל-negative בהדמיות היסטוריות — מונע הריסות, סדקים, שברים וחורים מודרניים */
 export const HISTORICAL_NEGATIVE =
   'ruins, crumbling, weathered stone, eroded, broken columns, modern city, tourists, cars, power lines, scaffolding, ' +
-  'roofless, missing roof, open-air ruins, partial structure, collapsed roof, broken pediment, incomplete building, exposed interior'
+  'roofless, missing roof, open-air ruins, partial structure, collapsed roof, broken pediment, incomplete building, exposed interior, ' +
+  'cracks, cracked, fissures, fractures, shattered, holes, broken wall, broken glass, damaged ceiling, peeling plaster, chipped stone, decay'
 
 /* יצירת תמונה — מחזירה base64. retry אוטומטי על 429 (rate limit) */
 export async function generateImage(

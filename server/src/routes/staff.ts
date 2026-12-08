@@ -3,6 +3,7 @@ import type { Request } from 'express'
 import { z } from 'zod'
 import { supabaseAdmin } from '../lib/supabase.js'
 import { AppError } from '../middleware/errors.js'
+import { hashPin, isHashedPin } from '../lib/pinHash.js'
 import { hasCanShare } from '../lib/activeColumn.js'
 import { requireStaff, isDemoGuest, isOrgAdminRole } from '../middleware/staffAuth.js'
 import { demoClassesV2, demoRosterV2 } from '../lib/analyticsV2/demoRoster.js'
@@ -666,7 +667,8 @@ staffRouter.get('/students', async (req, res, next) => {
           classId: classId,
           class: (withGrade ? c?.grade_label : null) ?? c?.name ?? '',
           classCode: c?.url_code ?? '',
-          secret: u.pin ?? null,
+          /* לעולם לא חושפים hash גולמי לממשק; PIN גלוי ישן עדיין מוצג עד שישודרג, ואיפוס מחזיר PIN חדש חד-פעמית */
+          secret: u.pin && !isHashedPin(u.pin) ? u.pin : null,
           isActive: u.is_active !== false,
           isFictitious: u.is_fictitious === true,
           lastActive: null as string | null,
@@ -720,11 +722,11 @@ staffRouter.get('/classes/:id/students', async (req, res, next) => {
   }
 })
 
-/* יצירת תלמיד בודד ברשומת users + class_members; מחזיר PIN */
+/* יצירת תלמיד בודד ברשומת users + class_members; שומר PIN מגובב ב-DB ומחזיר PIN גלוי פעם אחת למורה */
 async function createStudent(name: string, schoolId: string | null, classId: string): Promise<{ id: string; name: string; pin: string }> {
   const pin = rndPin()
   const withActive = await hasIsActive('users')
-  const payload: Record<string, unknown> = { name, role: 'student', pin, school_id: schoolId }
+  const payload: Record<string, unknown> = { name, role: 'student', pin: hashPin(pin), school_id: schoolId }
   if (withActive) payload.is_active = true
   const { data: student, error } = await supabaseAdmin.from('users').insert(payload).select('id, name').single()
   if (error || !student) throw new AppError(500, 'יצירת התלמיד נכשלה: ' + (error?.message ?? ''))
@@ -790,7 +792,7 @@ staffRouter.post('/students/:id/reset-pin', async (req, res, next) => {
   try {
     await assertStudentAccess(req, req.params.id)
     const pin = rndPin()
-    const { error } = await supabaseAdmin.from('users').update({ pin }).eq('id', req.params.id)
+    const { error } = await supabaseAdmin.from('users').update({ pin: hashPin(pin) }).eq('id', req.params.id)
     if (error) throw new AppError(500, 'שגיאה באיפוס PIN: ' + error.message)
     res.json({ ok: true, pin })
   } catch (err) {

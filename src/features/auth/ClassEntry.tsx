@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import PinScreen from './PinScreen'
 import EntryShell, { EntryLogo } from '../../shared/ui/EntryShell'
 import WelcomeBurst from '../../shared/ui/WelcomeBurst'
 import EntryClose from '../../shared/ui/EntryClose'
 import { useScreenSwap } from '../player/lab/useScreenSwap'
 import { panelStudent } from '../../styles/ui'
+import { saveStudentSession } from '../../shared/lib/studentSession'
 
 /* שוליים סביב החלון: מקום לצל הקשיח (6px ימינה ולמטה) בתוך המסגרת הגוללת של EntryShell */
 const PANEL_MARGIN = '2px 8px 8px 2px'
@@ -24,8 +25,12 @@ interface ClassInfo {
 /* כניסת תלמיד — שלב 1: בחירת תלמיד | שלב 2: הזנת PIN. עיצוב Claude Design, לוגיקה נשמרת. */
 export default function ClassEntry() {
   const { urlCode } = useParams<{ urlCode: string }>()
+  const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const swap = useScreenSwap()
+  /* חזרה ישירה לשיעור (למשל תלמיד שפתח קישור וואטסאפ /play/:id והתחבר לכיתה) */
+  const rawNext = searchParams.get('next') ?? ''
+  const afterLoginPath = rawNext.startsWith('/play/') ? rawNext : '/student'
 
   const [info, setInfo] = useState<ClassInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -46,18 +51,17 @@ export default function ClassEntry() {
   }, [urlCode])
 
   const [welcome, setWelcome] = useState<string | null>(null)
-  /* בהצלחה — שמירת token ומעבר למסך התלמיד */
+  /* בהצלחה — שמירת token (חוצה-לשוניות) ומעבר למסך התלמיד או חזרה ישירה לשיעור */
   function handleLoginSuccess(token: string, student: Student) {
-    sessionStorage.setItem('holo_token', token)
-    sessionStorage.setItem('holo_student_name', student.name)
+    saveStudentSession(token, student.name)
     setWelcome(student.name)
   }
 
-  /* אחרי כניסה מוצלחת: אותה אנימציית "ברוכים הבאים" של כניסת הצוות (לבקשת המשתמש), ואז הבית של התלמיד */
+  /* אחרי כניסה מוצלחת: אותה אנימציית "ברוכים הבאים" של כניסת הצוות (לבקשת המשתמש), ואז הבית של התלמיד או השיעור */
   if (welcome !== null) {
     return (
-      <EntryShell>
-        <WelcomeBurst name={welcome} role="student" onDone={() => { if (!swap('/student')) navigate('/student') }} />
+      <EntryShell bare>
+        <WelcomeBurst name={welcome} role="student" onDone={() => { if (!swap(afterLoginPath)) navigate(afterLoginPath) }} />
       </EntryShell>
     )
   }

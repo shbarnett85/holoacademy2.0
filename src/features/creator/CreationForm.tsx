@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiFetch } from '../../shared/lib/api'
+import { prepareSourceUpload } from './sourceUpload'
 import { BILLING_TEXT } from '../../shared/lib/billing'
 import { playSound } from '../../shared/lib/sound'
-import { SUBJECTS, subjectName } from '../../shared/lib/subjects'
+import { MAX_LESSON_SUBJECTS, SUBJECTS, subjectName, subjectTagColors } from '../../shared/lib/subjects'
 import { ART_STYLES, PUZZLE_TYPES, useCreatorStore } from './creatorStore'
 import HoloIcon, { type HoloIconName } from '../../shared/ui/HoloIcon'
 import GeneratingScreen from './GeneratingScreen'
@@ -124,6 +125,52 @@ function Studio() {
     }
   }
 
+  /* חילוץ תוכן לימודי מקובץ PDF או צילום דף ספר לימוד (Gemini Multimodal) */
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const [importingFile, setImportingFile] = useState(false)
+  const [importNote, setImportNote] = useState<string | null>(null)
+  const [importError, setImportError] = useState<string | null>(null)
+
+  async function handleSourceFile(file: File | undefined) {
+    if (!file || importingFile) return
+    setImportingFile(true)
+    setImportError(null)
+    setImportNote(null)
+    setEnhanceError(null)
+    try {
+      const prepared = await prepareSourceUpload(file)
+      const res = await apiFetch('/api/ai/extract-source', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...prepared, writingLevel: s.writingLevel }),
+      })
+      const body = (await res.json().catch(() => null)) as {
+        title?: string
+        subjectCode?: string | null
+        curriculum?: string
+        objectives?: string[]
+        error?: string
+      } | null
+      if (!res.ok || !body) throw new Error(body?.error ?? 'חילוץ הקובץ נכשל, נסו שוב')
+      const patch: Partial<typeof s> = {}
+      if (body.curriculum) patch.curriculum = body.curriculum
+      if (!s.title.trim() && body.title) patch.title = body.title
+      if (s.objectives.length === 0 && Array.isArray(body.objectives) && body.objectives.length > 0) {
+        patch.objectives = body.objectives
+      }
+      s.set(patch)
+      if (s.subjects.length === 0 && body.subjectCode && SUBJECTS.some((sub) => sub.code === body.subjectCode)) {
+        s.toggleSubject(body.subjectCode)
+      }
+      setImportNote(`חולץ מתוך "${file.name}" — אפשר לערוך לפני היצירה`)
+    } catch (e) {
+      setImportError(e instanceof Error && e.message ? e.message : 'קריאת הקובץ נכשלה — נסו שוב')
+    } finally {
+      setImportingFile(false)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+    }
+  }
+
   /* חילוץ יעדי למידה מהנושא + תוכן הלימוד (haiku) */
   const [extractingObj, setExtractingObj] = useState(false)
   const [objError, setObjError] = useState<string | null>(null)
@@ -160,23 +207,26 @@ function Studio() {
   const col: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 18, minWidth: 0 }
 
   return (
-    <div className="cf holo-page-enter" dir="rtl" style={{ position: 'relative', minHeight: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-display)', background: 'var(--page-background)' }}>
+    <div className="cf holo-page-enter" dir="rtl" style={{ position: 'relative', minHeight: '100vh', overflowX: 'clip', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-display)', background: 'var(--page-background)' }}>
       <style>{`@keyframes cf-spin { to { transform: rotate(360deg); } }
         /* הכפתורים באולפן נשארים בגופן התצוגה של המסך (המחלקה holo-button קובעת Heebo) */
         .cf .holo-button { font-family: inherit; }
+        /* כל עמודה ממלאת לפחות את גובה המסך, אך כשהעמודה של החידות גדלה מעבר לו — רק היא גדלה (align-items: flex-start) */
+        .cf-col { min-height: calc(100vh - 106px); }
+        @media (max-width: 1120px) { .cf-col { min-height: auto; } }
         select.cf-in option { background: var(--color-surface); color: var(--color-ink); }
         select.cf-in option:checked { background: var(--color-machine-tint); color: var(--color-ink); }`}</style>
 
       <StudioTopBar active="create" />
 
-      {/* ===== גוף — 3 עמודות הנפרסות עד תחתית הדף (נערמות במסכים צרים) ===== */}
-      <div data-studio-content className="holo-tab-enter" style={{ position: 'relative', zIndex: 2, flex: 1, minHeight: 0, display: 'flex', gap: 18, padding: '12px 30px 26px', flexWrap: 'wrap', alignItems: 'stretch' }}>
+      {/* ===== גוף — 3 עמודות עצמאיות בגובהן (גדילה של חידות לא מותחת את התאמות ולא מזיזה את כפתור "צור שיעור") ===== */}
+      <div data-studio-content className="holo-tab-enter" style={{ position: 'relative', zIndex: 2, flex: 1, minHeight: 0, display: 'flex', gap: 18, padding: '12px 30px 26px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
 
         {/* חידות (ימין ב-RTL) */}
-        <div style={{ ...col, flex: '1 1 320px' }}>
+        <div className="cf-col" style={{ ...col, flex: '1 1 320px' }}>
           <div style={{ ...glass, padding: 22, display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
             <Tooltip text={TT.panelPuzzles} block><PanelHead icon={ICON.grid} title="חידות" kicker={activePuzzles + ' פעילות'} /></Tooltip>
-            <div className="cf-scroll" style={{ display: 'flex', flexDirection: 'column', gap: 8, overflowY: 'auto', flex: 1, minHeight: 0, paddingLeft: 4, paddingRight: 4, paddingBottom: 4 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingLeft: 4, paddingRight: 4, paddingBottom: 4 }}>
               {PUZZLE_TYPES.map((p) => {
                 const on = !!s.puzzleTypes[p.key]
                 return (
@@ -199,9 +249,6 @@ function Studio() {
                           )
                         })}
                       </div></Tooltip>
-                    )}
-                    {p.key === 'itemUsage' && on && (
-                      <p style={{ fontSize: 11.5, marginTop: 6, paddingRight: 12, color: 'var(--color-muted)' }}><BrandIcon name="key" size={12} style={{ marginLeft: 4 }} />ייווצרו {s.puzzleCounts.itemUsage ?? 1} מפתחות ו-{s.puzzleCounts.itemUsage ?? 1} שערים נעולים</p>
                     )}
                   </div>
                 )
@@ -239,8 +286,8 @@ function Studio() {
           </div>
         </div>
 
-        {/* מרכז — סיכום → חלון תוכן → צור הדמיה */}
-        <div style={{ ...col, flex: '2 1 440px' }}>
+        {/* מרכז — סיכום → חלון תוכן → צור שיעור */}
+        <div className="cf-col" style={{ ...col, flex: '2 1 440px' }}>
           {s.status === 'error' && (
             <div style={{ ...glass, padding: '16px 20px', background: 'var(--color-wrong-tint)', textAlign: 'center' }}>
               <p style={{ color: 'var(--color-ink)' }}>{s.error}</p>
@@ -263,48 +310,108 @@ function Studio() {
             <div style={{ textAlign: 'center', minWidth: 0 }}>
               <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--color-machine-deep)', lineHeight: 1.1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.title || 'נושא השיעור'}</div>
               <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
-                {s.subject && <span style={chip}>{subjectName(s.subject)}</span>}
+                {(s.subjects.length > 0 ? s.subjects : s.subject ? [s.subject] : []).map((code) => (
+                  <span key={code} style={chip}>{subjectName(code)}</span>
+                ))}
                 <span style={chip}>{simLabel}</span>
                 <span style={chip}>{s.questLength} סצנות</span>
                 <span style={chip}>{activePuzzles} סוגי חידות</span>
                 <span style={chip}>שכבת {gradeLabel(s.writingLevel)}</span>
                 <span style={chip}>{artLabel}</span>
-                {s.includeDrHolo && <span style={chip}>ד״ר הולו</span>}
+                {s.puzzleTypes.itemUsage && <span style={chip}>מפתחות ודלתות ({s.puzzleCounts.itemUsage ?? 1})</span>}
               </div>
             </div>
           </div>
 
           {/* חלון תוכן — גדל למילוי הגובה; הכפתור שמתחתיו עושה את עמודת המרכז קצרה יותר */}
           <div style={{ ...glass, padding: 24, display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-            <div style={{ display: 'flex', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
-              <div style={{ flex: '1 1 220px', minWidth: 180 }}>
-                <label style={fieldLabel}>נושא השיעור</label>
-                <Tooltip text={TT.title} block>
-                  {/* שינוי הנושא מנקה את תוכן הלימוד — כדי שתוכן (מועשר) על נושא ישן לא יישאר ויבלבל */}
-                  <input className="cf-in" style={inputBase} maxLength={LESSON_TITLE_MAX} value={s.title} onChange={(e) => s.set({ title: e.target.value, curriculum: '', focusedMisconceptionId: null, focusedNote: null })} placeholder="למשל: מסע אל מערכת השמש" />
-                </Tooltip>
+            <div style={{ marginBottom: 16 }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+                <label style={{ ...fieldLabel, margin: 0 }}>
+                  מקצועות <span style={{ color: 'var(--color-wrong)' }} aria-hidden>*</span>{' '}
+                  <span style={{ fontWeight: 400, color: 'var(--color-muted)', fontSize: 11 }}>(אפשר לבחור יותר ממקצוע אחד — עד {MAX_LESSON_SUBJECTS})</span>
+                </label>
+                {s.subjects.length > 0 && (
+                  <span style={{ fontSize: 11, color: 'var(--color-muted)', whiteSpace: 'nowrap' }}>
+                    {s.subjects.length === 1 ? 'מקצוע 1 נבחר' : `${s.subjects.length} מקצועות נבחרו`}
+                  </span>
+                )}
               </div>
-              <div style={{ flex: '0 0 170px', position: 'relative' }}>
-                <label style={fieldLabel}>מקצוע <span style={{ color: 'var(--color-wrong)' }} aria-hidden>*</span></label>
-                <Tooltip text={TT.subject} block>
-                <select className="cf-in" value={s.subject} required aria-required="true" onChange={(e) => s.set({ subject: e.target.value })}
-                  style={{ ...inputBase, appearance: 'none', WebkitAppearance: 'none', cursor: 'pointer', paddingLeft: 28, color: s.subject ? 'var(--color-ink)' : 'var(--color-muted)' }}>
-                  <option value="">בחרו מקצוע…</option>
-                  {SUBJECTS.map((sub) => <option key={sub.code} value={sub.code}>{sub.nameHe}</option>)}
-                </select>
-                </Tooltip>
-                <div style={{ position: 'absolute', left: 11, bottom: 12, pointerEvents: 'none', color: 'var(--color-ink)', fontSize: 10 }}>▾</div>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-              <label style={{ ...fieldLabel, margin: 0 }}>תוכן הלימוד <span style={{ fontWeight: 400, color: 'var(--color-muted)', fontSize: 11 }}>(אופציונלי)</span></label>
-              <Tooltip text={TT.enhance}>
-              <button type="button" className="holo-button holo-button--staff holo-button--sm" onClick={enhanceContent} disabled={enhancing} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 12px', fontSize: 12, fontWeight: 600 }}>
-                {enhancing ? <><span style={{ display: 'inline-flex', animation: 'cf-spin .8s linear infinite' }}><BrandIcon name="refresh" size={13} /></span> משפר…</> : <>שפר עם AI <BrandIcon name="spark" size={13} /></>}
-              </button>
+              <Tooltip text={TT.subject} block>
+                <div role="group" aria-label="בחירת מקצועות לשיעור" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 6 }}>
+                  {SUBJECTS.map((sub) => {
+                    const on = s.subjects.includes(sub.code)
+                    const tag = subjectTagColors(sub.code)
+                    const atLimit = !on && s.subjects.length >= MAX_LESSON_SUBJECTS
+                    return (
+                      <button
+                        key={sub.code}
+                        type="button"
+                        aria-pressed={on}
+                        disabled={atLimit}
+                        onClick={() => s.toggleSubject(sub.code)}
+                        className="holo-button holo-button--staff holo-button--sm holo-button--subject"
+                        style={{
+                          padding: '4px 10px',
+                          fontSize: 12.5,
+                          fontWeight: 700,
+                          opacity: atLimit ? 0.45 : 1,
+                          ['--btn-fill' as string]: tag.bg,
+                          ['--btn-ink' as string]: tag.fg,
+                        }}
+                      >
+                        <span className="holo-subject-dot" aria-hidden="true" />
+                        {sub.nameHe}
+                      </button>
+                    )
+                  })}
+                </div>
               </Tooltip>
             </div>
+            <div style={{ marginBottom: 14 }}>
+              <label style={fieldLabel}>נושא השיעור</label>
+              <Tooltip text={TT.title} block>
+                {/* שינוי הנושא מנקה את תוכן הלימוד — כדי שתוכן (מועשר) על נושא ישן לא יישאר ויבלבל */}
+                <input className="cf-in" style={inputBase} maxLength={LESSON_TITLE_MAX} value={s.title} onChange={(e) => s.set({ title: e.target.value, curriculum: '', focusedMisconceptionId: null, focusedNote: null })} placeholder="למשל: מסע אל מערכת השמש" />
+              </Tooltip>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+              <label style={{ ...fieldLabel, margin: 0 }}>תוכן הלימוד <span style={{ fontWeight: 400, color: 'var(--color-muted)', fontSize: 11 }}>(אופציונלי)</span></label>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/pdf,image/jpeg,image/png,image/webp"
+                  onChange={(e) => { void handleSourceFile(e.target.files?.[0]) }}
+                  style={{ display: 'none' }}
+                />
+                <Tooltip text="העלו PDF או צילום דף ספר לימוד — המערכת תחלץ ממנו אוטומטית נושא, תוכן ויעדי למידה">
+                  <button
+                    type="button"
+                    className="holo-button holo-button--staff holo-button--sm"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={importingFile}
+                    style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 11px', fontSize: 12, fontWeight: 600 }}
+                  >
+                    {importingFile
+                      ? <><span style={{ display: 'inline-flex', animation: 'cf-spin .8s linear infinite' }}><BrandIcon name="refresh" size={13} /></span> קורא קובץ…</>
+                      : <>📄 PDF / צילום ספר</>}
+                  </button>
+                </Tooltip>
+                <Tooltip text={TT.enhance}>
+                <button type="button" className="holo-button holo-button--staff holo-button--sm" onClick={enhanceContent} disabled={enhancing} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 12px', fontSize: 12, fontWeight: 600 }}>
+                  {enhancing ? <><span style={{ display: 'inline-flex', animation: 'cf-spin .8s linear infinite' }}><BrandIcon name="refresh" size={13} /></span> משפר…</> : <>שפר עם AI <BrandIcon name="spark" size={13} /></>}
+                </button>
+                </Tooltip>
+              </div>
+            </div>
+            {importNote && (
+              <p style={{ margin: '0 0 8px', fontSize: 12.5, fontWeight: 600, color: 'var(--color-right-deep)', background: 'var(--color-right-tint)', padding: '6px 10px', borderRadius: 8 }}>
+                ✓ {importNote}
+              </p>
+            )}
+            {importError && <p style={{ ...errorNote, marginBottom: 8 }}><BrandIcon name="alert" size={13} style={{ marginLeft: 4 }} />{importError}</p>}
             <Tooltip text={TT.curriculum} block>
               <textarea className="cf-in" style={{ ...inputBase, marginBottom: 14, lineHeight: 1.55, minHeight: 110, flex: 1, resize: 'vertical' }} maxLength={LESSON_CONTENT_MAX} value={s.curriculum} onChange={(e) => s.set({ curriculum: e.target.value })} placeholder="תארו את חומר הלימוד: נושאים, מושגים, עובדות חשובות…" />
             </Tooltip>
@@ -332,7 +439,7 @@ function Studio() {
             )}
 
             {/* יעדי למידה — כל אתגר יתויג ביעד שהוא בוחן; מזין את דיווח השליטה באנליטיקה */}
-            <div style={{ marginBottom: 14 }}>
+            <div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
                 <Tooltip text={TT.objectives}><label style={{ ...fieldLabel, margin: 0, display: 'inline-flex', alignItems: 'center', gap: 5 }}><BrandIcon name="target" size={14} style={{ color: 'var(--color-machine-deep)' }} /> יעדי למידה <span style={{ fontWeight: 400, color: 'var(--color-muted)', fontSize: 11 }}>(אופציונלי · מפעיל דיווח שליטה)</span></label></Tooltip>
                 <Tooltip text={TT.extract}><button type="button" className="holo-button holo-button--staff holo-button--sm" onClick={extractObjectives} disabled={extractingObj} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 12px', fontSize: 12, fontWeight: 600 }}>
@@ -361,17 +468,6 @@ function Studio() {
                 <button type="button" className="holo-button holo-button--staff holo-button--sm" onClick={() => s.set({ objectives: [...s.objectives, ''] })} style={{ fontSize: 12.5 }}>+ הוסף יעד</button>
               )}
             </div>
-
-            <Tooltip text={TT.length} block>
-            <div style={{ paddingTop: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 9 }}>
-                <label style={{ ...fieldLabel, margin: 0 }}>אורך השיעור</label>
-                <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--color-ink)' }}>{s.questLength} סצנות</span>
-              </div>
-              <NeonSlider value={s.questLength} min={4} max={15} onChange={(n) => s.set({ questLength: n })} />
-              <div style={{ ...micro, fontSize: 9.5, color: 'var(--color-muted)', marginTop: 9 }}>4 — 15 סצנות</div>
-            </div>
-            </Tooltip>
           </div>
 
           {/* כפתור יצירה */}
@@ -389,9 +485,20 @@ function Studio() {
         </div>
 
         {/* התאמות (שמאל ב-RTL) */}
-        <div style={{ ...col, flex: '1 1 320px' }}>
+        <div className="cf-col" style={{ ...col, flex: '1 1 320px' }}>
           <div style={{ ...glass, padding: 22, display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
             <Tooltip text={TT.panelTuning} block><PanelHead icon={ICON.sliders} title="התאמות" kicker="TUNING" /></Tooltip>
+            <Tooltip text={TT.length} block>
+            <div style={{ marginBottom: 16 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 7 }}>
+                <label style={{ ...fieldLabel, margin: 0 }}>אורך השיעור</label>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--color-ink)' }}>{s.questLength} סצנות</span>
+              </div>
+              <NeonSlider value={s.questLength} min={4} max={15} onChange={(n) => s.set({ questLength: n })} />
+              <div style={{ ...micro, fontSize: 9.5, color: 'var(--color-muted)', marginTop: 7 }}>4 — 15 סצנות</div>
+            </div>
+            </Tooltip>
+
             {/* שכבת גיל (שולט) — סליידר גרירה בשמות שכבה (גן→י"ג, רמות 4-17). מזיז את
                 קושי החידות לאותה שכבה אוטומטית (הצמדה-מחדש בכל הזזה; מוחק עקיפה ידנית). */}
             <Tooltip text={TT.ageLevel} block>
@@ -418,7 +525,7 @@ function Studio() {
             </Tooltip>
 
             <label style={fieldLabel}>סוג השיעור</label>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 9, marginBottom: 20 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 9, marginBottom: 10 }}>
               {SIM_TYPES.map((t) => {
                 const on = s.questType === t.key
                 return (
@@ -433,13 +540,39 @@ function Studio() {
               })}
             </div>
 
-            <Tooltip text={TT.drHolo} block>
-            <div style={{ ...panelInner, display: 'flex', alignItems: 'center', gap: 10, padding: '12px 13px', borderRadius: 12, marginBottom: 20, color: s.includeDrHolo ? 'var(--color-ink)' : 'var(--color-muted)' }}>
-              <HoloIcon name="drholo" size={24} />
-              <span style={{ flex: 1, fontSize: 13.5, fontWeight: 600, color: 'var(--color-ink)' }}>ד״ר הולו <span style={{ color: 'var(--color-muted)', fontWeight: 400 }}>· דמות מנחה</span></span>
-              <Toggle on={s.includeDrHolo} onClick={() => s.set({ includeDrHolo: !s.includeDrHolo })} />
+            {/* מפתחות ודלתות — מבנה התקדמות של השיעור (איסוף מפתחות ופתיחת דלתות נעולות), חלק מ"סוג השיעור" */}
+            <div style={{ marginBottom: 20 }}>
+              <div style={{ ...panelInner, padding: '11px 13px', borderRadius: 12 }}>
+                <Tooltip text={TT_PUZZLE.itemUsage} block>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <BrandIcon name="key" size={18} style={{ color: 'var(--color-machine-deep)', flexShrink: 0 }} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--color-ink)' }}>מפתחות ודלתות</div>
+                      <div style={{ fontSize: 11, color: 'var(--color-muted)' }}>איסוף מפתחות לפתיחת שערים נעולים</div>
+                    </div>
+                    <Toggle on={!!s.puzzleTypes.itemUsage} onClick={() => s.togglePuzzle('itemUsage')} />
+                  </div>
+                </Tooltip>
+                {s.puzzleTypes.itemUsage && (
+                  <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--color-line)' }}>
+                    <Tooltip text={TT.puzzleCount} block>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-end' }}>
+                        <span style={{ fontSize: 11.5, color: 'var(--color-muted)', marginLeft: 'auto' }}>כמות זוגות:</span>
+                        {[1, 2, 3, 4, 5].map((n) => {
+                          const sel = (s.puzzleCounts.itemUsage ?? 1) === n
+                          return (
+                            <button key={n} type="button" className={'holo-button holo-button--staff holo-button--sm' + (sel ? ' is-selected' : '')} onClick={() => s.setPuzzleCount('itemUsage', n)} style={{ width: 28, height: 28, padding: 0, borderRadius: 8, fontSize: 12.5, fontWeight: 700, fontFamily: 'var(--font-mono)' }}>{n}</button>
+                          )
+                        })}
+                      </div>
+                    </Tooltip>
+                    <p style={{ fontSize: 11.5, margin: '6px 0 0', color: 'var(--color-muted)' }}>
+                      ייווצרו {s.puzzleCounts.itemUsage ?? 1} מפתחות ו-{s.puzzleCounts.itemUsage ?? 1} דלתות נעולות
+                    </p>
+                  </div>
+                )}
+              </div>
             </div>
-            </Tooltip>
 
             <label style={fieldLabel}>סגנון אמנותי</label>
             {/* תצוגה מקדימה: אותו נושא (ד"ר הולו במעבדה) בכל ששת הסגנונות — ההשוואה
@@ -473,10 +606,21 @@ function Studio() {
 
 export default function CreationForm() {
   const status = useCreatorStore((st) => st.status)
+  const genStage = useCreatorStore((st) => st.genStage)
+  const imageProgress = useCreatorStore((st) => st.imageProgress)
   const title = useCreatorStore((st) => st.title)
   const result = useCreatorStore((st) => st.result)
 
-  if (status === 'generating') return <GeneratingScreen title={title} onCancel={useCreatorStore.getState().cancelGeneration} />
+  if (status === 'generating') {
+    return (
+      <GeneratingScreen
+        title={title}
+        stage={genStage}
+        imageProgress={imageProgress}
+        onCancel={useCreatorStore.getState().cancelGeneration}
+      />
+    )
+  }
   if (status === 'done' && result) return <QuestPreview />
   return <Studio />
 }

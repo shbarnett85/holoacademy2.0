@@ -1,7 +1,7 @@
 import { supabaseAdmin } from './supabase.js'
 import { hasSubjects } from './activeColumn.js'
 import { ProbeUnavailableError, isSchemaMissingError } from './schemaErrors.js'
-import { SUBJECTS, legacySubjectToCode } from '../../../src/shared/lib/subjects.js'
+import { OTHER_SUBJECT_CODE, OTHER_SUBJECT_LABEL, SUBJECTS, legacySubjectToCode } from '../../../src/shared/lib/subjects.js'
 
 /* ── מקצועות בצד השרת: טבלת `subjects` היא מקור האמת למזהים (uuid);
    הקוד (code) והשמות מגיעים מ-src/shared/lib/subjects.ts (מקור יחיד גם לקליינט). ── */
@@ -61,18 +61,20 @@ export async function subjectByLegacyName(name: string | null | undefined): Prom
 }
 
 /* פלט מקצוע לממשק: לפי subject_id; לפני המיגרציה — לפי המחרוזת ההיסטורית דרך אותו מיפוי מפורש.
-   הדמיה בלי subject_id (גם אם יש טקסט לא מוכר) → null = "לא סווג". */
+   שיעור בלי subject_id ממופה אוטומטית אל "אחר/שונה" (אין יותר "לא סווג").
+   אם יש subject_id אבל טעינת טבלת המקצועות נכשלה זמנית — מחזיר null (או זורק 503 ב-strict). */
 export async function questSubjectOut(row: { subject?: string | null; subject_id?: string | null }, opts: SubjectLookupOpts = {}): Promise<{ subject: string | null; subjectCode: string | null }> {
   if (row.subject_id) {
     const s = await subjectById(row.subject_id, opts)
     if (s) return { subject: s.nameHe, subjectCode: s.code }
+    return { subject: null, subjectCode: null }
   }
   if (row.subject_id === undefined && row.subject) {
     /* עמודת subject_id עדיין לא נשלפה/קיימת */
     const code = legacySubjectToCode(row.subject)
-    if (code) return { subject: SUBJECTS.find((s) => s.code === code)!.nameHe, subjectCode: code }
+    return { subject: SUBJECTS.find((s) => s.code === code)!.nameHe, subjectCode: code }
   }
-  return { subject: null, subjectCode: null }
+  return { subject: OTHER_SUBJECT_LABEL, subjectCode: OTHER_SUBJECT_CODE }
 }
 
 /* שדות המקצוע של הדמיה קיימת — להעתקה/ירושה (הדמיית חזרה, עותק מהספרייה). רק עמודות שקיימות. */

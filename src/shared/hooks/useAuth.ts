@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { clearStudentSession, getStudentToken } from '../lib/studentSession'
 
 interface AuthUser {
   userId: string
@@ -22,13 +23,12 @@ function decodeToken(token: string): AuthUser | null {
 }
 
 export function useAuth() {
-  const [token, setToken] = useState(() => sessionStorage.getItem('holo_token'))
+  const [token, setToken] = useState(() => getStudentToken())
 
   const user = token ? decodeToken(token) : null
 
   const logout = useCallback(() => {
-    sessionStorage.removeItem('holo_token')
-    sessionStorage.removeItem('holo_student_name')
+    clearStudentSession()
     setToken(null)
   }, [])
 

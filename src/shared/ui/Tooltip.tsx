@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 /* ── Tooltip עצמאי משותף ──────────────────────────────────────────────────────
@@ -10,7 +10,7 @@ import { createPortal } from 'react-dom'
 const SHOW_DELAY = 350
 const MAX_W = 270
 
-export default function Tooltip({ text, block, children }: { text?: string; block?: boolean; children: ReactNode }) {
+export default function Tooltip({ text, block, style, children }: { text?: string; block?: boolean; style?: CSSProperties; children: ReactNode }) {
   const [shown, setShown] = useState(false)
   const [pos, setPos] = useState<{ x: number; y: number; above: boolean } | null>(null)
   const anchor = useRef<HTMLSpanElement>(null)
@@ -43,7 +43,7 @@ export default function Tooltip({ text, block, children }: { text?: string; bloc
       ref={anchor}
       onMouseEnter={open} onMouseLeave={close} onFocus={open} onBlur={close}
       aria-describedby={shown && text ? id : undefined}
-      style={{ display: block ? 'block' : 'inline-flex' }}
+      style={{ display: block ? 'block' : 'inline-flex', ...style }}
     >
       {children}
       {shown && text && createPortal(

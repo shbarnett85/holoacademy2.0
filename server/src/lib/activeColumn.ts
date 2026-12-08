@@ -219,3 +219,8 @@ export async function hasMisconceptionLinks(): Promise<boolean> {
 export async function hasMoralChoices(): Promise<boolean> {
   return check('__moral_choices', () => supabaseAdmin.from('moral_choices').select('id').limit(1))
 }
+
+/* האם טבלת ai_usage_log קיימת (migrations/ai_usage_log.sql) — ניטור עלויות AI אמיתיות בדולרים */
+export async function hasAiUsageLog(): Promise<boolean> {
+  return check('__ai_usage_log', () => supabaseAdmin.from('ai_usage_log').select('id').limit(1))
+}

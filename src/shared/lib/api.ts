@@ -1,14 +1,26 @@
 /* wrapper מרכזי ל-fetch של קריאות הצוות — מצרף אוטומטית את ה-Bearer token.
-   על 401 (טוקן פג/לא תקף) מנקה את ה-session כדי שה-ProtectedRoute יפנה להתחברות. */
-import { getToken, setSession } from './staffSession'
+   אם הטוקן פג (או עומד לפוג), מרענן אוטומטית דרך /api/auth/refresh לפני שמנתק את ה-session. */
+import { getSession, getToken, isTokenExpiringSoon, refreshStaffSession, setSession } from './staffSession'
 
 export async function apiFetch(path: string, options: RequestInit = {}): Promise<Response> {
-  const token = getToken()
-  const headers = new Headers(options.headers)
-  if (token) headers.set('Authorization', `Bearer ${token}`)
-  if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  let token = getToken()
+  if ((!token || isTokenExpiringSoon(60)) && getSession()?.refresh_token) {
+    token = (await refreshStaffSession()) ?? token
+  }
+  const makeHeaders = (t: string | null) => {
+    const headers = new Headers(options.headers)
+    if (t) headers.set('Authorization', `Bearer ${t}`)
+    if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+    return headers
+  }
 
-  const res = await fetch(path, { ...options, headers })
+  let res = await fetch(path, { ...options, headers: makeHeaders(token) })
+  if (res.status === 401 && getSession()?.refresh_token) {
+    const fresh = await refreshStaffSession()
+    if (fresh) {
+      res = await fetch(path, { ...options, headers: makeHeaders(fresh) })
+    }
+  }
   if (res.status === 401) setSession(null)
   return res
 }
