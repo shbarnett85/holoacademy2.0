@@ -1,22 +1,120 @@
 /* /api/billing — המנוי האישי של מורה (הכללים: src/shared/lib/billing.ts; הלוגיקה: lib/billing/subscriptions.ts).
-     GET  /me        מצב המנוי: ניסיון / מנוי / הסתיים, האם אפשר ליצור שיעורים, המחירים, והאם אפשר לשלם באתר.
-                     כשיש מנוי פעיל: גם מה יקרה בביטול עכשיו (ההחזר במנוי שנתי, או עד מתי המנוי החודשי נשאר).
-     POST /checkout  { plan } — מעבר למנוי. בלי ספק סליקה מחובר: 503 "התשלום באתר עוד לא נפתח".
-     POST /cancel    ביטול המנוי, לפי כללי ההחזר.
-   ספק הסליקה עוד לא נבחר. עד שיחובר, התשלום והביטול עובדים רק עם ספק הפיתוח (BILLING_PROVIDER=mock, אף פעם לא בפרודקשן),
-   שמדמה תשלום מוצלח בלי לגבות כלום. כשייבחר ספק: כאן נוצר דף התשלום שלו, ונוסף נתיב שמקבל ממנו את אישור התשלום. */
-import { Router } from 'express'
+     POST /webhook/sumit  (ציבורי, ללא auth) — IPN מסאמיט לאחר תשלום מוצלח; מאומת ב-HMAC + שרת-לשרת מול סאמיט.
+     GET  /me             מצב המנוי: ניסיון / מנוי / הסתיים, האם אפשר ליצור שיעורים, המחירים, והאם אפשר לשלם באתר.
+                          כשיש מנוי פעיל: גם מה יקרה בביטול עכשיו (ההחזר במנוי שנתי, או עד מתי המנוי החודשי נשאר).
+     POST /checkout       { plan } — מעבר למנוי: בסאמיט מחזיר redirectUrl לדף התשלום; ב-mock מפעיל מיד.
+     POST /verify-sumit   { token, paymentId, customerId? } — אימות חזרה מדף התשלום של סאמיט והפעלת המנוי מידית.
+     POST /cancel         ביטול המנוי, כולל עצירת הוראת הקבע בסאמיט לפי כללי ההחזר. */
+import express, { Router, type Request } from 'express'
 import { BILLING, BILLING_TEXT, type BillingPlan } from '../../../src/shared/lib/billing.js'
-import { activate, billingEnforced, billingStatus, cancel, cancelPreview, hasSubscriptions, isBillingExempt, loadSubscription, paymentProvider } from '../lib/billing/subscriptions.js'
+import {
+  activate,
+  activateSumitPaymentIdempotent,
+  billingEnforced,
+  billingStatus,
+  cancel,
+  cancelPreview,
+  hasSubscriptions,
+  isBillingExempt,
+  loadSubscription,
+  paymentProvider,
+} from '../lib/billing/subscriptions.js'
+import {
+  beginSumitCheckout,
+  cancelSumitRecurring,
+  extractSumitCallbackIds,
+  getSumitPayment,
+  isSumitConfigured,
+  parseSumitRef,
+  verifySumitCheckoutToken,
+} from '../lib/billing/sumit.js'
+import { supabaseAdmin } from '../lib/supabase.js'
 import { AppError } from '../middleware/errors.js'
-import { rateLimitByUser } from '../middleware/rateLimit.js'
+import { rateLimitByIp, rateLimitByUser } from '../middleware/rateLimit.js'
 import { requireStaff } from '../middleware/staffAuth.js'
 
 export const billingRouter = Router()
-billingRouter.use(requireStaff)
-billingRouter.use(rateLimitByUser('billing', 60))
 
 const isPlan = (v: unknown): v is BillingPlan => v === 'monthly' || v === 'yearly'
+
+function resolvePublicBaseUrl(req: Request): string {
+  const configured = process.env.SUMIT_PUBLIC_BASE_URL?.trim() || process.env.CLIENT_URL?.trim()
+  if (configured) return configured.replace(/\/+$/, '')
+  const proto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim() || req.protocol || 'https'
+  const host = req.get('host') || 'holoacademy.ai'
+  return `${proto}://${host}`
+}
+
+/* אימות תשלום משותף ל-IPN ולחזרת דפדפן (RedirectURL): בודק שרת-לשרת מול סאמיט ומפעיל אידמפוטנטית */
+async function verifyAndActivateSumit(params: {
+  userId: string
+  plan: BillingPlan
+  paymentId: string
+  fallbackCustomerId?: string | null
+  fallbackDocNumber?: string | null
+}): Promise<{ activated: boolean; paymentId: string }> {
+  const expected = params.plan === 'yearly' ? BILLING.yearly : BILLING.monthly
+  const verified = await getSumitPayment(params.paymentId)
+  if (!verified.valid) throw new AppError(400, 'התשלום טרם אושר בסאמיט')
+  if (verified.amount > 0 && verified.amount < expected - 1) {
+    throw new AppError(400, 'סכום התשלום אינו תואם את מחיר התוכנית')
+  }
+  const { activated } = await activateSumitPaymentIdempotent(params.userId, params.plan, {
+    now: Date.now(),
+    amount: verified.amount > 0 ? verified.amount : expected,
+    ref: {
+      paymentId: verified.paymentId,
+      customerId: verified.customerId ?? params.fallbackCustomerId ?? null,
+      recurringItemId: verified.recurringItemId ?? null,
+      documentNumber: verified.documentNumber ?? params.fallbackDocNumber ?? null,
+    },
+  })
+  return { activated, paymentId: verified.paymentId }
+}
+
+/* ── POST /api/billing/webhook/sumit — IPN ציבורי מסאמיט (לפני requireStaff) ── */
+billingRouter.post(
+  '/webhook/sumit',
+  rateLimitByIp('billing-sumit-ipn', 120),
+  express.urlencoded({ extended: true }),
+  async (req, res) => {
+    try {
+      if (!isSumitConfigured() || !(await hasSubscriptions())) {
+        res.status(200).json({ ok: false, reason: 'not_configured' })
+        return
+      }
+      const rawToken = typeof req.query.token === 'string' ? req.query.token : ''
+      const tok = verifySumitCheckoutToken(rawToken)
+      if (!tok) {
+        res.status(400).json({ ok: false, reason: 'invalid_token' })
+        return
+      }
+      const ids = extractSumitCallbackIds(
+        req.query as Record<string, unknown>,
+        (req.body ?? {}) as Record<string, unknown>,
+      )
+      if (!ids.paymentId) {
+        res.status(400).json({ ok: false, reason: 'missing_payment_id' })
+        return
+      }
+      const out = await verifyAndActivateSumit({
+        userId: tok.u,
+        plan: tok.p,
+        paymentId: ids.paymentId,
+        fallbackCustomerId: ids.customerId,
+        fallbackDocNumber: ids.documentNumber,
+      })
+      res.status(200).json({ ok: true, ...out })
+    } catch (err) {
+      console.error('[billing:sumit-ipn] error:', err instanceof Error ? err.message : err)
+      res.status(200).json({ ok: false })
+    }
+  },
+)
+
+/* ── מכאן והלאה: כל הנתיבים דורשים התחברות צוות ── */
+billingRouter.use(requireStaff)
+billingRouter.use(rateLimitByUser('billing', 60))
 
 /* החיוב פעיל והחשבון חייב במנוי; אחרת אין מה לשלם או לבטל */
 async function requireBillable(req: Parameters<typeof billingStatus>[0]): Promise<string> {
@@ -41,18 +139,73 @@ billingRouter.post('/checkout', async (req, res, next) => {
     const userId = await requireBillable(req)
     const provider = paymentProvider()
     if (!provider) throw new AppError(503, BILLING_TEXT.errNoPayments)
-    /* ספק הפיתוח: תשלום מוצלח מיד, בלי לגבות */
+
+    if (provider === 'sumit') {
+      let customerEmail: string | null = null
+      try {
+        if (req.staff?.authId) {
+          const { data: au } = await supabaseAdmin.auth.admin.getUserById(req.staff.authId)
+          customerEmail = au?.user?.email ?? null
+        }
+      } catch { /* אפשר גם בלי מייל — סאמיט יבקש מהלקוח בדף התשלום */ }
+      const { redirectUrl } = await beginSumitCheckout({
+        userId,
+        plan,
+        customerName: req.staff?.name || 'מורה ב-HoloAcademy',
+        customerEmail,
+        publicBaseUrl: resolvePublicBaseUrl(req),
+      })
+      res.json({ data: { redirectUrl, provider: 'sumit' } })
+      return
+    }
+
+    /* ספק הפיתוח (mock): תשלום מוצלח מיד, בלי לגבות */
     await activate(userId, plan, { now: Date.now(), provider, amount: plan === 'yearly' ? BILLING.yearly : BILLING.monthly })
     res.json({ data: await billingStatus(req) })
+  } catch (e) { next(e) }
+})
+
+/* POST /api/billing/verify-sumit — מאמת חזרה מדף התשלום של סאמיט ומפעיל מידית את המנוי */
+billingRouter.post('/verify-sumit', async (req, res, next) => {
+  try {
+    const userId = await requireBillable(req)
+    if (paymentProvider() !== 'sumit') throw new AppError(503, BILLING_TEXT.errNoPayments)
+    const body = (req.body ?? {}) as { token?: unknown; paymentId?: unknown; customerId?: unknown; documentNumber?: unknown }
+    const rawToken = typeof body.token === 'string' ? body.token : ''
+    const tok = verifySumitCheckoutToken(rawToken)
+    if (!tok || tok.u !== userId) throw new AppError(400, 'אסימון אימות התשלום אינו תקף')
+
+    const paymentId = typeof body.paymentId === 'string' && body.paymentId.trim() ? body.paymentId.trim() : null
+    if (paymentId) {
+      await verifyAndActivateSumit({
+        userId,
+        plan: tok.p,
+        paymentId,
+        fallbackCustomerId: typeof body.customerId === 'string' ? body.customerId : null,
+        fallbackDocNumber: typeof body.documentNumber === 'string' ? body.documentNumber : null,
+      })
+    }
+
+    const now = Date.now()
+    const status = await billingStatus(req, now)
+    const row = status.enforced && status.status ? await loadSubscription(userId, now) : null
+    res.set('Cache-Control', 'private, no-store')
+    res.json({ data: { ...status, cancel: row ? cancelPreview(row, now) : null } })
   } catch (e) { next(e) }
 })
 
 billingRouter.post('/cancel', async (req, res, next) => {
   try {
     const userId = await requireBillable(req)
+    const provider = paymentProvider()
     /* בלי ספק סליקה אי אפשר לבצע את ההחזר ולעצור את החיוב החוזר, ולכן לא מבטלים רק אצלנו */
-    if (!paymentProvider()) throw new AppError(503, BILLING_TEXT.errNoPayments)
-    const done = await cancel(userId, Date.now())
+    if (!provider) throw new AppError(503, BILLING_TEXT.errNoPayments)
+    const now = Date.now()
+    const row = await loadSubscription(userId, now)
+    if (row.provider === 'sumit' && row.plan === 'monthly') {
+      await cancelSumitRecurring(parseSumitRef(row.provider_ref))
+    }
+    const done = await cancel(userId, now)
     res.json({ data: { ...(await billingStatus(req)), canceled: done } })
   } catch (e) { next(e) }
 })

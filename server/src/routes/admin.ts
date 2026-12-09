@@ -5,6 +5,16 @@ import { AppError } from '../middleware/errors.js'
 import { requireSuperAdmin } from '../middleware/staffAuth.js'
 import { hasQuestReports, hasFictitious, hasApprovalStatus, hasAiUsageLog } from '../lib/activeColumn.js'
 import { paidBudgetStatus } from '../lib/paidBudget.js'
+import { billingEnforced, hasSubscriptions, paymentProvider } from '../lib/billing/subscriptions.js'
+import { BILLING, periodEndOf, trialEnd } from '../../../src/shared/lib/billing.js'
+import {
+  buildAccountsOverview,
+  computeExtendedTrialEnd,
+  USD_TO_ILS,
+  type FeatureCostSummary,
+  type RawAccountUser,
+  type RawSubscriptionRow,
+} from '../lib/adminAccounts.js'
 
 /* כל ה-routes כאן מוגנים ב-requireSuperAdmin (role=super_admin בלבד) */
 export const adminRouter = Router()
@@ -466,6 +476,298 @@ adminRouter.get('/ai-usage', async (req, res, next) => {
       byFeature,
       byModel,
     })
+  } catch (err) {
+    next(err)
+  }
+})
+
+/* ── מערכת ניהול חשבונות, מנויים ורווחיות (SuperAdmin) ─────────────────────────
+   GET  /api/admin/accounts — תמונת מצב מלאה: כל המורים והמנהלים, מנויים, MRR/ARR,
+        עלות AI ל-30 יום (סה"כ ולפי מורה/פיצ'ר) ויומן אירועי חיוב אחרונים.
+   POST /api/admin/accounts/:userId/subscription — ניהול ידני של מנוי/ניסיון/VIP. */
+
+adminRouter.get('/accounts', async (_req, res, next) => {
+  try {
+    const now = Date.now()
+    const withActive = await hasIsActive()
+    const withSubs = await hasSubscriptions()
+    const withUsage = await hasAiUsageLog()
+
+    /* 1. משתמשי צוות (מורים, מנהלים, מנהלי-על) + כתובות מייל מ-Supabase Auth */
+    let uq = supabaseAdmin
+      .from('users')
+      .select('id, name, role, school_id, auth_id, can_share, created_at' + (withActive ? ', is_active' : ''))
+      .in('role', ['teacher', 'admin', 'municipal_admin', 'super_admin'])
+      .order('created_at', { ascending: false })
+      .limit(2000)
+    if (await hasFictitious()) uq = uq.eq('is_fictitious', false)
+
+    const [{ data: userRows, error: uErr }, { data: schoolRows }, { data: questRows }, authUsersRes] = await Promise.all([
+      uq,
+      supabaseAdmin.from('schools').select('id, name, demo_data_enabled').then((r) =>
+        r.error ? supabaseAdmin.from('schools').select('id, name') : r,
+      ),
+      supabaseAdmin.from('quests').select('id, created_by').not('created_by', 'is', null).limit(10000),
+      supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 }).catch(() => ({ data: { users: [] } })),
+    ])
+    if (uErr) throw new AppError(500, 'שגיאה בשליפת חשבונות: ' + uErr.message)
+
+    const emailByAuthId = new Map<string, string>()
+    const banned = new Set<string>()
+    for (const au of authUsersRes.data?.users ?? []) {
+      if (au.email) emailByAuthId.set(au.id, au.email)
+      const bu = (au as { banned_until?: string }).banned_until
+      if (bu && new Date(bu).getTime() > now) banned.add(au.id)
+    }
+
+    const schoolById = new Map<string, { name: string; demo: boolean }>()
+    for (const s of (schoolRows ?? []) as Array<{ id: string; name: string; demo_data_enabled?: boolean }>) {
+      schoolById.set(s.id, { name: s.name, demo: s.demo_data_enabled === true })
+    }
+
+    const questCounts = new Map<string, number>()
+    const ownerByQuestId = new Map<string, string>()
+    for (const q of (questRows ?? []) as Array<{ id: string; created_by: string | null }>) {
+      if (!q.created_by) continue
+      questCounts.set(q.created_by, (questCounts.get(q.created_by) ?? 0) + 1)
+      ownerByQuestId.set(q.id, q.created_by)
+    }
+
+    /* 2. מנויים + אירועי חיוב אחרונים (עמיד לפני מיגרציית billing_subscriptions.sql) */
+    let subscriptions: RawSubscriptionRow[] = []
+    let recentEvents: Array<{
+      id: string; userId: string; userName: string; type: string; plan: string | null
+      amount: number | null; provider: string | null; createdAt: string
+    }> = []
+    let collectedIls = 0
+
+    if (withSubs) {
+      const [{ data: subRows }, { data: evRows }] = await Promise.all([
+        supabaseAdmin
+          .from('subscriptions')
+          .select('user_id, status, plan, trial_ends_at, period_start, period_end, provider, canceled_at, refund_amount')
+          .limit(2000),
+        supabaseAdmin
+          .from('billing_events')
+          .select('id, user_id, type, plan, amount, provider, created_at')
+          .order('created_at', { ascending: false })
+          .limit(50),
+      ])
+      subscriptions = (subRows ?? []) as unknown as RawSubscriptionRow[]
+      const nameById = new Map(((userRows ?? []) as unknown as Array<{ id: string; name: string }>).map((u) => [u.id, u.name]))
+      for (const e of (evRows ?? []) as Array<{ id: string; user_id: string; type: string; plan: string | null; amount: number | null; provider: string | null; created_at: string }>) {
+        if (e.type === 'paid' && typeof e.amount === 'number') collectedIls += e.amount
+        if (e.type === 'refund' && typeof e.amount === 'number') collectedIls -= e.amount
+        recentEvents.push({
+          id: e.id,
+          userId: e.user_id,
+          userName: nameById.get(e.user_id) ?? 'משתמש',
+          type: e.type,
+          plan: e.plan,
+          amount: e.amount,
+          provider: e.provider,
+          createdAt: e.created_at,
+        })
+      }
+      recentEvents = recentEvents.slice(0, 25)
+    }
+
+    /* 3. עלות AI אמיתית ב-30 הימים האחרונים (לפי מורה ולפי פיצ'ר) */
+    const aiCostUsdByUser = new Map<string, number>()
+    const featureMap = new Map<string, { calls: number; costUsd: number }>()
+    let totalAiCost30dUsd = 0
+
+    if (withUsage) {
+      const since30 = new Date(now - 30 * 86_400_000).toISOString()
+      const { data: uLogs } = await supabaseAdmin
+        .from('ai_usage_log')
+        .select('teacher_id, quest_id, feature, cost_usd')
+        .gte('created_at', since30)
+        .limit(15000)
+      for (const r of (uLogs ?? []) as Array<{ teacher_id: string | null; quest_id: string | null; feature: string; cost_usd: number | null }>) {
+        const cost = Number(r.cost_usd) || 0
+        totalAiCost30dUsd += cost
+        const ownerId = r.teacher_id ?? (r.quest_id ? ownerByQuestId.get(r.quest_id) ?? null : null)
+        if (ownerId) aiCostUsdByUser.set(ownerId, (aiCostUsdByUser.get(ownerId) ?? 0) + cost)
+        const cur = featureMap.get(r.feature) ?? { calls: 0, costUsd: 0 }
+        cur.calls++
+        cur.costUsd += cost
+        featureMap.set(r.feature, cur)
+      }
+    }
+
+    const rawUsers: RawAccountUser[] = ((userRows ?? []) as unknown as Array<{
+      id: string; name: string; role: string; school_id: string | null; auth_id: string | null
+      can_share?: boolean; is_active?: boolean; created_at?: string | null
+    }>).map((u) => {
+      const sch = u.school_id ? schoolById.get(u.school_id) : undefined
+      return {
+        id: u.id,
+        name: u.name,
+        email: u.auth_id ? emailByAuthId.get(u.auth_id) ?? null : null,
+        role: u.role,
+        schoolId: u.school_id,
+        schoolName: sch?.name ?? null,
+        isDemoSchool: sch?.demo ?? false,
+        isActive: u.is_active !== false && !(u.auth_id && banned.has(u.auth_id)),
+        canShare: u.can_share !== false,
+        createdAt: u.created_at ?? null,
+      }
+    })
+
+    const { accounts, kpis } = buildAccountsOverview({
+      users: rawUsers,
+      subscriptions,
+      questCounts,
+      aiCostUsdByUser,
+      totalAiCost30dUsd,
+      now,
+    })
+
+    const featureCosts: FeatureCostSummary[] = [...featureMap.entries()]
+      .map(([feature, v]) => ({
+        feature,
+        calls: v.calls,
+        costUsd: Math.round(v.costUsd * 10000) / 10000,
+        costIls: Math.round(v.costUsd * USD_TO_ILS * 100) / 100,
+      }))
+      .sort((a, b) => b.costUsd - a.costUsd)
+
+    res.set('Cache-Control', 'private, no-store')
+    res.json({
+      kpis,
+      billingConfig: {
+        enforced: billingEnforced(),
+        subscriptionsReady: withSubs,
+        usageReady: withUsage,
+        paymentProvider: paymentProvider(),
+        collectedIls: Math.max(0, Math.round(collectedIls)),
+        prices: { monthly: BILLING.monthly, yearlyPerMonth: BILLING.yearlyPerMonth, yearly: BILLING.yearly, trialDays: BILLING.trialDays },
+      },
+      featureCosts,
+      accounts,
+      recentEvents,
+    })
+  } catch (err) {
+    next(err)
+  }
+})
+
+const manageSubSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('extend_trial'), days: z.number().int().min(1).max(365) }),
+  z.object({ action: z.literal('grant_comp') }),
+  z.object({ action: z.literal('grant_plan'), plan: z.enum(['monthly', 'yearly']), amountIls: z.number().min(0).max(10000).optional() }),
+  z.object({ action: z.literal('expire_now') }),
+])
+
+/* POST /api/admin/accounts/:userId/subscription — ניהול ידני של מנוי מורה (הארכת ניסיון / VIP / הפעלת מנוי / הפסקה) */
+adminRouter.post('/accounts/:userId/subscription', async (req, res, next) => {
+  try {
+    if (!(await hasSubscriptions())) {
+      throw new AppError(503, 'טבלת subscriptions עדיין לא הותקנה (הרץ migrations/billing_subscriptions.sql)')
+    }
+    const parsed = manageSubSchema.safeParse(req.body)
+    if (!parsed.success) throw new AppError(400, 'פעולה לא תקינה')
+
+    const userId = String(req.params.userId)
+    const { data: userRow, error: uErr } = await supabaseAdmin.from('users').select('id, name').eq('id', userId).maybeSingle()
+    if (uErr || !userRow) throw new AppError(404, 'משתמש לא נמצא')
+
+    const now = Date.now()
+    const nowIso = new Date(now).toISOString()
+    const { data: existing } = await supabaseAdmin
+      .from('subscriptions')
+      .select('user_id, status, plan, trial_ends_at, period_start, period_end')
+      .eq('user_id', userId)
+      .maybeSingle()
+
+    const act = parsed.data
+    let upsertRow: Record<string, unknown>
+    let eventType: 'trial_started' | 'paid' | 'canceled' = 'trial_started'
+    let eventPlan: 'monthly' | 'yearly' | null = null
+    let eventAmount: number | null = null
+    let eventProvider = 'admin'
+
+    if (act.action === 'extend_trial') {
+      const nextTrial = computeExtendedTrialEnd((existing as { trial_ends_at?: string } | null)?.trial_ends_at, act.days, now)
+      upsertRow = {
+        user_id: userId,
+        status: 'trial',
+        plan: null,
+        trial_ends_at: nextTrial,
+        period_start: null,
+        period_end: null,
+        canceled_at: null,
+        provider: 'admin_trial',
+        updated_at: nowIso,
+      }
+      eventType = 'trial_started'
+      eventProvider = `admin_extend_${act.days}d`
+    } else if (act.action === 'grant_comp') {
+      upsertRow = {
+        user_id: userId,
+        status: 'comp',
+        plan: null,
+        trial_ends_at: (existing as { trial_ends_at?: string } | null)?.trial_ends_at ?? trialEnd(now),
+        period_start: nowIso,
+        period_end: null,
+        canceled_at: null,
+        provider: 'admin_comp',
+        updated_at: nowIso,
+      }
+      eventType = 'paid'
+      eventAmount = 0
+      eventProvider = 'admin_comp'
+    } else if (act.action === 'grant_plan') {
+      const defaultAmount = act.plan === 'yearly' ? BILLING.yearly : BILLING.monthly
+      const amount = act.amountIls ?? defaultAmount
+      upsertRow = {
+        user_id: userId,
+        status: 'active',
+        plan: act.plan,
+        trial_ends_at: (existing as { trial_ends_at?: string } | null)?.trial_ends_at ?? trialEnd(now),
+        period_start: nowIso,
+        period_end: periodEndOf(act.plan, now),
+        canceled_at: null,
+        refund_amount: null,
+        provider: 'manual',
+        updated_at: nowIso,
+      }
+      eventType = 'paid'
+      eventPlan = act.plan
+      eventAmount = amount
+      eventProvider = 'manual'
+    } else {
+      upsertRow = {
+        user_id: userId,
+        status: 'canceled',
+        plan: (existing as { plan?: 'monthly' | 'yearly' | null } | null)?.plan ?? null,
+        trial_ends_at: nowIso,
+        period_start: (existing as { period_start?: string | null } | null)?.period_start ?? null,
+        period_end: nowIso,
+        canceled_at: nowIso,
+        provider: 'admin_revoke',
+        updated_at: nowIso,
+      }
+      eventType = 'canceled'
+      eventPlan = (existing as { plan?: 'monthly' | 'yearly' | null } | null)?.plan ?? null
+      eventProvider = 'admin_revoke'
+    }
+
+    const { error: upErr } = await supabaseAdmin.from('subscriptions').upsert(upsertRow, { onConflict: 'user_id' })
+    if (upErr) throw new AppError(500, 'עדכון המנוי נכשל: ' + upErr.message)
+
+    try {
+      await supabaseAdmin.from('billing_events').insert({
+        user_id: userId,
+        type: eventType,
+        plan: eventPlan,
+        amount: eventAmount,
+        provider: eventProvider,
+      })
+    } catch { /* יומן האירועים לא מפיל את הפעולה */ }
+
+    res.json({ ok: true, action: act.action, userId })
   } catch (err) {
     next(err)
   }

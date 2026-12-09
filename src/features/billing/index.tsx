@@ -23,29 +23,79 @@ const button = { minHeight: MIN_TARGET, padding: '0 20px', borderRadius: RADIUS.
 export default function Billing() {
   const [me, setMe] = useState<Me | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
 
   /* בקשה אחת לשרת: התשובה, או הודעת שגיאה במילים */
-  const request = useCallback(async (path: string, body?: unknown): Promise<{ data: Me | null; error: string | null }> => {
+  const request = useCallback(async <T = Me>(path: string, body?: unknown): Promise<{ data: T | null; error: string | null }> => {
     try {
       const res = await apiFetch(`/api/billing${path}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined)
-      const json = (await res.json().catch(() => null)) as { data?: Me; error?: string } | null
+      const json = (await res.json().catch(() => null)) as { data?: T; error?: string } | null
       return res.ok && json?.data ? { data: json.data, error: null } : { data: null, error: json?.error || BILLING_TEXT.errUnavailable }
     } catch { return { data: null, error: BILLING_TEXT.errUnavailable } }
   }, [])
+
   useEffect(() => {
     let alive = true
-    void request('/me').then((r) => { if (alive) { setMe(r.data); setError(r.error) } })
+    const params = new URLSearchParams(window.location.search)
+    const sumitStatus = params.get('sumit_status')
+    const token = params.get('token')
+    const paymentId = params.get('og-paymentid') || params.get('PaymentID')
+    const customerId = params.get('og-customerid') || params.get('CustomerID')
+    const documentNumber = params.get('og-documentnumber') || params.get('DocumentNumber')
+
+    const cleanUrl = () => {
+      if (sumitStatus || token || paymentId) {
+        window.history.replaceState({}, '', window.location.pathname)
+      }
+    }
+
+    if (sumitStatus === 'success' && token) {
+      setBusy(true)
+      void request<Me>('/verify-sumit', { token, paymentId, customerId, documentNumber }).then((r) => {
+        if (!alive) return
+        cleanUrl()
+        if (r.data) {
+          setMe(r.data)
+          setNotice('התשלום אושר! המנוי שלך פעיל כעת וקבלה נשלחה למייל.')
+        } else {
+          setError(r.error)
+          void request<Me>('/me').then((m) => { if (alive && m.data) setMe(m.data) })
+        }
+        setBusy(false)
+      })
+      return () => { alive = false }
+    }
+
+    if (sumitStatus === 'cancel') {
+      cleanUrl()
+      setNotice('התשלום בוטל — לא בוצע חיוב.')
+    }
+
+    void request<Me>('/me').then((r) => { if (alive) { setMe(r.data); setError(r.error) } })
     return () => { alive = false }
   }, [request])
-  /* מעבר למנוי או ביטול, ואחריהם המצב המעודכן */
+
+  /* מעבר למנוי (הפניה לסאמיט או הפעלה מידית ב-mock) או ביטול, ואחריהם המצב המעודכן */
   const call = async (path: string, body: unknown): Promise<void> => {
     setBusy(true)
     setError(null)
-    const done = await request(path, body)
-    if (done.error) setError(done.error)
-    else { setConfirming(false); const r = await request('/me'); if (r.data) setMe(r.data); else setError(r.error) }
+    setNotice(null)
+    const done = await request<Me & { redirectUrl?: string }>(path, body)
+    if (done.error) {
+      setError(done.error)
+      setBusy(false)
+      return
+    }
+    if (done.data?.redirectUrl) {
+      window.location.assign(done.data.redirectUrl)
+      return
+    }
+    setConfirming(false)
+    const r = await request<Me>('/me')
+    if (r.data) setMe(r.data)
+    else setError(r.error)
     setBusy(false)
   }
 
@@ -54,6 +104,7 @@ export default function Billing() {
   return (
     <ScreenShell active="create" title={BILLING_TEXT.pageQuestion}>
       {!me && !error && <p role="status" style={{ margin: 0, fontFamily: FONT, fontSize: 17, color: T.textSoft }}>…</p>}
+      {notice && <p role="status" data-billing-notice style={{ margin: 0, padding: '10px 16px', borderRadius: RADIUS.md, border: T.line, background: T.aiFill, color: T.text, fontFamily: FONT, fontSize: 16, fontWeight: 700 }}>{notice}</p>}
       {error && <p role="alert" data-billing-error style={{ margin: 0, padding: '10px 16px', borderRadius: RADIUS.md, border: T.line, background: T.findingFill, color: T.findingText, fontFamily: FONT, fontSize: 16, fontWeight: 700 }}>{error}</p>}
       {me && (
         <div data-billing={me.state} style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 820 }}>

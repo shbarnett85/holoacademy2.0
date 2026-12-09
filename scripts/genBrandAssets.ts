@@ -13,11 +13,11 @@ import path from 'node:path'
 import { launchBrowser } from '../e2e/lib/browser.ts'
 
 const PUBLIC = 'public'
-const LAVENDER = '#D9D2EC'
+const LAVENDER = '#E6DEFA'
 const LOGO = readFileSync(path.join(PUBLIC, 'holoacademy-logo.svg'), 'utf8')
 const MARK = readFileSync(path.join(PUBLIC, 'holoacademy-mark.svg'), 'utf8')
-/* היחס של הלוגו המלא, מה-viewBox שלו */
-const LOGO_RATIO = 168 / 204
+/* היחס של הלוגו המלא, מה-viewBox שלו (132×136) */
+const LOGO_RATIO = 132 / 136
 
 const dataUri = (svg: string) => `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`
 
@@ -63,8 +63,12 @@ out('favicon.ico', ico([{ size: 16, png: await markPng(16) }, { size: 32, png: p
 out('apple-touch-icon.png', await tilePng(180))
 out('android-chrome-192x192.png', await tilePng(192))
 out('android-chrome-512x512.png', await tilePng(512))
-/* תמונת השיתוף: גובה הלוגו 420, ומעליו ומתחתיו נשאר יותר מרבע מרוחבו */
-const OG_LOGO_H = 420
-out('og-image.png', await render(1200, 630, img(LOGO, Math.round(OG_LOGO_H * LOGO_RATIO), OG_LOGO_H), LAVENDER))
+/* תמונת השיתוף (1200×630): הלוגו החדש + HOLO ACADEMY במרכז על רקע הלילך */
+const OG_LOGO_H = 310
+const ogHtml = `<div style="display:flex;flex-direction:column;align-items:center;gap:14px;font-family:'Heebo',system-ui,sans-serif">
+  ${img(LOGO, Math.round(OG_LOGO_H * LOGO_RATIO), OG_LOGO_H)}
+  <div style="font-size:66px;font-weight:900;letter-spacing:0.06em;color:#1E1830;line-height:1">HOLO<span style="color:#6A3FB5">ACADEMY</span></div>
+</div>`
+out('og-image.png', await render(1200, 630, ogHtml, LAVENDER))
 
 await browser.close()

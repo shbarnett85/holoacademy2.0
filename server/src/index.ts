@@ -8,6 +8,7 @@ import { supabaseAdmin } from './lib/supabase.js'
 import { engineFor } from './lib/modelRouter.js'
 import { hasGeminiKey } from './lib/gemini.js'
 import { getActiveImageProvider } from './lib/geminiImage.js'
+import { paymentProvider } from './lib/billing/subscriptions.js'
 import { injectPlayMeta, questToPlayMeta } from './lib/playMeta.js'
 import { authRouter } from './routes/auth.js'
 import { questsRouter } from './routes/quests.js'
@@ -97,6 +98,7 @@ app.get('/api/health', (_req, res) => {
     /* איזה מנוע מריץ את יצירת התוכן והתמונות בפועל (flags+key) — לאימות תפעולי מרחוק */
     contentEngine: engineFor('generation'),
     imageProvider: getActiveImageProvider(),
+    billingProvider: paymentProvider(),
   })
 })
 

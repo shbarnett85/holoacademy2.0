@@ -14,6 +14,13 @@ import { accessOf, BILLING, BILLING_TEXT, periodEndOf, trialEnd, yearlyRefund, t
 import { AppError } from '../../middleware/errors.js'
 import { isSchemaMissingError } from '../schemaErrors.js'
 import { supabaseAdmin } from '../supabase.js'
+import {
+  encodeSumitRef,
+  isSumitConfigured,
+  listSumitRecurringForCustomer,
+  parseSumitRef,
+  type SumitProviderRef,
+} from './sumit.js'
 
 interface Row { user_id: string; status: SubscriptionStatus; plan: BillingPlan | null; trial_ends_at: string; period_start: string | null; period_end: string | null; provider?: string | null; provider_ref?: string | null }
 const toSub = (r: Row): Subscription => ({ status: r.status, plan: r.plan, trialEndsAt: r.trial_ends_at, periodStart: r.period_start, periodEnd: r.period_end })
@@ -81,14 +88,59 @@ export interface BillingStatus extends BillingAccess {
 }
 const PRICES = { monthly: BILLING.monthly, yearlyPerMonth: BILLING.yearlyPerMonth, yearly: BILLING.yearly, trialDays: BILLING.trialDays }
 
-/* ספק הסליקה. עוד לא נבחר: בלי ספק אי אפשר לשלם. mock קיים לפיתוח בלבד, ולעולם לא בפרודקשן */
-export const paymentProvider = (): 'mock' | null => (process.env.BILLING_PROVIDER === 'mock' && process.env.NODE_ENV !== 'production' ? 'mock' : null)
+/* ספק הסליקה: sumit כש-SUMIT_COMPANY_ID ו-SUMIT_API_KEY מוגדרים; mock לפיתוח בלבד (לעולם לא בפרודקשן) */
+export type ActivePaymentProvider = 'sumit' | 'mock' | null
+export const paymentProvider = (): ActivePaymentProvider => {
+  if (process.env.BILLING_PROVIDER === 'mock' && process.env.NODE_ENV !== 'production') return 'mock'
+  if (isSumitConfigured()) return 'sumit'
+  return null
+}
+
+/* סנכרון חידוש הוראת קבע חודשית מול סאמיט (כי ה-IPN של סאמיט יורה רק בתשלום הראשון).
+   נקרא רק כשמנוי חודשי של סאמיט עבר את period_end, עם throttle של 5 דקות למשתמש. */
+const renewalCheckAt = new Map<string, number>()
+export async function syncSumitRenewalIfNeeded(userId: string, row: Row, now = Date.now()): Promise<Row> {
+  if (row.provider !== 'sumit' || row.status !== 'active' || row.plan !== 'monthly') return row
+  if (!isSumitConfigured() || process.env.VITEST) return row
+  const endMs = row.period_end ? Date.parse(row.period_end) : NaN
+  if (!Number.isFinite(endMs) || endMs > now) return row
+  /* בודקים רק עד 14 יום אחרי תום התקופה (מעבר לזה ההוראה כנראה בוטלה/נכשלה) */
+  if (now - endMs > 14 * 86_400_000) return row
+  const last = renewalCheckAt.get(userId) ?? 0
+  if (now - last < 5 * 60_000) return row
+  renewalCheckAt.set(userId, now)
+
+  try {
+    const ref = parseSumitRef(row.provider_ref)
+    if (!ref?.customerId) return row
+    const items = await listSumitRecurringForCustomer(ref.customerId)
+    const active = items.find((it) => {
+      if (/cancel/i.test(it.status)) return false
+      if (!it.nextBillingDate) return false
+      return Date.parse(it.nextBillingDate) > now
+    })
+    if (!active) return row
+    const nextEnd = active.nextBillingDate && Date.parse(active.nextBillingDate) > now
+      ? new Date(Date.parse(active.nextBillingDate)).toISOString()
+      : periodEndOf('monthly', endMs)
+    const { error } = await supabaseAdmin
+      .from('subscriptions')
+      .update({ period_end: nextEnd, updated_at: new Date(now).toISOString() })
+      .eq('user_id', userId)
+    if (error) return row
+    void logEvent(userId, 'paid', { plan: 'monthly', amount: BILLING.monthly, provider: 'sumit', providerRef: `renew:${active.id}:${nextEnd.slice(0, 10)}` })
+    return { ...row, period_end: nextEnd }
+  } catch {
+    return row
+  }
+}
 
 export async function billingStatus(req: Request, now = Date.now()): Promise<BillingStatus> {
   const free: BillingStatus = { ...accessOf(null, now), enforced: false, paymentsReady: paymentProvider() !== null, status: null, prices: PRICES }
   if (!req.staff || !billingEnforced() || !(await hasSubscriptions())) return free
   if (await isBillingExempt(req)) return { ...free, enforced: true }
-  const row = await loadSubscription(req.staff.userId, now)
+  const loaded = await loadSubscription(req.staff.userId, now)
+  const row = await syncSumitRenewalIfNeeded(req.staff.userId, loaded, now)
   return { ...accessOf(toSub(row), now), enforced: true, paymentsReady: paymentProvider() !== null, status: row.status, prices: PRICES }
 }
 
@@ -144,5 +196,25 @@ export async function cancel(userId: string, now: number): Promise<CancelPreview
   return preview
 }
 
+/* הפעלת מנוי אידמפוטנטית מסאמיט: מונעת הפעלה כפולה כשה-IPN והחזרה מהדפדפן מגיעים שניהם עם אותו paymentId */
+export async function activateSumitPaymentIdempotent(
+  userId: string,
+  plan: BillingPlan,
+  opts: { now: number; amount: number; ref: SumitProviderRef },
+): Promise<{ activated: boolean }> {
+  const row = await loadSubscription(userId, opts.now)
+  const existingRef = parseSumitRef(row.provider_ref)
+  if (existingRef?.paymentId === opts.ref.paymentId) {
+    return { activated: false }
+  }
+  await activate(userId, plan, {
+    now: opts.now,
+    provider: 'sumit',
+    providerRef: encodeSumitRef(opts.ref),
+    amount: opts.amount,
+  })
+  return { activated: true }
+}
+
 /* בדיקות בלבד */
-export function resetBillingState(): void { tablesReady = false; demoOrg.clear() }
+export function resetBillingState(): void { tablesReady = false; demoOrg.clear(); renewalCheckAt.clear() }
