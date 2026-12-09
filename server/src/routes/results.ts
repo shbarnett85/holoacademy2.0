@@ -10,6 +10,7 @@ import type { Request } from 'express'
 import { DiscussionRequestSchema, RESULTS_EP, SetDueRequestSchema } from '../../../src/shared/types/resultsV1.js'
 import { ERR_DISCUSSION_NOT_FOUND, ERR_DUE_INVALID } from '../../../src/shared/lib/findingsNarrative.js'
 import { discussionQuestions } from '../lib/results/discussion.js'
+import { analyzeSubmissionMisconceptions } from '../lib/results/misconceptionsAi.js'
 import { demoResultsProvider } from '../lib/results/demoResults.js'
 import type { ResultsProvider } from '../lib/results/provider.js'
 import { realResultsProvider } from '../lib/results/realResults.js'
@@ -90,6 +91,18 @@ resultsRouter.post('/submission/:id/discussion', async (req, res, next) => {
     )
     res.set('Cache-Control', 'private, no-store')
     res.json(validated(RESULTS_EP.discussion.response, out))
+  } catch (e) { next(e) }
+})
+
+/* אבחון טעויות תפיסה סמנטיות (Analytics 2.0): מנתח את תוכן השאלות והמסיחים שנבחרו בכיתה (אנונימי לחלוטין — אפס שמות/מזהים) */
+const misconceptionsLimit = rateLimitByUser('results-misconceptions', 6)
+resultsRouter.post('/submission/:id/misconceptions', misconceptionsLimit, async (req, res, next) => {
+  try {
+    const view = await providerFor(req).classView(req, String(req.params.id))
+    const fresh = (req.body as { fresh?: unknown } | undefined)?.fresh === true
+    const data = await analyzeSubmissionMisconceptions(view, { demo: isDemoGuest(req), fresh })
+    res.set('Cache-Control', 'private, no-store')
+    res.json({ data })
   } catch (e) { next(e) }
 })
 

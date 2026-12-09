@@ -3,16 +3,31 @@
 import type { ClassSubmissionView } from '../../shared/types/resultsV1'
 import { EmptyState, FONT, T } from '../teacherUi'
 import CommonErrors from './CommonErrors'
+import MisconceptionInsights from './MisconceptionInsights'
 import ReviewPractice from './ReviewPractice'
 import { soft } from './styles'
 import { UI } from './text'
 
-export default function Actions({ view, onDiscuss }: { view: ClassSubmissionView; onDiscuss: (errorId: string) => void }) {
+export default function Actions({
+  view,
+  onDiscuss,
+  apiQs = '',
+  isGuest = false,
+}: {
+  view: ClassSubmissionView
+  onDiscuss: (errorId: string) => void
+  apiQs?: string
+  isGuest?: boolean
+}) {
   const hasErrors = view.commonErrors.length > 0
   const hasReview = view.review.weakCount > 0
-  if (!hasErrors && !hasReview) return <EmptyState title={UI.actionsEmpty} whatNext={UI.actionsEmptyNext} />
+  const hasAttemptedChallenges = view.challenges.some((c) => c.attempted > 0 && (c.solved < c.attempted || c.gaveUp > 0))
+  if (!hasErrors && !hasReview && !hasAttemptedChallenges) return <EmptyState title={UI.actionsEmpty} whatNext={UI.actionsEmptyNext} />
   return (
     <div data-actions style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {(hasErrors || hasAttemptedChallenges) && (
+        <MisconceptionInsights questId={view.head.questId} submissionId={view.head.id} apiQs={apiQs} isGuest={isGuest} />
+      )}
       {hasErrors
         ? <CommonErrors errors={view.commonErrors} head={view.head} onDiscuss={onDiscuss} />
         : <p style={{ ...soft, margin: 0 }}>{UI.actionsEmpty} {UI.actionsEmptyNext}</p>}

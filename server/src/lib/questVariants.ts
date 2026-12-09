@@ -1,5 +1,5 @@
 import { callClaude, callHaiku } from './claudeCalls.js'
-import { callGeminiText, callGeminiJSON } from './gemini.js'
+import { callGeminiText, callGeminiJSONCached } from './gemini.js'
 import { engineFor } from './modelRouter.js'
 import { extractJson, puzzleObjectSchema, shuffleAnswerPositions, type GameData, type PuzzleObj } from './questSchemas.js'
 import { nakdan } from './dicta.js'
@@ -416,8 +416,8 @@ ${asked.map((j) => `### אתגר ${indexOf.get(j.sceneId)} → רמת יעד ${j
 
   try {
     const t0 = Date.now()
-    debug('[variant:puzzles] calling sonnet, jobs:', asked.length, 'levels:', asked.map((j) => `${j.type}:${j.level}`).join(','))
-    const out = engineFor('variantPuzzles') === 'gemini' ? await callGeminiJSON(cachedSystem, user, 12000) : await callClaude([{ role: 'user', content: user }], cachedSystem)
+    debug('[variant:puzzles] calling model (explicit cache), jobs:', asked.length, 'levels:', asked.map((j) => `${j.type}:${j.level}`).join(','))
+    const out = engineFor('variantPuzzles') === 'gemini' ? await callGeminiJSONCached(cachedSystem, user, 12000) : await callClaude([{ role: 'user', content: user }], cachedSystem)
     const parsed = extractJson(out)
     if (!Array.isArray(parsed)) { logError('[variant:puzzles] התגובה אינה מערך'); return made }
     asked.forEach((j, n) => {
@@ -502,27 +502,50 @@ export async function buildTextPart(base: GameData, textLevel: number): Promise<
   const srcKeys = Object.keys(texts)
   if (srcKeys.length === 0) return null
 
-  const header = `אתה מתאים את הנרטיב של שיעור חינוכי בעברית לרמת קריאה נתונה.
-
-**רמת הקריאה: ${readingLevelDescriptor(textLevel)}**
+  /* ── system קבוע לשיעור (Explicit Context Cache ב-Gemini): כללי הכתיבה + מקטעי הסיפור המקוריים.
+     בייצוא כיתתי למספר רמות קריאה, הקלט הקבוע נשמר פעם אחת במטמון של Gemini (TTL 60 דק׳). ── */
+  const fixedRules = `אתה מתאים את הנרטיב של שיעור חינוכי בעברית לרמת קריאה נתונה.
 ${STUDENT_ADDRESS_RULE}
 
-לפניך JSON של מקטעי טקסט עלילתי (key→טקסט). שכתב **כל** ערך לפי הכללים:
+כללים מחייבים לשכתוב כל ערך ב-JSON:
 • שמור על אותן עובדות, שמות ומשמעות — אל תוסיף, אל תשמיט.
 • **אל תאריך:** מספר המילים של כל ערך לא יעלה על המקור (הטקסט חייב להיכנס במסך אחד של התלמיד, בלי גלילה). אם הניסוח הפשוט יותר ארוך יותר — קצר משפטים ושמור על הרעיון.
-• התאם את מורכבות השפה **בפועל** לרמת הקריאה שלמעלה — ברמה נמוכה מילים יסודיות ומשפטים קצרים, לא רק "ניסוח קל" של טקסט מורכב.
+• התאם את מורכבות השפה **בפועל** לרמת הקריאה המבוקשת — ברמה נמוכה מילים יסודיות ומשפטים קצרים, לא רק "ניסוח קל" של טקסט מורכב.
 • **קריטי**: השפה חייבת להישאר עברית **תקנית, זורמת וטבעית** — פשוטה כמו ספר ילדים איכותי, **לא** קטועה, לא "טלגרפית", בלי דקדוק משובש או ניסוח עילג. עדיף משפט שלם ופשוט על פני כמה מילים מקוטעות.
 • **אסור לעוות מונחים**: מונח מקצועי (פיננסי/מדעי/היסטורי וכו') חייב להישאר מדויק. אל "תפשט" מונח לג'יבריש (למשל "נייר ערך לטווח ארוך" → לעולם לא "נייר לנשום ארוך"). אם מונח מורכב מדי — השאר את המונח הנכון והוסף הסבר קצר ופשוט לידו, או החלף במונח פשוט **ונכון** במשמעותו. בשום אופן לא ביטוי חסר-משמעות.
 • שנה רק רמת הניסוח ושמור על פנייה בלשון רבים בלבד — לא תוכן, לא שמות, לא עובדות.`
 
-  /* שכתוב מפה של key→טקסט. מחזיר את המפה המשוכתבת (best-effort). */
-  const rewriteBatch = async (batch: Record<string, string>): Promise<Record<string, string>> => {
-    const instruction = `${header}
+  const cachedSystem = `${fixedRules}
 
-החזר JSON תקין עם **כל ${Object.keys(batch).length} ה-keys בדיוק** (אל תשמיט אף אחד). ללא טקסט נוסף.
+מקטעי הסיפור המקוריים (JSON של key→טקסט):
+${JSON.stringify(texts, null, 0)}`
+
+  /* שכתוב מפה של key→טקסט. בקריאה המלאה ב-Gemini: שימוש ב-Explicit Context Cache על הסיפור המקורי. */
+  const rewriteBatch = async (batch: Record<string, string>, isFullBatch: boolean): Promise<Record<string, string>> => {
+    const keysList = Object.keys(batch)
+    let out: string
+    if (engineFor('variantText') === 'gemini') {
+      if (isFullBatch) {
+        const user = `**רמת הקריאה הנדרשת: ${readingLevelDescriptor(textLevel)}**
+שכתב את כל ${keysList.length} ה-keys מהסיפור המקורי לרמת הקריאה הזו.
+החזר JSON תקין עם **כל ${keysList.length} ה-keys בדיוק** (אל תשמיט אף אחד). ללא טקסט נוסף.`
+        out = await callGeminiJSONCached(cachedSystem, user, 12000, { thinkingBudget: 0 })
+      } else {
+        const user = `**רמת הקריאה הנדרשת: ${readingLevelDescriptor(textLevel)}**
+שכתב רק את ${keysList.length} ה-keys הבאים והחזר JSON תקין עם אותם keys בדיוק (ללא טקסט נוסף):
+${JSON.stringify(batch, null, 0)}`
+        out = await callGeminiText(`${fixedRules}\n\n${user}`, 12000, true)
+      }
+    } else {
+      const instruction = `${fixedRules}
+
+**רמת הקריאה: ${readingLevelDescriptor(textLevel)}**
+
+החזר JSON תקין עם **כל ${keysList.length} ה-keys בדיוק** (אל תשמיט אף אחד). ללא טקסט נוסף.
 
 ${JSON.stringify(batch, null, 0)}`
-    const out = engineFor('variantText') === 'gemini' ? await callGeminiText(instruction, 12000, true) : await callClaude([{ role: 'user', content: instruction }])
+      out = await callClaude([{ role: 'user', content: instruction }])
+    }
     const rew = extractJson(out)
     return rew && typeof rew === 'object' && !Array.isArray(rew) ? (rew as Record<string, string>) : {}
   }
@@ -531,8 +554,8 @@ ${JSON.stringify(batch, null, 0)}`
 
   try {
     const t0 = Date.now()
-    debug('[variant:text] calling sonnet, level:', textLevel, 'promptLen:', JSON.stringify(texts).length)
-    const rew = await rewriteBatch(texts)
+    debug('[variant:text] calling model, level:', textLevel, 'promptLen:', JSON.stringify(texts).length)
+    const rew = await rewriteBatch(texts, true)
     if (Object.keys(rew).length > 0) applyVariantText(work, rew)
 
     /* מעבר שני ממוקד: רק מקטעים שהושמטו מהתשובה. מקטע שחזר זהה למקור נשאר: משפט קצר ופשוט לא צריך ניסוח אחר */
@@ -543,7 +566,7 @@ ${JSON.stringify(batch, null, 0)}`
     }
     if (Object.keys(leftover).length > 0) {
       debug('[variant:text] retry leftover:', Object.keys(leftover).length, '/', srcKeys.length)
-      const rew2 = await rewriteBatch(leftover)
+      const rew2 = await rewriteBatch(leftover, false)
       if (Object.keys(rew2).length > 0) applyVariantText(work, rew2)
     }
     debug('[variant:text] done', Date.now() - t0, 'ms')

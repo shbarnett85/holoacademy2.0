@@ -14,8 +14,8 @@ interface Props {
   onSaved: (scene: Scene) => void
   /* יצירה מחדש של התמונה — מנוהל ב-QuestWorkspace (מעדכן את ה-store) */
   onRegenerateImage: (sceneId: string) => void
-  /* עדכון תמונת סצנה/עטיפה מהוראה חופשית בעברית (שכתוב פרומפט + יצירה) */
-  onEditImage?: (sceneId: string, instruction: string) => Promise<string | undefined>
+  /* עריכת תמונת סצנה/עטיפה מהוראה חופשית בעברית (עריכה ישירה ב-Gemini Image עם שמירת קומפוזיציה) */
+  onEditImage?: (sceneId: string, instruction: string) => Promise<{ imagePrompt?: string; editedInPlace?: boolean } | string | undefined>
   fixedLab?: boolean
   /* עבור שקופית 1 (fixedLab): תמונת העטיפה והפרומפט שלה ניתנים לעריכה ישירות מתוך המודאל */
   coverUrl?: string
@@ -78,20 +78,27 @@ export default function SceneEditModal({
   const [imagePrompt, setImagePrompt] = useState(fixedLab ? coverPrompt : (scene.imagePrompt ?? ''))
   const [editInstruction, setEditInstruction] = useState('')
   const [editingImage, setEditingImage] = useState(false)
+  const [editStatus, setEditStatus] = useState<string | null>(null)
   const imageTargetId = fixedLab ? '__cover__' : scene.id
   const previewImageUrl = fixedLab ? coverUrl : scene.imageUrl
+
+  const QUICK_IMAGE_EDITS = ['תאורה חמה יותר', 'הפוך לשקיעה', 'הפוך ללילה', 'הסר טקסט מהתמונה']
 
   async function applyHebrewImageEdit() {
     if (!onEditImage || editingImage || regenerating || !editInstruction.trim()) return
     setEditingImage(true)
     setError(null)
+    setEditStatus(null)
     try {
-      const nextPrompt = await onEditImage(imageTargetId, editInstruction.trim())
+      const res = await onEditImage(imageTargetId, editInstruction.trim())
+      const nextPrompt = typeof res === 'string' ? res : res?.imagePrompt
+      const inPlace = typeof res === 'object' && res !== null && res.editedInPlace === true
       if (nextPrompt) {
         setImagePrompt(nextPrompt)
         if (fixedLab) onCoverPromptSaved?.(nextPrompt)
       }
       setEditInstruction('')
+      setEditStatus(inPlace ? '✓ התמונה הקיימת נערכה ישירות תוך שמירה על הקומפוזיציה' : '✓ התמונה עודכנה בהצלחה')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'עדכון התמונה נכשל')
     } finally {
@@ -646,7 +653,7 @@ export default function SceneEditModal({
                     height: '4.2rem',
                     objectFit: 'cover',
                     border: '2px solid var(--color-ink)',
-                    opacity: regenerating ? 0.4 : 1,
+                    opacity: regenerating || editingImage ? 0.4 : 1,
                   }}
                 />
                 <button
@@ -671,16 +678,21 @@ export default function SceneEditModal({
 
           {onEditImage && (
             <div className="mt-3 p-3 rounded-lg" style={panelAi}>
-              <label style={{ ...labelStyle, marginBottom: '0.35rem' }}>
-                {fixedLab ? '✨ עדכון תמונת העטיפה בעברית' : '✨ עדכון תמונה בעברית'}
+              <label style={{ ...labelStyle, marginBottom: '0.2rem' }}>
+                {fixedLab ? '✨ עריכת תמונת העטיפה בעברית' : '✨ עריכת התמונה הקיימת בעברית'}
               </label>
+              <p className="text-xs mb-2" style={{ color: 'var(--color-muted)', margin: '0 0 0.45rem' }}>
+                {previewImageUrl
+                  ? 'תאר/י בעברית מה לשנות — המערכת עורכת ישירות את התמונה הנוכחית ושומרת על הדמויות והקומפוזיציה.'
+                  : 'תאר/י בעברית מה לצייר — הפרומפט והתמונה ייווצרו אוטומטית.'}
+              </p>
               <div className="flex gap-2 items-center">
                 <input
                   value={editInstruction}
                   onChange={(e) => setEditInstruction(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void applyHebrewImageEdit() } }}
                   disabled={editingImage || regenerating}
-                  placeholder="למשל: הפוך לשקיעה, הוסף טלסקופ על השולחן, תאורה חמה יותר…"
+                  placeholder="למשל: החלף את השמיים ללילה, הוסף מפה עתיקה על השולחן, תאורה חמה יותר…"
                   style={{ ...fieldStyle, padding: '0.45rem 0.75rem', resize: 'none' }}
                 />
                 <button
@@ -690,9 +702,28 @@ export default function SceneEditModal({
                   className="holo-button holo-button--staff holo-button--sm shrink-0"
                   style={{ padding: '0.45rem 0.9rem', fontSize: '0.82rem', whiteSpace: 'nowrap' }}
                 >
-                  {editingImage ? 'מעדכן…' : 'עדכן תמונה ✨'}
+                  {editingImage ? 'עורך תמונה…' : 'ערוך תמונה ✨'}
                 </button>
               </div>
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {QUICK_IMAGE_EDITS.map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    disabled={editingImage || regenerating}
+                    onClick={() => setEditInstruction((prev) => (prev.trim() ? `${prev.trim()}, ${chip}` : chip))}
+                    className="holo-button holo-button--staff holo-button--sm"
+                    style={{ padding: '0.18rem 0.55rem', fontSize: '0.72rem', fontWeight: 600 }}
+                  >
+                    + {chip}
+                  </button>
+                ))}
+              </div>
+              {editStatus && (
+                <p role="status" className="text-xs mt-2 mb-0" style={{ color: 'var(--color-correct-text)', fontWeight: 700 }}>
+                  {editStatus}
+                </p>
+              )}
             </div>
           )}
         </div>

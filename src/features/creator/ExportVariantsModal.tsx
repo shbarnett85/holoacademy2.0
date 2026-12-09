@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { apiJson, ApiError } from '../../shared/lib/api'
+import { apiFetch, apiJson, ApiError } from '../../shared/lib/api'
 import { glass, micro } from './studioStyles'
 import { fieldStyle, modalBackdrop, progressFill, progressTrack } from '../../styles/ui'
 
@@ -30,11 +30,14 @@ export default function ExportVariantsModal({ questId, questTitle, onClose }: Pr
   const [phase, setPhase] = useState<'select' | 'running' | 'done'>('select')
   /* התקרה היומית התמלאה באמצע ההכנה: ההודעה מהשרת */
   const [limitMsg, setLimitMsg] = useState<string | null>(null)
+  /* סיכום קיבוץ פרופילים ומקבול מהשרת (כמה פרופילים ייחודיים נוצרים בפועל מתוך הכיתה) */
+  const [bucketInfo, setBucketInfo] = useState<{ uniqueBuckets: number; savedPercent: number } | null>(null)
   const [currentIdx, setCurrentIdx] = useState(-1)
   const [loadingStudents, setLoadingStudents] = useState(false)
   const [workMsgIdx, setWorkMsgIdx] = useState(0)
   const runningRef = useRef(false)
   const cancelledRef = useRef(false)
+  const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     apiJson<{ classes: ClassOption[] }>('/api/staff/classes')
@@ -62,6 +65,7 @@ export default function ExportVariantsModal({ questId, questTitle, onClose }: Pr
     runningRef.current = true
     cancelledRef.current = false
     setLimitMsg(null)
+    setBucketInfo(null)
     setPhase('running')
     setStatuses(prev => {
       const next = { ...prev }
@@ -69,34 +73,97 @@ export default function ExportVariantsModal({ questId, questTitle, onClose }: Pr
       return next
     })
 
-    for (let i = 0; i < list.length; i++) {
-      if (cancelledRef.current) break
-      const student = list[i]
-      /* מצא את אינדקס התלמיד ברשימה הכוללת */
-      const globalIdx = students.findIndex(s => s.id === student.id)
-      setCurrentIdx(globalIdx)
-      setWorkMsgIdx(0)
-      setStatuses(prev => ({ ...prev, [student.id]: 'working' }))
+    /* נתיב מהיר: ייצוא כיתתי מקבילי + קיבוץ פרופילים + Explicit Context Cache ב-SSE */
+    let usedBatch = false
+    if (classId) {
+      const ctl = new AbortController()
+      abortRef.current = ctl
       try {
-        const res = await apiJson<{ ok: boolean; profileSnapshot?: Snapshot }>(
-          `/api/quests/${questId}/variant`,
-          { method: 'POST', body: JSON.stringify({ studentId: student.id }) },
-        )
-        setStatuses(prev => ({ ...prev, [student.id]: 'done' }))
-        if (res.profileSnapshot) setSnapshots(prev => ({ ...prev, [student.id]: res.profileSnapshot! }))
-      } catch (e) {
-        /* התקרה היומית מלאה: ממשיכים לשאר התלמידים. מי שהרמות שלו כבר נכתבו לתלמיד אחר מקבל גרסה בלי כתיבה חדשה, ולכן בלי חיוב */
-        if (e instanceof ApiError && e.code === 'DAILY_LIMIT') {
-          setLimitMsg(e.message + ' תלמידים בלי גרסה אישית מקבלים את השיעור בגרסה הרגילה.')
+        const res = await apiFetch(`/api/quests/${questId}/variants/class`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ classId, studentIds: list.map(s => s.id) }),
+          signal: ctl.signal,
+        })
+        if (res.ok && res.body) {
+          usedBatch = true
+          const reader = res.body.getReader()
+          const decoder = new TextDecoder()
+          let buffer = ''
+          for (;;) {
+            const { done, value } = await reader.read()
+            if (done) break
+            buffer += decoder.decode(value, { stream: true })
+            const blocks = buffer.split('\n\n')
+            buffer = blocks.pop() ?? ''
+            for (const block of blocks) {
+              const line = block.split('\n').find(l => l.startsWith('data: '))
+              if (!line) continue
+              const ev = JSON.parse(line.slice(6)) as {
+                started?: boolean
+                done?: boolean
+                uniqueBuckets?: number
+                savedPercent?: number
+                studentId?: string
+                status?: Status
+                profileSnapshot?: Snapshot
+                code?: string
+                error?: string
+              }
+              if (ev.started && typeof ev.uniqueBuckets === 'number') {
+                setBucketInfo({ uniqueBuckets: ev.uniqueBuckets, savedPercent: ev.savedPercent ?? 0 })
+              }
+              if (ev.studentId && ev.status) {
+                const sid = ev.studentId
+                const idx = students.findIndex(s => s.id === sid)
+                if (ev.status === 'working' && idx >= 0) setCurrentIdx(idx)
+                setStatuses(prev => ({ ...prev, [sid]: ev.status! }))
+                if (ev.profileSnapshot) setSnapshots(prev => ({ ...prev, [sid]: ev.profileSnapshot! }))
+                if (ev.status === 'error' && ev.code === 'DAILY_LIMIT' && ev.error) {
+                  setLimitMsg(ev.error + ' תלמידים בלי גרסה אישית מקבלים את השיעור בגרסה הרגילה.')
+                }
+              }
+            }
+          }
         }
-        setStatuses(prev => ({ ...prev, [student.id]: 'error' }))
+      } catch (e) {
+        if (ctl.signal.aborted || cancelledRef.current) {
+          usedBatch = true /* ביטול יזום של המשתמש — לא עוברים ל-fallback */
+        }
+      } finally {
+        abortRef.current = null
+      }
+    }
+
+    /* fallback סדרתי למקרה שנקודת הקצה הקבוצתית אינה זמינה */
+    if (!usedBatch) {
+      for (let i = 0; i < list.length; i++) {
+        if (cancelledRef.current) break
+        const student = list[i]
+        const globalIdx = students.findIndex(s => s.id === student.id)
+        setCurrentIdx(globalIdx)
+        setWorkMsgIdx(0)
+        setStatuses(prev => ({ ...prev, [student.id]: 'working' }))
+        try {
+          const res = await apiJson<{ ok: boolean; profileSnapshot?: Snapshot }>(
+            `/api/quests/${questId}/variant`,
+            { method: 'POST', body: JSON.stringify({ studentId: student.id }) },
+          )
+          setStatuses(prev => ({ ...prev, [student.id]: 'done' }))
+          if (res.profileSnapshot) setSnapshots(prev => ({ ...prev, [student.id]: res.profileSnapshot! }))
+        } catch (e) {
+          if (e instanceof ApiError && e.code === 'DAILY_LIMIT') {
+            setLimitMsg(e.message + ' תלמידים בלי גרסה אישית מקבלים את השיעור בגרסה הרגילה.')
+          }
+          setStatuses(prev => ({ ...prev, [student.id]: 'error' }))
+        }
       }
     }
 
     setCurrentIdx(-1)
     runningRef.current = false
     setPhase('done')
-  }, [students, questId])
+  }, [students, questId, classId])
 
   const startExport = useCallback(() => runForStudents(students), [runForStudents, students])
 
@@ -192,6 +259,11 @@ export default function ExportVariantsModal({ questId, questTitle, onClose }: Pr
               <div style={{ ...progressTrack, height: 12 }}>
                 <div style={{ ...progressFill, transition: 'width .45s ease', width: `${pct}%` }} />
               </div>
+              {bucketInfo && bucketInfo.uniqueBuckets > 0 && (
+                <div style={{ marginTop: 7, fontSize: 12, fontWeight: 600, color: 'var(--color-machine-deep)', background: 'var(--color-machine-tint)', border: '1px solid var(--color-line-strong)', borderRadius: 8, padding: '5px 10px' }}>
+                  ⚡ {total} תלמידים קובצו ל-{bucketInfo.uniqueBuckets} פרופילים ייחודיים{bucketInfo.savedPercent > 0 ? ` (חיסכון של ${bucketInfo.savedPercent}% בקריאות AI)` : ''} · עיבוד מקבילי פעיל
+                </div>
+              )}
             </div>
 
             {/* תלמיד נוכחי — המכונה מכינה גרסה */}
@@ -246,7 +318,7 @@ export default function ExportVariantsModal({ questId, questTitle, onClose }: Pr
             {phase === 'running' && (
               <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                 <button
-                  onClick={() => { cancelledRef.current = true }}
+                  onClick={() => { cancelledRef.current = true; abortRef.current?.abort() }}
                   className="holo-button holo-button--staff"
                   style={{ padding: '7px 16px', fontSize: 13 }}>
                   עצור

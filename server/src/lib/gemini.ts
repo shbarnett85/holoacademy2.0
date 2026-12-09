@@ -5,6 +5,7 @@
    · @google/genai (v1beta) דרך getGeminiClient() עבור Gemini Native Image ו-Gemini TTS.
    המפתח נקרא מ-env בלבד (GEMINI_API_KEY), לעולם לא בקוד. */
 
+import { createHash } from 'node:crypto'
 import { GoogleGenAI } from '@google/genai'
 import { logAiUsage, type AiFeatureName } from './usageTracker.js'
 
@@ -86,6 +87,7 @@ async function geminiCall(
     googleSearch?: boolean
     feature?: AiFeatureName
     maxAttemptsPrimary?: number
+    cachedContent?: string | null
   } = {},
 ): Promise<string> {
   const key = process.env.GEMINI_API_KEY?.trim()
@@ -93,6 +95,7 @@ async function geminiCall(
 
   const { json = false, signal, thinkingBudget, feature = 'quest_gen', maxAttemptsPrimary = 2 } = opts
   let useSearch = !!opts.googleSearch && Date.now() >= googleSearchCooldownUntil
+  let activeCache = opts.cachedContent ?? null
   const chain = buildFailoverChain(primaryModel)
   const t0 = Date.now()
   let lastErr = 'Gemini failed'
@@ -109,6 +112,7 @@ async function geminiCall(
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`
       const is25WithTools = useSearch && /^gemini-2\.5/i.test(model)
       const thinkingConfig = buildThinkingConfig(model, thinkingBudget)
+      const useCacheNow = mIdx === 0 && !!activeCache
 
       const genConfig: Record<string, unknown> = {
         maxOutputTokens: maxTokens,
@@ -119,7 +123,8 @@ async function geminiCall(
         contents: [{ role: 'user', parts: [{ text: user }] }],
         generationConfig: genConfig,
       }
-      if (system) body.systemInstruction = { parts: [{ text: system }] }
+      if (useCacheNow) body.cachedContent = activeCache
+      else if (system) body.systemInstruction = { parts: [{ text: system }] }
       if (useSearch) body.tools = [{ googleSearch: {} }]
 
       const res = await fetch(url, {
@@ -153,6 +158,15 @@ async function geminiCall(
       const errBody = (await res.text().catch(() => '')).slice(0, 160)
       lastErr = `Gemini ${res.status}: ${errBody}`
 
+      /* אם מטמון הקשר (Explicit Context Cache) פג/נדחה — חוזרים מיד ל-systemInstruction רגיל */
+      if (useCacheNow && (res.status === 400 || res.status === 404)) {
+        evictContextCacheByName(activeCache!)
+        activeCache = null
+        signal?.throwIfAborted()
+        attempt--
+        continue
+      }
+
       /* אם Google Search חסום ב-Free Tier (429 / limit: 0) — נכנס ל-cooldown של 10 דקות ומנסה מיד בלי חיפוש */
       if (useSearch && (res.status === 429 || res.status === 400)) {
         googleSearchCooldownUntil = Date.now() + 10 * 60_000
@@ -170,6 +184,96 @@ async function geminiCall(
     }
   }
   throw new Error(lastErr)
+}
+
+/* ── Explicit Context Caching ב-Gemini (v1beta/cachedContents) ──────────────────
+   מאחסן את ה-systemInstruction הקבוע של שיעור (כללי הזהב + האתגרים/טקסט המקוריים) פעם אחת
+   ל-60 דקות, ומאפשר לכל הפרופילים בכיתה לשלם תעריף cached מופחת (~75%-90% חיסכון בקלט).
+   אם התוכן קצר מסף המינימום של Gemini או המטמון לא נתמך — חוזר אוטומטית ובשקט ל-systemInstruction רגיל. */
+const CONTEXT_CACHE_MIN_CHARS = 2400
+const CONTEXT_CACHE_TTL_SEC = 3600
+const CONTEXT_CACHE_MAX_ENTRIES = 60
+const contextCacheStore = new Map<string, { name: string | null; expiresAt: number }>()
+const contextCacheInflight = new Map<string, Promise<string | null>>()
+
+function evictContextCacheByName(name: string): void {
+  for (const [k, v] of contextCacheStore) {
+    if (v.name === name) contextCacheStore.delete(k)
+  }
+}
+
+export async function getOrCreateGeminiContextCache(
+  model: string,
+  systemText: string,
+  ttlSeconds = CONTEXT_CACHE_TTL_SEC,
+): Promise<string | null> {
+  if (process.env.GEMINI_EXPLICIT_CACHE === '0') return null
+  if (systemText.length < CONTEXT_CACHE_MIN_CHARS) return null
+  const key = process.env.GEMINI_API_KEY?.trim()
+  if (!key) return null
+
+  const digest = createHash('sha1').update(`${model}\0${systemText}`).digest('hex').slice(0, 20)
+  const hit = contextCacheStore.get(digest)
+  if (hit && Date.now() < hit.expiresAt) return hit.name
+
+  const pending = contextCacheInflight.get(digest)
+  if (pending) return pending
+
+  const creation = (async (): Promise<string | null> => {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/cachedContents?key=${key}`
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: model.startsWith('models/') ? model : `models/${model}`,
+          systemInstruction: { parts: [{ text: systemText }] },
+          ttl: `${ttlSeconds}s`,
+        }),
+      })
+      if (!res.ok) {
+        /* למשל תוכן מתחת לסף הטוקנים המינימלי של Gemini — זוכרים שלא לנסות שוב 30 דקות */
+        contextCacheStore.set(digest, { name: null, expiresAt: Date.now() + 30 * 60_000 })
+        return null
+      }
+      const data = (await res.json()) as { name?: string }
+      const name = typeof data.name === 'string' && data.name.length > 0 ? data.name : null
+      contextCacheStore.set(digest, {
+        name,
+        expiresAt: Date.now() + Math.max(60, ttlSeconds - 300) * 1000,
+      })
+      if (contextCacheStore.size > CONTEXT_CACHE_MAX_ENTRIES) {
+        contextCacheStore.delete(contextCacheStore.keys().next().value as string)
+      }
+      return name
+    } catch {
+      return null
+    } finally {
+      contextCacheInflight.delete(digest)
+    }
+  })()
+
+  contextCacheInflight.set(digest, creation)
+  return creation
+}
+
+/* קריאת JSON עם Explicit Context Caching (לייצוא וריאציות כיתתי: ה-system הקבוע נשמר ב-Gemini לשעה) */
+export async function callGeminiJSONCached(
+  system: string,
+  user: string,
+  maxTokens = 12000,
+  opts: { signal?: AbortSignal; model?: string; thinkingBudget?: number } = {},
+): Promise<string> {
+  const model = opts.model ?? CONTENT_MODEL
+  const cachedContent = await getOrCreateGeminiContextCache(model, system)
+  return geminiCall(model, system, user, maxTokens, {
+    json: true,
+    signal: opts.signal,
+    thinkingBudget: opts.thinkingBudget ?? 1024,
+    feature: 'quest_gen',
+    maxAttemptsPrimary: 2,
+    cachedContent,
+  })
 }
 
 /* קריאת JSON (system+user) — ליצירת שיעור/חידות/הגהת וריאנטים על Pro עם תקרת חשיבה מבוקרת (1024) למניעת התנפחות עלות/זמן. */

@@ -43,6 +43,7 @@ import { runInputSafetyCheck, runOutputSafetyCheck, logContentSafety, SAFETY_BLO
 import { refineGameData, factCheckInBackground, type FactCheckMeta } from '../lib/factCheck.js'
 import { rephraseForAddress } from '../lib/questVariants.js'
 import { prepareVariant, type VariantResult } from '../lib/variantShare.js'
+import { bucketClassProfiles } from '../lib/variantBuckets.js'
 import { enforceSceneFit, analyzeQuest, bandOfGameData, type FitStats } from '../lib/sceneFit.js'
 import { fixStudentAddress } from '../lib/studentAddress.js'
 import { proposeSceneShortening } from '../lib/sceneShorten.js'
@@ -441,6 +442,191 @@ questsRouter.post('/:id/variant', requireStaff, requireCanShare, async (req, res
   }
 })
 
+/* ── POST /api/quests/:id/variants/class — ייצוא וריאציות כיתתי מקבילי ומקובץ-פרופילים (SSE) ──
+   מקבץ את תלמידי הכיתה לדליים (Buckets) לפי הפרופיל האפקטיבי הרלוונטי לשיעור, מריץ עד 3 דליים במקביל
+   (תוך שימוש ב-Explicit Context Cache ב-Gemini ובשיתוף חלקים ב-variantShare), שומר ב-batch upsert
+   לכל דלי ומזרים התקדמות בזמן אמת ב-SSE. */
+const classVariantsSchema = z.object({
+  classId: z.string().min(1),
+  studentIds: z.array(z.string().min(1)).max(120).optional(),
+})
+
+questsRouter.post('/:id/variants/class', requireStaff, requireCanShare, async (req, res, next) => {
+  try {
+    const parsed = classVariantsSchema.safeParse(req.body)
+    if (!parsed.success) throw new AppError(400, 'classId נדרש')
+    const { classId, studentIds: requestedIds } = parsed.data
+    const questId = String(req.params.id)
+
+    /* מורה אורח: הדמיית ייצוא כיתתי מהיר במקביל (SSE) בלי AI ובלי DB */
+    if (isDemoGuest(req)) {
+      const ids = requestedIds ?? []
+      res.setHeader('Content-Type', 'text/event-stream')
+      res.setHeader('Cache-Control', 'no-cache')
+      res.setHeader('Connection', 'keep-alive')
+      res.flushHeaders()
+      const send = (payload: unknown) => { res.write(`data: ${JSON.stringify(payload)}\n\n`) }
+      const uniqueBuckets = Math.max(1, Math.min(ids.length, Math.ceil(ids.length / 3)))
+      const savedPercent = ids.length > 0 ? Math.round(((ids.length - uniqueBuckets) / ids.length) * 100) : 0
+      send({ started: true, total: ids.length, uniqueBuckets, savedPercent })
+      let completed = 0
+      for (const sid of ids) {
+        if (res.writableEnded) break
+        send({ studentId: sid, status: 'working' })
+        await new Promise((r) => setTimeout(r, 180))
+        const snap = demoVariantSnapshot(sid) ?? { textLevel: 8 }
+        completed++
+        send({ studentId: sid, status: 'done', profileSnapshot: snap, completed, total: ids.length })
+      }
+      send({ done: true, completed, total: ids.length, uniqueBuckets, savedPercent })
+      res.end()
+      return
+    }
+
+    const { data: quest } = await supabaseAdmin.from('quests').select('*').eq('id', questId).single()
+    if (!quest) throw new AppError(404, 'שיעור לא נמצא')
+    await ensureOwner(req, (quest as { created_by?: string | null }).created_by ?? null)
+
+    const { data: classRow } = await supabaseAdmin.from('classes').select('id, school_id, grade_label').eq('id', classId).maybeSingle()
+    const row = classRow as { id?: string; school_id?: string | null; grade_label?: string | null } | null
+    const viewer = await loadViewer(req)
+    if (viewer.role !== 'super_admin' && (!row?.id || !canAssignToClass(viewer, { id: row.id, school_id: row.school_id ?? null }))) {
+      throw new AppError(403, 'אין הרשאה ליצור גרסאות עבור כיתה זו')
+    }
+    const gradeLabel = row?.grade_label ?? null
+
+    const { data: memberRows } = await supabaseAdmin.from('class_members').select('user_id').eq('class_id', classId)
+    const classStudentIds = new Set((memberRows ?? []).map((m: { user_id: string }) => m.user_id))
+    const targetIds = requestedIds && requestedIds.length > 0
+      ? requestedIds.filter((id) => classStudentIds.has(id))
+      : [...classStudentIds]
+
+    const questSubjectId = (quest as { subject_id?: string | null }).subject_id ?? null
+    const baseGd = quest.game_data as GameData
+
+    /* טעינת פרופילי כל תלמידי הכיתה במקביל וקיבוץ לדליים ייחודיים */
+    const profiles = await Promise.all(
+      targetIds.map(async (studentId) => {
+        const eff = await loadEffectiveProfile(studentId, classId, questSubjectId)
+        const textLevel = eff.profile.textLevel
+        const perPuzzleLevel: Record<string, number> = { ...eff.profile.perPuzzleLevel }
+        const moralLevel = moralDilemmaDepth(gradeToLevel(gradeLabel) ?? undefined, textLevel)
+        return { studentId, levels: { textLevel, perPuzzleLevel, moralLevel } }
+      }),
+    )
+
+    const plan = bucketClassProfiles(profiles, baseGd)
+    const hasTable = await hasQuestVariants()
+
+    res.setHeader('Content-Type', 'text/event-stream')
+    res.setHeader('Cache-Control', 'no-cache')
+    res.setHeader('Connection', 'keep-alive')
+    res.flushHeaders()
+
+    let closed = false
+    req.on('close', () => { closed = true })
+    const send = (payload: unknown) => {
+      if (!closed && !res.writableEnded) res.write(`data: ${JSON.stringify(payload)}\n\n`)
+    }
+
+    send({
+      started: true,
+      total: plan.totalStudents,
+      uniqueBuckets: plan.uniqueBuckets,
+      savedPercent: plan.savedPercent,
+    })
+
+    if (plan.buckets.length === 0) {
+      send({ done: true, completed: 0, total: 0, uniqueBuckets: 0, savedPercent: 0 })
+      res.end()
+      return
+    }
+
+    let completed = 0
+    let cursor = 0
+    const CONCURRENCY = 3
+
+    const worker = async () => {
+      while (!closed && cursor < plan.buckets.length) {
+        const bucket = plan.buckets[cursor++]
+        for (const sid of bucket.studentIds) send({ studentId: sid, status: 'working' })
+
+        try {
+          const job = await prepareVariant(questId, baseGd, bucket.levels)
+          let built: VariantResult
+          try {
+            await chargePaid(req, 'variant', { units: variantUnits(job.toMake), questId })
+            built = await job.run()
+          } finally {
+            job.release()
+          }
+
+          const snapshot = {
+            textLevel: bucket.levels.textLevel,
+            perPuzzleLevel: bucket.levels.perPuzzleLevel,
+            moralLevel: bucket.levels.moralLevel,
+            parts: built.parts,
+          }
+
+          if (hasTable) {
+            const nowIso = new Date().toISOString()
+            const rows = bucket.studentIds.map((sid) => ({
+              quest_id: questId,
+              student_id: sid,
+              game_data: built.gameData,
+              profile_snapshot: snapshot,
+              created_at: nowIso,
+            }))
+            const { error: upErr } = await supabaseAdmin
+              .from('quest_variants')
+              .upsert(rows, { onConflict: 'quest_id,student_id' })
+            if (upErr) logError('[variant:class] batch upsert failed:', upErr.message)
+          }
+
+          for (const sid of bucket.studentIds) {
+            completed++
+            send({
+              studentId: sid,
+              status: 'done',
+              profileSnapshot: snapshot,
+              shared: built.shared,
+              completed,
+              total: plan.totalStudents,
+            })
+          }
+        } catch (err) {
+          const code = err instanceof AppError ? err.code : undefined
+          const message = err instanceof Error ? err.message : 'שגיאה ביצירת הגרסה'
+          for (const sid of bucket.studentIds) {
+            completed++
+            send({
+              studentId: sid,
+              status: 'error',
+              code,
+              error: message,
+              completed,
+              total: plan.totalStudents,
+            })
+          }
+        }
+      }
+    }
+
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, plan.buckets.length) }, worker))
+    send({ done: true, completed, total: plan.totalStudents, uniqueBuckets: plan.uniqueBuckets, savedPercent: plan.savedPercent })
+    if (!res.writableEnded) res.end()
+  } catch (err) {
+    if (res.headersSent) {
+      if (!res.writableEnded) {
+        res.write(`data: ${JSON.stringify({ error: err instanceof Error ? err.message : 'שגיאה' })}\n\n`)
+        res.end()
+      }
+      return
+    }
+    next(err)
+  }
+})
+
 /* ── POST /api/quests/:id/review-quest — יצירת "הדמיית חזרה" מהמושגים החלשים ──
    לולאת ה-spaced-retrieval: השרת מחשב את המושגים/היעדים שהכיתה נכשלה בהם (מה-events
    המסוכמים), ומייצר הרפתקת-המשך קצרה (4 סצנות) שבוחנת אותם **מזווית חדשה** דרך צינור
@@ -450,12 +636,22 @@ questsRouter.post('/:id/variant', requireStaff, requireCanShare, async (req, res
    הרשאה: אותו כלל כמו מסך התוצאות (loadReviewBasis) — מנהל/עירוני 403; מטלה שאינה קיימת *או שאינה גלויה למורה* 404 אחיד; ובנוסף המורה
    חייב להיות יוצר ההדמיה (ensureOwner). התחומים לחיזוק מחושבים בליבת התוצאות (אותו מקור כמו review.weakCount שבמסך), ורק אחרי
    שלפחות REVIEW_MIN_COMPLETED תלמידים סיימו — כדי שהדמיה חדשה (שאפשר גם לשתף) לא תיבנה על ביצועים של תלמיד/ה בודד/ת. */
-const reviewQuestSchema = z.object({ assignmentId: z.string().uuid() })
+const reviewQuestSchema = z.object({
+  assignmentId: z.string().uuid(),
+  /* mini=true → מיני-שיעור חיזוק מהיר של 3 סצנות (Analytics 2.0), ממוקד בטעויות התפיסה שאותרו */
+  mini: z.boolean().optional(),
+  misconceptions: z.array(z.object({
+    title: z.string().min(1).max(120),
+    pattern: z.string().min(1).max(320),
+  })).max(4).optional(),
+})
 
 questsRouter.post('/:id/review-quest', requireStaff, async (req, res, next) => {
   try {
     const parsed = reviewQuestSchema.safeParse(req.body)
     if (!parsed.success) throw new AppError(400, 'assignmentId נדרש')
+    const isMini = parsed.data.mini === true
+    const extraMisconceptions = parsed.data.misconceptions ?? []
     /* מנוי: שיעור חזרה הוא שיעור חדש */
     await assertCanCreate(req)
 
@@ -473,13 +669,20 @@ questsRouter.post('/:id/review-quest', requireStaff, async (req, res, next) => {
     if (basis.completed < REVIEW_MIN_COMPLETED) {
       throw new AppError(400, `אפשר ליצור שיעור חזרה אחרי ש-${REVIEW_MIN_COMPLETED} תלמידים לפחות סיימו את השיעור — עד אז אין מספיק נתונים`)
     }
-    const concepts = weakConceptsFromReview(basis.concepts, base.game_data)
+    const baseConcepts = weakConceptsFromReview(basis.concepts, base.game_data)
+    const misconceptionConcepts = extraMisconceptions.map((m) => ({
+      text: m.title,
+      successRate: 0.4,
+      details: [`טעות תפיסה שזוהתה בכיתה: ${m.pattern}`],
+    }))
+    const concepts = [...misconceptionConcepts, ...baseConcepts].slice(0, 8)
     if (concepts.length === 0) {
       throw new AppError(400, 'אין מושגים חלשים לחיזוק — הכיתה שלטה בחומר או שאין עדיין מספיק נתונים')
     }
 
-    /* יעדי שיעור החזרה = המושגים החלשים (עד 8) */
-    const objectives = concepts.slice(0, 8).map((c, i) => ({ id: `obj_${i + 1}`, text: c.text }))
+    /* יעדי שיעור החזרה = טעויות התפיסה והמושגים החלשים (עד 8; במיני-שיעור עד 4 ממוקדים) */
+    const maxObj = isMini ? 4 : 8
+    const objectives = concepts.slice(0, maxObj).map((c, i) => ({ id: `obj_${i + 1}`, text: c.text }))
 
     /* מאגר תמונות למיחזור מהשיעור המקורי */
     const baseGd = base.game_data as { scenes?: { imageUrl?: string }[]; endingGood?: { imageUrl?: string }; endingBad?: { imageUrl?: string }; cover?: { imagePrompt?: string; imageUrl?: string } }
@@ -491,14 +694,14 @@ questsRouter.post('/:id/review-quest', requireStaff, async (req, res, next) => {
       endingBad: baseGd.endingBad?.imageUrl,
     }
 
-    const reviewTitle = `חזרה: ${base.title}`.slice(0, 120)
+    const reviewTitle = `${isMini ? 'חיזוק מהיר' : 'חזרה'}: ${base.title}`.slice(0, 120)
     /* שיעור חזרה יורש את מקצוע השיעור המקורי */
     const inheritedSubject = await subjectFieldsOfQuest(base.id)
     const params: QuestGenerationParams = {
       title: reviewTitle,
       subjectName: inheritedSubject.subjectName ?? undefined,
       curriculum: (base.curriculum as string | null) ?? '',
-      questLength: 4,
+      questLength: isMini ? 3 : 4,
       puzzlePreferences: { types: { multipleChoice: true, trueFalse: true, wordCompletion: true } },
       difficultySettings: (base.difficulty_settings as Record<string, unknown> | null) ?? undefined,
       includeDrHolo: true,

@@ -2,10 +2,11 @@ import { Router } from 'express'
 import { createHash } from 'node:crypto'
 import { supabaseAdmin } from '../lib/supabase.js'
 import { claude } from '../lib/claude.js'
-import { callGeminiText } from '../lib/gemini.js'
+import { callGeminiText, hasGeminiKey } from '../lib/gemini.js'
 import { engineFor } from '../lib/modelRouter.js'
 import { HISTORICAL_NEGATIVE } from '../lib/together.js'
 import {
+  editImageInHebrew,
   generateSceneImage,
   getActiveImageProvider,
 } from '../lib/geminiImage.js'
@@ -626,10 +627,95 @@ Rules:
   return out
 }
 
-/* ── POST /api/quests/:id/edit-image — עדכון תמונת סצנה מהוראה בעברית (שכתוב פרומפט + Qwen-Image, ~2.2 אג׳) ── */
+/* עריכת תמונה ישירה בעברית ב-Gemini Image (שומרת קומפוזיציה ודמויות), עם fallback אוטומטי ליצירה מחדש */
+async function editOrRegenerateImage(opts: {
+  existingUrl?: string | null
+  currentPrompt: string
+  instruction: string
+  artStyle?: string
+  sceneTitle?: string
+  lessonTitle: string
+  historical?: boolean
+  establishing?: boolean
+  isCover?: boolean
+  questId: string
+  mode?: 'edit' | 'regenerate'
+}): Promise<{ b64: string; mimeType: string; imagePrompt: string; problems: string[]; editedInPlace: boolean }> {
+  const canEditInPlace = opts.mode !== 'regenerate' && !!opts.existingUrl && hasGeminiKey()
+  if (canEditInPlace) {
+    try {
+      const sourceImage = await downloadImageAsBase64(opts.existingUrl!)
+      if (sourceImage) {
+        const extraGuard = [
+          opts.historical ? 'Keep historical architecture newly built and intact (no ruins).' : '',
+          opts.establishing ? 'Keep the scene an empty establishing view with no people or characters.' : '',
+        ].filter(Boolean).join(' ')
+        const fullInstruction = extraGuard ? `${opts.instruction} (${extraGuard})` : opts.instruction
+        /* מריצים במקביל: עריכה ישירה של התמונה ב-Gemini Image + סנכרון פרומפט טקסטואלי לשימוש עתידי */
+        const [edited, syncedPrompt] = await Promise.all([
+          editImageInHebrew({
+            sourceImage,
+            instruction: fullInstruction,
+            artStyle: opts.artStyle,
+            aspectRatio: '16:9',
+            usage: { questId: opts.questId },
+          }),
+          mergeHebrewImageEdit(opts.currentPrompt, opts.instruction, {
+            sceneTitle: opts.sceneTitle,
+            historical: opts.historical,
+            establishing: opts.establishing,
+          }).catch(() => opts.currentPrompt),
+        ])
+        const review = await reviewSceneImage(edited.b64, {
+          prompt: syncedPrompt || opts.instruction,
+          establishing: opts.establishing,
+          lessonTitle: opts.lessonTitle,
+        }).catch(() => ({ ok: true, problems: [] as string[] }))
+        return {
+          b64: edited.b64,
+          mimeType: edited.mimeType,
+          imagePrompt: syncedPrompt || opts.currentPrompt,
+          problems: review.ok ? [] : review.problems,
+          editedInPlace: true,
+        }
+      }
+    } catch (err) {
+      console.warn('[images:edit-image] עריכה ישירה ב-Gemini Image נכשלה — עובר ליצירה מחדש מהפרומפט:', err instanceof Error ? err.message : err)
+    }
+  }
+
+  /* fallback או מצב regenerate: שכתוב פרומפט באנגלית + יצירה מלאה */
+  const mergedPrompt = await mergeHebrewImageEdit(opts.currentPrompt, opts.instruction, {
+    sceneTitle: opts.sceneTitle,
+    historical: opts.historical,
+    establishing: opts.establishing,
+  })
+  const base = opts.isCover
+    ? `${mergedPrompt.replace(/[.\s]+$/, '')}, ${COVER_SUFFIX}`
+    : await scenePrompt(mergedPrompt, undefined, { historical: opts.historical, establishing: opts.establishing })
+  const extraNeg = opts.isCover
+    ? (opts.historical ? `${HISTORICAL_NEGATIVE}, ${COVER_HISTORICAL_NEGATIVE}` : undefined)
+    : withNegative(opts.historical ? HISTORICAL_NEGATIVE : undefined, opts.establishing)
+  const checked = await generateCheckedScene(base, opts.artStyle, extraNeg, {
+    establishing: opts.establishing,
+    lessonTitle: opts.lessonTitle,
+    hasDrHolo: false,
+    isHistorical: opts.historical,
+    questId: opts.questId,
+  })
+  return {
+    b64: checked.b64,
+    mimeType: checked.mimeType,
+    imagePrompt: mergedPrompt,
+    problems: checked.problems,
+    editedInPlace: false,
+  }
+}
+
+/* ── POST /api/quests/:id/edit-image — עריכה ישירה של התמונה הקיימת בעברית ב-Gemini Image (עם fallback לשכתוב פרומפט) ── */
 imagesRouter.post('/:id/edit-image', requireCreator, rateLimitByUser('edit-image', REGENERATE_PER_MIN), async (req, res, next) => {
   try {
-    const { sceneId, instruction } = (req.body ?? {}) as { sceneId?: string; instruction?: string }
+    const { sceneId, instruction, mode } = (req.body ?? {}) as { sceneId?: string; instruction?: string; mode?: 'edit' | 'regenerate' }
     if (!sceneId) throw new AppError(400, 'חסר sceneId')
     if (!instruction?.trim() || instruction.trim().length < 2) throw new AppError(400, 'יש להזין הוראת עריכה בעברית')
     if (instruction.length > 500) throw new AppError(400, 'הוראת העריכה ארוכה מדי (עד 500 תווים)')
@@ -651,27 +737,28 @@ imagesRouter.post('/:id/edit-image', requireCreator, rateLimitByUser('edit-image
     /* עדכון תמונת העטיפה בהוראה חופשית בעברית (מחלון העריכה של שקופית 1) */
     if (sceneId === COVER_SCENE_ID) {
       await chargePaid(req, 'image', { questId: quest.id })
-      const mergedPrompt = await mergeHebrewImageEdit(gameData.cover?.imagePrompt ?? '', instruction.trim(), {
+      const result = await editOrRegenerateImage({
+        existingUrl: gameData.cover?.imageUrl,
+        currentPrompt: gameData.cover?.imagePrompt ?? '',
+        instruction: instruction.trim(),
+        artStyle: quest.art_style ?? undefined,
         sceneTitle: quest.title,
+        lessonTitle: quest.title,
         historical: gameData.isHistorical,
         establishing: false,
-      })
-      const base = `${mergedPrompt.replace(/[.\s]+$/, '')}, ${COVER_SUFFIX}`
-      const extraNeg = gameData.isHistorical ? `${HISTORICAL_NEGATIVE}, ${COVER_HISTORICAL_NEGATIVE}` : undefined
-      const checked = await generateCheckedScene(base, quest.art_style ?? undefined, extraNeg, {
-        lessonTitle: quest.title,
-        hasDrHolo: false,
-        isHistorical: gameData.isHistorical,
+        isCover: true,
         questId: quest.id,
+        mode,
       })
-      const imageUrl = await uploadBase64Image(checked.b64, `holoacademy/${quest.id}`, `cover_edit_${uniqueSuffix()}`, checked.mimeType)
-      const updateErr = await saveCover(quest.id, { url: imageUrl, prompt: mergedPrompt })
+      const imageUrl = await uploadBase64Image(result.b64, `holoacademy/${quest.id}`, `cover_edit_${uniqueSuffix()}`, result.mimeType)
+      const updateErr = await saveCover(quest.id, { url: imageUrl, prompt: result.imagePrompt })
       if (updateErr) throw new AppError(500, updateErr)
       res.json({
         sceneId: COVER_SCENE_ID,
         imageUrl,
-        imagePrompt: mergedPrompt,
-        warning: checked.problems.length ? COVER_WARNING : undefined,
+        imagePrompt: result.imagePrompt,
+        editedInPlace: result.editedInPlace,
+        warning: result.problems.length ? COVER_WARNING : undefined,
       })
       return
     }
@@ -683,34 +770,33 @@ imagesRouter.post('/:id/edit-image', requireCreator, rateLimitByUser('edit-image
     await chargePaid(req, 'image', { questId: quest.id })
 
     const establishing = isEstablishingScene(scene, gameData)
-    const mergedPrompt = await mergeHebrewImageEdit(scene.imagePrompt ?? '', instruction.trim(), {
+    const result = await editOrRegenerateImage({
+      existingUrl: scene.imageUrl,
+      currentPrompt: scene.imagePrompt ?? '',
+      instruction: instruction.trim(),
+      artStyle: quest.art_style ?? undefined,
       sceneTitle: scene.title,
+      lessonTitle: quest.title,
       historical: gameData.isHistorical,
       establishing,
-    })
-
-    const base = await scenePrompt(mergedPrompt, scene.drHoloExpression, { historical: gameData.isHistorical, establishing })
-    const extraNeg = withNegative(gameData.isHistorical ? HISTORICAL_NEGATIVE : undefined, establishing)
-    const checked = await generateCheckedScene(base, quest.art_style ?? undefined, extraNeg, {
-      establishing,
-      lessonTitle: quest.title,
-      hasDrHolo: false,
-      isHistorical: gameData.isHistorical,
+      isCover: false,
       questId: quest.id,
+      mode,
     })
 
     const publicId = `scene_${scene.id}_edit_${uniqueSuffix()}`
-    const imageUrl = await uploadBase64Image(checked.b64, `holoacademy/${quest.id}`, publicId, checked.mimeType)
+    const imageUrl = await uploadBase64Image(result.b64, `holoacademy/${quest.id}`, publicId, result.mimeType)
 
-    const updateErr = await saveImageUrlsFresh(quest.id, [{ sceneId, kind: 'scene', url: imageUrl, prompt: mergedPrompt }])
+    const updateErr = await saveImageUrlsFresh(quest.id, [{ sceneId, kind: 'scene', url: imageUrl, prompt: result.imagePrompt }])
     if (updateErr) throw new AppError(500, updateErr)
     void refreshQuestThumb(quest.id)
 
     res.json({
       sceneId,
       imageUrl,
-      imagePrompt: mergedPrompt,
-      warning: checked.problems.length ? IMAGE_WARNING(scene.title ?? scene.id) : undefined,
+      imagePrompt: result.imagePrompt,
+      editedInPlace: result.editedInPlace,
+      warning: result.problems.length ? IMAGE_WARNING(scene.title ?? scene.id) : undefined,
     })
   } catch (err) {
     next(err)

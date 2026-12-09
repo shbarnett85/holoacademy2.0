@@ -305,8 +305,8 @@ export default function QuestWorkspace({ questId, title, subtitle, scenes, cover
     flashToast('הסצנה עודכנה ✓')
   }
 
-  /* עדכון תמונת סצנה מהוראה חופשית בעברית (שכתוב פרומפט + Qwen-Image) */
-  async function editImage(sceneId: string, instruction: string): Promise<string | undefined> {
+  /* עריכה ישירה של תמונת סצנה בעברית (Gemini Image, שומרת קומפוזיציה ודמויות) */
+  async function editImage(sceneId: string, instruction: string): Promise<{ imagePrompt?: string; editedInPlace?: boolean }> {
     const res = await apiFetch(`/api/quests/${questId}/edit-image`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -316,15 +316,15 @@ export default function QuestWorkspace({ questId, title, subtitle, scenes, cover
       const body = await res.json().catch(() => null)
       throw new Error(body?.error ?? 'עדכון התמונה נכשל')
     }
-    const { imageUrl, imagePrompt } = (await res.json()) as { imageUrl: string; imagePrompt?: string }
+    const { imageUrl, imagePrompt, editedInPlace } = (await res.json()) as { imageUrl: string; imagePrompt?: string; editedInPlace?: boolean }
     if (sceneId === COVER_ID) {
       setNewCover(bustCache(imageUrl))
       if (imagePrompt) setNewCoverPrompt(imagePrompt)
     } else {
       patchScene(sceneId, { imageUrl: bustCache(imageUrl), ...(imagePrompt ? { imagePrompt } : {}) })
     }
-    flashToast('התמונה עודכנה ✓')
-    return imagePrompt
+    flashToast(editedInPlace ? 'התמונה הקיימת נערכה ישירות ✓' : 'התמונה עודכנה ✓')
+    return { imagePrompt, editedInPlace }
   }
 
   /* יצירת קריינות עברית On-Demand (Gemini TTS) ב-SSE */

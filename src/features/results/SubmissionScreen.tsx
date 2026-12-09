@@ -170,7 +170,7 @@ export default function SubmissionScreen({ submissionId, studentId }: { submissi
             {shownTab === 'objectives' && (d.objectives.length > 0
               ? <Objectives objectives={d.objectives} onOpenStudent={toStudent} />
               : <EmptyState title={UI.objectivesEmpty} whatNext={UI.objectivesEmptyNext} />)}
-            {shownTab === 'actions' && <Actions view={d} onDiscuss={setDiscussId} />}
+            {shownTab === 'actions' && <Actions view={d} onDiscuss={setDiscussId} apiQs={apiQs} isGuest={isGuest} />}
           </MainPanel>
         )} />
     )
