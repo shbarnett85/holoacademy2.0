@@ -47,9 +47,15 @@ describe('החיוב פעיל', () => {
     await expect(assertCanCreate(req({ userId: teacher }))).rejects.toMatchObject({ status: 402 })
     expect(await billingStatus(req({ userId: teacher }))).toMatchObject({ state: 'ended', canCreate: false })
   })
-  it('מורה אורח, מנהל-על וארגון הדגמה אינם חייבים במנוי, ולא נוצרת להם שורה', async () => {
+  it('מורה אורח, מנהל בית ספר, מנהל ארגון, מנהל-על וארגון הדגמה אינם חייבים במנוי, ולא נוצרת להם שורה', async () => {
     const demoSchool = seedSchool(h.fake.db, 'demo', { demo_data_enabled: true })
-    for (const who of [{ userId: 'g', isGuest: true }, { userId: 's', role: 'super_admin' as const }, { userId: 'd', schoolId: demoSchool }]) {
+    for (const who of [
+      { userId: 'g', isGuest: true },
+      { userId: 'a', role: 'admin' as const },
+      { userId: 'm', role: 'municipal_admin' as const },
+      { userId: 's', role: 'super_admin' as const },
+      { userId: 'd', schoolId: demoSchool },
+    ]) {
       expect(await billingStatus(req(who), T0)).toMatchObject({ enforced: true, state: 'free', canCreate: true })
       await expect(assertCanCreate(req(who))).resolves.toBeUndefined()
     }

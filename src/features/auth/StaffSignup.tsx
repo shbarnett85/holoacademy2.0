@@ -59,8 +59,8 @@ export default function StaffSignup() {
         method: 'POST',
         body: JSON.stringify({
           name: name.trim(), email: email.trim(), password,
-          /* מנהל — רק ביצירת בית ספר חדש; הצטרפות לבית ספר קיים היא תמיד כמורה (השרת אוכף) */
-          role: isNewSchool ? role : 'teacher',
+          /* כרגע ההרשמה העצמית והמנוי פתוחים למורים בלבד (מנהל מושבת עד פתיחת מסלול בתי ספר) */
+          role: 'teacher',
           ...(isNewSchool ? { newSchoolName: newSchoolName.trim() } : { schoolId }),
         }),
       })
@@ -126,7 +126,7 @@ export default function StaffSignup() {
         <BrandLogo height={56} />
         <div>
           <h1 className="holo-text-glow font-black" style={{ fontSize: '2.2rem' }}>הרשמת צוות</h1>
-          <p className="mt-1 text-sm" style={{ color: 'var(--color-muted)' }}>מורה או מנהל חדש</p>
+          <p className="mt-1 text-sm" style={{ color: 'var(--color-muted)' }}>הרשמת מורה חדש</p>
         </div>
       </div>
         <label className="block mb-1 text-sm" style={{ color: 'var(--color-muted)' }}>שם מלא</label>
@@ -157,20 +157,27 @@ export default function StaffSignup() {
               className="mb-4" style={inputStyle} autoFocus />
             <label className="block mb-1 text-sm" style={{ color: 'var(--color-muted)' }}>תפקיד בבית הספר החדש</label>
             <div className="grid grid-cols-2 gap-3 mb-2">
-              {([{ k: 'teacher', l: '🧑‍🏫 מורה' }, { k: 'admin', l: '🛡️ מנהל' }] as const).map((r) => (
-                <button
-                  key={r.k}
-                  type="button"
-                  onClick={() => setRole(r.k)}
-                  className={`holo-button holo-button--staff text-center${role === r.k ? ' is-selected' : ''}`}
-                  style={{ padding: '0.7rem', fontFamily: 'inherit', fontWeight: 'inherit' }}
-                >
-                  {r.l}
-                </button>
-              ))}
+              <button
+                type="button"
+                onClick={() => setRole('teacher')}
+                className={`holo-button holo-button--staff text-center${role === 'teacher' ? ' is-selected' : ''}`}
+                style={{ padding: '0.7rem', fontFamily: 'inherit', fontWeight: 'inherit' }}
+              >
+                🧑‍🏫 מורה
+              </button>
+              <button
+                type="button"
+                disabled
+                aria-disabled="true"
+                title="הרשמת מנהל בית ספר תיפתח בקרוב — כרגע ההרשמה והמנוי זמינים למורים בלבד"
+                className="holo-button holo-button--staff text-center"
+                style={{ padding: '0.7rem', fontFamily: 'inherit', fontWeight: 'inherit', opacity: 0.55 }}
+              >
+                🛡️ מנהל (בקרוב)
+              </button>
             </div>
             <p className="text-xs mb-4" style={{ color: 'var(--color-muted)', lineHeight: 1.6 }}>
-              {role === 'admin' ? 'מנהל מוסיף מורים, פותח כיתות ומאשר מורים שמבקשים להצטרף לבית הספר.' : 'מורה בודד — יוצר כיתות ומקבל דוחות תלמידים.'}
+              מורה בודד — יוצר שיעורים וכיתות ומקבל דוחות תלמידים. חשבונות מנהל בית ספר ייפתחו בקרוב.
             </p>
           </>
         )}

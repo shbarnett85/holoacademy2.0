@@ -53,7 +53,8 @@ async function isDemoOrg(schoolId: string | null): Promise<boolean> {
 export async function isBillingExempt(req: Request): Promise<boolean> {
   const s = req.staff
   if (!s) return true /* מי שאינו צוות (מבקר) אינו לקוח */
-  if (s.isGuest || s.role === 'super_admin') return true
+  /* כרגע מנוי אישי זמין למורים בלבד (role='teacher'); מנהלים, מנהל-על ומורה אורח אינם רוכשים מנוי אישי */
+  if (s.isGuest || s.role !== 'teacher') return true
   return isDemoOrg(s.schoolId)
 }
 
