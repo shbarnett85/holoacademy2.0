@@ -43,17 +43,22 @@ app.disable('x-powered-by')
 /* כותרות אבטחה (CSP, HSTS, X-Frame-Options, nosniff, Referrer-Policy) — תנאי סף לסליקה ולגופים ציבוריים */
 const CSP_DIRECTIVES = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com",
+  "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://connect.facebook.net",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
-  "img-src 'self' https://res.cloudinary.com https://*.cloudinary.com data: blob:",
+  "img-src 'self' https://res.cloudinary.com https://*.cloudinary.com https://www.facebook.com data: blob:",
   "media-src 'self' https://res.cloudinary.com https://*.cloudinary.com data: blob:",
-  "connect-src 'self' https://challenges.cloudflare.com https://res.cloudinary.com",
+  "connect-src 'self' https://challenges.cloudflare.com https://res.cloudinary.com https://www.facebook.com https://connect.facebook.net",
   "frame-src https://challenges.cloudflare.com",
   "frame-ancestors 'none'",
   "object-src 'none'",
   "base-uri 'self'",
 ].join('; ')
+
+function getMetaPixelId(): string | null {
+  const raw = (process.env.META_PIXEL_ID || process.env.VITE_META_PIXEL_ID || '').trim()
+  return /^\d{5,25}$/.test(raw) ? raw : null
+}
 
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -99,7 +104,14 @@ app.get('/api/health', (_req, res) => {
     contentEngine: engineFor('generation'),
     imageProvider: getActiveImageProvider(),
     billingProvider: paymentProvider(),
+    metaPixelConfigured: !!getMetaPixelId(),
   })
+})
+
+/* הגדרות ציבוריות בטוחות לקליינט (מאפשר הפעלת Meta Pixel ב-Railway בלי לבנות מחדש את הקליינט) */
+app.get('/api/config/public', (_req, res) => {
+  res.set('Cache-Control', 'public, max-age=300')
+  res.json({ metaPixelId: getMetaPixelId() })
 })
 
 app.use('/api', authRouter)

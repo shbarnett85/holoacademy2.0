@@ -5,7 +5,8 @@
    אין עדיין ספק סליקה באתר: עד שיחובר, כפתורי המנויים כבויים, ומוצג הסבר במילים. */
 import { useCallback, useEffect, useState } from 'react'
 import { apiFetch } from '../../shared/lib/api'
-import { BILLING_TEXT, type AccessState, type BillingPlan, type SubscriptionStatus, type YearlyRefund } from '../../shared/lib/billing'
+import { BILLING, BILLING_TEXT, type AccessState, type BillingPlan, type SubscriptionStatus, type YearlyRefund } from '../../shared/lib/billing'
+import { trackMetaEvent } from '../../shared/lib/metaPixel'
 import { BTN, EmptyState, FONT, MIN_TARGET, RADIUS, ScreenShell, Sentence, T } from '../teacherUi'
 
 type CancelPreview = { plan: 'yearly'; refund: YearlyRefund } | { plan: 'monthly'; until: string }
@@ -59,6 +60,10 @@ export default function Billing() {
         if (r.data) {
           setMe(r.data)
           setNotice('התשלום אושר! המנוי שלך פעיל כעת וקבלה נשלחה למייל.')
+          const plan = r.data.plan === 'yearly' ? 'yearly' : 'monthly'
+          const value = plan === 'yearly' ? BILLING.yearly : BILLING.monthly
+          trackMetaEvent('Subscribe', { value, currency: 'ILS', predicted_ltv: BILLING.yearly, content_name: plan })
+          trackMetaEvent('Purchase', { value, currency: 'ILS', content_name: plan })
         } else {
           setError(r.error)
           void request<Me>('/me').then((m) => { if (alive && m.data) setMe(m.data) })
@@ -82,6 +87,11 @@ export default function Billing() {
     setBusy(true)
     setError(null)
     setNotice(null)
+    if (path === '/checkout' && body && typeof body === 'object' && 'plan' in body) {
+      const plan = (body as { plan?: BillingPlan }).plan === 'yearly' ? 'yearly' : 'monthly'
+      const value = plan === 'yearly' ? BILLING.yearly : BILLING.monthly
+      trackMetaEvent('InitiateCheckout', { value, currency: 'ILS', content_name: plan })
+    }
     const done = await request<Me & { redirectUrl?: string }>(path, body)
     if (done.error) {
       setError(done.error)

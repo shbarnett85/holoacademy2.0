@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { apiJson } from '../../shared/lib/api'
+import { trackMetaEvent } from '../../shared/lib/metaPixel'
 import EntryShell, { EntryLogo } from '../../shared/ui/EntryShell'
 import BrandLogo from '../../shared/ui/BrandLogo'
 import EntryClose from '../../shared/ui/EntryClose'
@@ -64,6 +65,7 @@ export default function StaffSignup() {
           ...(isNewSchool ? { newSchoolName: newSchoolName.trim() } : { schoolId }),
         }),
       })
+      trackMetaEvent('CompleteRegistration', { content_name: 'teacher_signup', status: true })
       setDone({ email: email.trim(), pendingApproval: res.pendingApproval === true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'ההרשמה נכשלה')

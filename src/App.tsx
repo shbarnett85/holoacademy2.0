@@ -10,6 +10,7 @@ import SecretDeck from './features/deck/SecretDeck'
 import ErrorBoundary from './shared/ui/ErrorBoundary'
 import { HoloDialogHost } from './shared/ui/dialog'
 import { initSound, installGlobalClickSound } from './shared/lib/sound'
+import { trackMetaPageView } from './shared/lib/metaPixel'
 
 /* טעינה עצלה לכל feature */
 const Home       = lazy(() => import('./features/home'))
@@ -89,6 +90,12 @@ function HomeEntryLayout() {
   )
 }
 
+function MetaPixelTracker() {
+  const { pathname } = useLocation()
+  useEffect(() => { trackMetaPageView(pathname) }, [pathname])
+  return null
+}
+
 export default function App() {
   /* ספלאש פתיחה — פעם אחת לכל טעינת לשונית (sessionStorage), לא בכל ניווט.
      קישור ישיר לשיעור (/play/:id, למשל מוואטסאפ) או למסמך משפטי נפתח ישר, בלי הספלאש. */
@@ -104,6 +111,7 @@ export default function App() {
 
   return (
     <BrowserRouter>
+      <MetaPixelTracker />
       {!splashDone && (
         <Splash onDone={() => { sessionStorage.setItem('holo_splash_seen', '1'); setSplashDone(true) }} />
       )}
