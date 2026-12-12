@@ -25,7 +25,7 @@ const CSS = `
 .lab-stage[data-leaving=reveal] { z-index: 40; animation: lab-reveal var(--lab-reveal-ms) ease-out both; }
 @keyframes lab-reveal { to { opacity: 0; } }
 .lab-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-.lab-camera { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; backface-visibility: hidden; }
+.lab-camera { position: absolute; inset: 0; transform-origin: 0 0; }
 html[data-mobile-mode="mobile-landscape"] .lab-rim__base,
 html[data-mobile-mode="mobile-landscape"] .lab-rim__swirl { filter: none; animation: none; }
 .lab-camera > img, .lab-camera > video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

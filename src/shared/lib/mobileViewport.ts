@@ -93,17 +93,32 @@ function readBrowserEnv(): ViewportEnv {
 
 let currentMode: MobileMode = 'desktop'
 let lastContent = ''
+let appliedLandscapeW: number | null = null
 const listeners = new Set<() => void>()
+
+/* סף שינוי מינימלי ברוחב הפנוי לפני כתיבה מחדש של meta viewport במצב אופקי —
+   מונע לולאת resize באנדרואיד בגלל עיגול של 1–2px ב-visualViewport.width * scale */
+export const LANDSCAPE_JITTER_PX = 48
+
+export function shouldSkipLandscapeUpdate(prevMode: MobileMode, nextMode: MobileMode, prevW: number | null, nextW: number): boolean {
+  return prevMode === 'mobile-landscape' && nextMode === 'mobile-landscape' && prevW !== null && Math.abs(nextW - prevW) < LANDSCAPE_JITTER_PX
+}
 
 export function syncMobileViewport(): MobileMode {
   if (typeof window === 'undefined' || typeof document === 'undefined') return 'desktop'
-  const plan = computeViewportPlan(readBrowserEnv())
+  const env = readBrowserEnv()
+  const plan = computeViewportPlan(env)
+
+  if (shouldSkipLandscapeUpdate(currentMode, plan.mode, appliedLandscapeW, env.usableWidth)) {
+    return currentMode
+  }
 
   const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')
   if (meta && plan.content !== lastContent) {
     meta.setAttribute('content', plan.content)
     lastContent = plan.content
   }
+  appliedLandscapeW = plan.mode === 'mobile-landscape' ? env.usableWidth : null
   document.documentElement.dataset.mobileMode = plan.mode
 
   if (plan.mode !== currentMode) {

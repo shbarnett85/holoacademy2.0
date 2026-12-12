@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computeViewportPlan, DESKTOP_TARGET_WIDTH, isMobileTouchEnv } from './mobileViewport'
+import { computeViewportPlan, DESKTOP_TARGET_WIDTH, isMobileTouchEnv, shouldSkipLandscapeUpdate } from './mobileViewport'
 
 describe('mobileViewport', () => {
   it('leaves desktop monitors and Windows touch laptops untouched', () => {
@@ -38,5 +38,13 @@ describe('mobileViewport', () => {
     expect(ipad.mode).toBe('mobile-landscape')
     expect(ipad.targetWidth).toBe(1280)
     expect(ipad.scale).toBe(0.8)
+  })
+
+  it('ignores subpixel/1-10px visualViewport jitter in landscape to prevent Android resize flicker loops', () => {
+    expect(shouldSkipLandscapeUpdate('mobile-landscape', 'mobile-landscape', 820, 819)).toBe(true)
+    expect(shouldSkipLandscapeUpdate('mobile-landscape', 'mobile-landscape', 820, 825)).toBe(true)
+    expect(shouldSkipLandscapeUpdate('mobile-landscape', 'mobile-landscape', 820, 910)).toBe(false)
+    expect(shouldSkipLandscapeUpdate('mobile-portrait', 'mobile-landscape', null, 820)).toBe(false)
+    expect(shouldSkipLandscapeUpdate('mobile-landscape', 'mobile-portrait', 820, 390)).toBe(false)
   })
 })
