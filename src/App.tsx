@@ -11,6 +11,8 @@ import ErrorBoundary from './shared/ui/ErrorBoundary'
 import { HoloDialogHost } from './shared/ui/dialog'
 import { initSound, installGlobalClickSound } from './shared/lib/sound'
 import { trackMetaPageView } from './shared/lib/metaPixel'
+import { useMobileMode } from './shared/lib/mobileViewport'
+import RotateGate from './features/player/RotateGate'
 
 /* טעינה עצלה לכל feature */
 const Home       = lazy(() => import('./features/home'))
@@ -97,6 +99,9 @@ function MetaPixelTracker() {
 }
 
 export default function App() {
+  const mobileMode = useMobileMode()
+  const isPortraitBlocked = mobileMode === 'mobile-portrait'
+
   /* ספלאש פתיחה — פעם אחת לכל טעינת לשונית (sessionStorage), לא בכל ניווט.
      קישור ישיר לשיעור (/play/:id, למשל מוואטסאפ) או למסמך משפטי נפתח ישר, בלי הספלאש. */
   const [splashDone, setSplashDone] = useState(() =>
@@ -112,7 +117,8 @@ export default function App() {
   return (
     <BrowserRouter>
       <MetaPixelTracker />
-      {!splashDone && (
+      {isPortraitBlocked && <RotateGate />}
+      {!splashDone && !isPortraitBlocked && (
         <Splash onDone={() => { sessionStorage.setItem('holo_splash_seen', '1'); setSplashDone(true) }} />
       )}
       <ErrorBoundary>

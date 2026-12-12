@@ -9,6 +9,7 @@
   "theme_color": "#E6DEFA",
   "background_color": "#E6DEFA",
   "display": "standalone",
+  "orientation": "landscape",
   "lang": "he",
   "dir": "rtl",
   "start_url": "/"

@@ -1,16 +1,12 @@
 import { useState } from 'react'
+import BrandLogo from '../../shared/ui/BrandLogo'
 
-/* ── שער הסיבוב — "סובב את המכשיר לרוחב" ───────────────────────────────────
-   מוצג במקום מסך המשחק כשמדובר בטלפון במצב לאורך (ראו useIsPhonePortrait).
+/* ── שער הסיבוב — "סובבו את המכשיר למצב אופקי" ──────────────────────────────
+   מוצג בכל מסכי האתר כשמדובר במכשיר מובייל/מגע במצב לאורך (ראו useMobileMode).
 
-   למה overlay ולא נעילת אוריינטציה: `screen.orientation.lock()` דורש fullscreen
-   ואינו נתמך ב-Safari iOS כלל — כלומר לא עובד באייפון, שהוא חלק גדול מהמכשירים
-   בכיתה. הדרך היחידה שעובדת בכל מקום היא לבקש מהמשתמש לסובב.
-
-   ההסתרה אוטומטית: matchMedia מתעדכן מעצמו בסיבוב, ולכן הרכיב פשוט מפסיק
-   להיות מרונדר — בלי האזנה ידנית ל-orientationchange ובלי רענון.
-
-   היקף: **מסך המשחק בלבד**. דף הבית/התחברות/פאנל המורה נשארים שמישים לאורך. */
+   למה overlay ולא נעילת אוריינטציה בלבד: `screen.orientation.lock()` דורש fullscreen
+   ואינו נתמך ב-Safari iOS כלל — כלומר לא עובד באייפון. הדרך היחידה שעובדת בכל מקום
+   היא לבקש מהמשתמש לסובב, ובאנדרואיד להציע כפתור "מסך מלא" שמנסה גם לסובב אוטומטית. */
 
 /* fullscreen מרוויח את הגובה שתופסת שורת הכתובת — קריטי כשהגובה ברוחב הוא
    ~375px. דורש מחווה של המשתמש, ולכן מוצע ככפתור. Safari iOS אינו תומך
@@ -26,6 +22,8 @@ export default function RotateGate() {
   async function goFullscreen() {
     try {
       await document.documentElement.requestFullscreen()
+      const orient = screen.orientation as { lock?: (mode: string) => Promise<void> } | undefined
+      await orient?.lock?.('landscape')
     } catch {
       /* נדחה/לא נתמך — לא מפריע, ההנחיה לסיבוב עומדת בפני עצמה */
     }
@@ -36,11 +34,12 @@ export default function RotateGate() {
     <div
       dir="rtl"
       role="alertdialog"
-      aria-label="נדרש מצב רוחבי"
+      aria-label="נדרש מצב אופקי"
+      data-rotate-gate="true"
       style={{
-        position: 'fixed', inset: 0, zIndex: 200,
+        position: 'fixed', inset: 0, zIndex: 9999,
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-        gap: '1.6rem', padding: '2rem 1.5rem',
+        gap: '1.4rem', padding: '2rem 1.5rem',
         /* safe-area — במצב לאורך ה-notch למעלה והסרגל למטה */
         paddingTop: 'calc(2rem + env(safe-area-inset-top))',
         paddingBottom: 'calc(2rem + env(safe-area-inset-bottom))',
@@ -66,8 +65,16 @@ export default function RotateGate() {
         }
       `}</style>
 
+      {/* לוגו המותג */}
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+        <BrandLogo height={68} clear={false} />
+        <div dir="ltr" style={{ fontSize: 22, fontWeight: 900, letterSpacing: '0.06em', color: 'var(--color-ink)', lineHeight: 1 }}>
+          HOLO<span style={{ color: 'var(--color-machine-deep)' }}>ACADEMY</span>
+        </div>
+      </div>
+
       {/* אייקון הטלפון המסתובב + הילה */}
-      <div style={{ position: 'relative', width: 132, height: 132, display: 'grid', placeItems: 'center' }}>
+      <div style={{ position: 'relative', width: 124, height: 124, display: 'grid', placeItems: 'center' }}>
         <div
           className="rg-halo"
           style={{
@@ -86,16 +93,16 @@ export default function RotateGate() {
 
       <div>
         <h1 style={{
-          margin: 0, fontSize: 'clamp(1.35rem, 6.5vw, 1.85rem)', fontWeight: 900, lineHeight: 1.25,
+          margin: 0, fontSize: 'clamp(1.35rem, 6.2vw, 1.85rem)', fontWeight: 900, lineHeight: 1.25,
           color: 'var(--color-machine-deep)',
         }}>
-          סובבו את המכשיר לרוחב
+          סובבו את המכשיר למצב אופקי
         </h1>
         <p style={{
-          margin: '.7rem 0 0', fontSize: 'clamp(.9rem, 3.8vw, 1.05rem)', fontWeight: 400,
+          margin: '.7rem 0 0', fontSize: 'clamp(.92rem, 3.8vw, 1.05rem)', fontWeight: 500,
           color: 'var(--color-ink)', lineHeight: 1.6, maxWidth: '22rem',
         }}>
-          השיעור בנוי למסך רחב — כך התמונות ממלאות את המסך והאתגרים נוחים למשחק.
+          האתר והשיעורים בנויים למסך רחב — סובבו את המכשיר לרוחב כדי לראות את HoloAcademy במלואו.
         </p>
       </div>
 
@@ -111,13 +118,6 @@ export default function RotateGate() {
           ⛶ מסך מלא
         </button>
       )}
-
-      <div style={{
-        fontFamily: 'var(--font-mono)', fontSize: '.62rem', letterSpacing: '.2em',
-        textTransform: 'uppercase', color: 'var(--color-muted)',
-      }}>
-        HoloAcademy
-      </div>
     </div>
   )
 }
