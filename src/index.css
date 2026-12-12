@@ -323,7 +323,7 @@ html[data-launch]::view-transition-old(launch-bar):only-child { animation: launc
 /* החלון הצף: ברווח שבין טבעת הפורטל לקצה הימני, כמו במסך הפתיחה של שיעור */
 .home4-panel {
   position: absolute; z-index: 2; inset-inline-start: 1.5rem; top: 50%; transform: translateY(-50%);
-  width: var(--lab-page-w); max-height: calc(100% - 2rem); box-sizing: border-box; overflow: hidden;
+  width: var(--lab-page-w); max-height: calc(100% - 1.5rem); box-sizing: border-box; overflow-y: auto;
   padding: clamp(14px, 2.6vh, 28px) clamp(16px, 1.6vw, 26px);
   display: flex; flex-direction: column; align-items: stretch; gap: clamp(8px, 1.5vh, 16px); text-align: center;
   animation: home4-panel-in .6s cubic-bezier(.2, 1.3, .4, 1) .15s both;
@@ -393,7 +393,7 @@ html[data-launch]::view-transition-old(launch-bar):only-child { animation: launc
 
 /* ── עמוד הפתיחה במסך אחד (.home4-fit; לבקשת המשתמש, לפי המוקאפ שלו): פס עליון דק, הבמה, ובאנר השלבים מתחתיה.
    הבמה ממלאת את מה שנשאר בין הפס לבאנר. מסך נמוך מדי (מתחת ל-min-height): העמוד נגלל, ושום דבר לא נחתך ── */
-.home4-fit { display: flex; flex-direction: column; height: 100dvh; min-height: 600px; }
+.home4-fit { display: flex; flex-direction: column; height: 100dvh; min-height: 680px; }
 .home4-fit .home4-hero { flex: 1 1 0; height: auto; min-height: 0; }
 /* הגובה של הבמה ידוע (לא תלוי בתוכן), ולכן מה שבחלון יכול להימדד ביחס אליו (cqh) ולא ביחס לגובה המסך */
 .home4-fit .home4-body { container-type: size; }
@@ -415,15 +415,22 @@ html[data-launch]::view-transition-old(launch-bar):only-child { animation: launc
 .home4-fit .home4-panel:not(.shome-panel) .home4-door-icon svg { width: 22px; height: 22px; }
 .home4-fit .home4-panel:not(.shome-panel) .home4-door-title { font-size: calc(var(--fs-door) * .9); }
 .home4-fit .home4-panel:not(.shome-panel) .home4-door-sub { font-size: 13px; line-height: 1.25; }
-/* במה נמוכה (חלון דפדפן נמוך): החלון מצטופף */
-@container (max-height: 500px) {
-  .home4-fit .home4-panel { --logo-h: min(clamp(48px, 6.4vw, 116px), 12cqh); }
-  .home4-fit .home4-tagline { font-size: min(var(--fs-tagline), 5cqh); }
-  .home4-fit .home4-lead { line-height: 1.35; }
-  .home4-fit .home4-door-icon { width: 36px; height: 36px; border-radius: 10px; }
-  .home4-fit .home4-door-icon svg { width: 22px; height: 22px; }
-  .home4-fit .home4-door-title { font-size: min(var(--fs-door), 4.2cqh); }
-  .home4-fit .home4-door-sub { line-height: 1.25; }
+/* במה נמוכה (חלון דפדפן נמוך / מובייל אופקי): החלון מצטופף כך ששני הכפתורים וקישור המורים גלויים במלואם */
+@container (max-height: 520px) {
+  .home4-fit .home4-panel,
+  .home4-fit .home4-panel:not(.shome-panel) {
+    --logo-h: min(56px, 11.5cqh);
+    --fs-wordmark: min(26px, 5.4cqh);
+    padding-block: clamp(8px, 2.2cqh, 16px);
+    gap: clamp(5px, 1.4cqh, 10px);
+  }
+  .home4-fit .home4-panel:not(.shome-panel) .home4-doors { gap: 8px; margin-top: 2px; }
+  .home4-fit .home4-tagline { font-size: min(var(--fs-tagline), 4.6cqh); }
+  .home4-fit .home4-lead { line-height: 1.32; font-size: min(var(--fs-lead), 3.3cqh); }
+  .home4-fit .home4-door-icon { width: 34px; height: 34px; border-radius: 10px; }
+  .home4-fit .home4-door-icon svg { width: 20px; height: 20px; }
+  .home4-fit .home4-door-title { font-size: min(var(--fs-door), 4cqh); }
+  .home4-fit .home4-door-sub { line-height: 1.22; font-size: 12px; }
 }
 .home4-how-link { display: none; }
 /* הפס העליון */

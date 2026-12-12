@@ -58,7 +58,7 @@ const TARGET = 44
 function BarButton({ icon, label, onClick, pressed }: { icon: React.ReactNode; label: string; onClick: () => void; pressed?: boolean }) {
   return (
     <button type="button" onClick={onClick} aria-pressed={pressed} className="holo-button holo-button--staff holo-button--sm"
-      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: TARGET, padding: '0 12px', fontFamily: 'var(--font-display)', fontSize: 16, whiteSpace: 'nowrap' }}>
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 5, minHeight: TARGET, padding: '0 10px', fontFamily: 'var(--font-display)', fontSize: 15, whiteSpace: 'nowrap', flexShrink: 0 }}>
       {icon}
       {label}
     </button>
@@ -93,21 +93,21 @@ export default function StudioTopBar({ active }: { active: TabId }) {
   const teacherName = user?.name ?? 'מורה'
   return (
     <header data-studio-shell data-teacher-ui style={{
-      position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '6px 24px', flexWrap: 'wrap',
+      position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '6px 14px', flexWrap: 'nowrap',
       background: 'var(--color-machine)', color: 'var(--color-ink)', borderBottom: 'var(--border-staff)',
     }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
         {/* האייקון של הלוגו באריח לבן (הלוגו לא מוצג ישר על הפס הסגול); השוליים של האריח הם השטח הנקי שלו */}
-        <span aria-hidden="true" data-brand-tile style={{ display: 'grid', placeItems: 'center', width: 44, height: 44, flex: 'none', borderRadius: 12, background: 'var(--color-surface)', border: 'var(--border-staff)' }}>
-          <BrandLogo variant="mark" height={26} clear={false} />
+        <span aria-hidden="true" data-brand-tile style={{ display: 'grid', placeItems: 'center', width: 42, height: 42, flex: 'none', borderRadius: 12, background: 'var(--color-surface)', border: 'var(--border-staff)' }}>
+          <BrandLogo variant="mark" height={24} clear={false} />
         </span>
-        <div>
-          <div style={{ fontSize: 19, fontWeight: 800, color: 'var(--color-ink)' }}>{TITLES[active]}</div>
-          {/* שם המותג — 16px (עיקרון 7: גוף טקסט 16px לפחות). על רקע "המכונה" רק דיו עובר ניגודיות */}
-          <div style={{ fontSize: 16, fontWeight: 600, letterSpacing: '.04em', color: 'var(--color-ink)', marginTop: 1 }}>HoloAcademy</div>
+        <div style={{ whiteSpace: 'nowrap' }}>
+          <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--color-ink)', lineHeight: 1.2 }}>{TITLES[active]}</div>
+          {/* שם המותג — על רקע "המכונה" רק דיו עובר ניגודיות */}
+          <div style={{ fontSize: 14, fontWeight: 600, letterSpacing: '.04em', color: 'var(--color-ink)', marginTop: 1 }}>HoloAcademy</div>
         </div>
       </div>
-      <nav aria-label="ניווט ראשי" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      <nav aria-label="ניווט ראשי" style={{ display: 'flex', gap: 6, flexWrap: 'nowrap', flexShrink: 0 }}>
         {tabs.map((t) => {
           const isActive = t.id === active
           const isLocked = !!t.staffOnly && !isStaff
@@ -122,11 +122,11 @@ export default function StudioTopBar({ active }: { active: TabId }) {
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 8,
+                    gap: 6,
                     minHeight: TARGET,
-                    padding: '0 14px',
+                    padding: '0 10px',
                     fontFamily: 'var(--font-display)',
-                    fontSize: 16,
+                    fontSize: 15,
                     fontWeight: 600,
                     whiteSpace: 'nowrap',
                     background: 'var(--color-surface-subtle)',
@@ -147,25 +147,25 @@ export default function StudioTopBar({ active }: { active: TabId }) {
               /* כפתור בתכלת על הפס הסגול; הלשונית הפעילה ברקע דיו עם טקסט לבן ובמשקל כבד (לא בצבע בלבד) */
               className={`holo-button holo-button--staff${isActive ? ' is-selected' : ''}`}
               style={{
-                display: 'flex', alignItems: 'center', gap: 8, minHeight: TARGET, padding: '0 14px', cursor: isActive ? 'default' : 'pointer',
-                fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: isActive ? 800 : 600, whiteSpace: 'nowrap',
+                display: 'flex', alignItems: 'center', gap: 6, minHeight: TARGET, padding: '0 10px', cursor: isActive ? 'default' : 'pointer',
+                fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: isActive ? 800 : 600, whiteSpace: 'nowrap',
               }}>
               {t.label}
             </button>
           )
         })}
       </nav>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end', minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap', justifyContent: 'flex-end', minWidth: 0 }}>
         {isStaff ? (
-          <div data-staff-chip style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 36, padding: '3px 14px 3px 4px', borderRadius: 30, background: 'var(--color-human-soft)', border: 'var(--border-staff)', color: 'var(--color-ink)' }}>
-            <span aria-hidden="true" style={{ display: 'grid', placeItems: 'center', width: 28, height: 28, borderRadius: '50%', background: 'var(--color-human)', border: '2px solid var(--color-ink)', fontSize: 15, fontWeight: 900 }}>{teacherName.charAt(0)}</span>
-            <span style={{ fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 150 }}>{teacherName} מחובר</span>
+          <div data-staff-chip style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 36, padding: '3px 10px 3px 4px', borderRadius: 30, background: 'var(--color-human-soft)', border: 'var(--border-staff)', color: 'var(--color-ink)', minWidth: 0 }}>
+            <span aria-hidden="true" style={{ display: 'grid', placeItems: 'center', width: 26, height: 26, flexShrink: 0, borderRadius: '50%', background: 'var(--color-human)', border: '2px solid var(--color-ink)', fontSize: 14, fontWeight: 900 }}>{teacherName.charAt(0)}</span>
+            <span style={{ fontSize: 15, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 130 }}>{teacherName} מחובר</span>
           </div>
         ) : (
           /* יוצר אנונימי — יצירה חופשית; ההדמיות נשמרות בדפדפן ועוברות לחשבון בהרשמה */
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ borderRadius: 30, padding: '8px 14px', fontSize: 16, color: 'var(--color-ink)', background: 'var(--color-surface)', border: 'var(--border-staff)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, flexShrink: 1 }}>מצב ניסיון — נשמר בדפדפן זה</span>
-            <button type="button" onClick={() => navigate('/staff/login')} className="holo-button holo-button--staff" style={{ minHeight: TARGET, padding: '0 18px', fontFamily: 'var(--font-display)', fontSize: 16, whiteSpace: 'nowrap' }}>התחברות / הרשמה</button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+            <span style={{ borderRadius: 30, padding: '6px 10px', fontSize: 14, color: 'var(--color-ink)', background: 'var(--color-surface)', border: 'var(--border-staff)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, maxWidth: 165 }}>מצב ניסיון — נשמר בדפדפן</span>
+            <button type="button" onClick={() => navigate('/staff/login')} className="holo-button holo-button--staff" style={{ minHeight: TARGET, padding: '0 12px', fontFamily: 'var(--font-display)', fontSize: 15, whiteSpace: 'nowrap', flexShrink: 0 }}>התחברות / הרשמה</button>
           </div>
         )}
         {showBilling && <BarButton onClick={() => { void navTab('/billing') }} label={BILLING_TEXT.myPlanLink} icon={<BrandIcon name="brief" size={16} />} />}

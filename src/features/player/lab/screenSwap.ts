@@ -47,8 +47,12 @@ function screenReady(marks: string[]): Promise<void> {
   })
 }
 
-export const canSwapScreens = (to: string): boolean =>
-  readyMarks(to) !== null && typeof (document as unknown as { startViewTransition?: unknown }).startViewTransition === 'function'
+export const canSwapScreens = (to: string): boolean => {
+  /* במובייל אופקי עם viewport מוקטן (width=1280, scale<1), View Transitions של כרום אנדרואיד
+     מצלמות את המסך בקואורדינטות visual-viewport במקום layout-viewport — והמעבר קופץ/נחתך. */
+  if (typeof document !== 'undefined' && document.documentElement.dataset.mobileMode === 'mobile-landscape') return false
+  return readyMarks(to) !== null && typeof (document as unknown as { startViewTransition?: unknown }).startViewTransition === 'function'
+}
 
 /* מחליף את המסך עם המעבר. go: הניווט עצמו (נקרא פעם אחת, תמיד). מחזיר false כשאין מעבר, והקורא מנווט בעצמו */
 export function swapScreens(go: () => void, to: string, dir: SwapDir = 'in'): boolean {
