@@ -280,7 +280,8 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
   if (prevSceneId !== scene.id) {
     setPrevSceneId(scene.id)
     setFromLab(prevSceneId === gameData.entrySceneId)
-    if (prevSceneId === gameData.entrySceneId && !prefersReducedMotion()) setLabExit(feelLevel() === 'gentle' ? 'reveal' : 'dive')
+    const isMobileLite = typeof document !== 'undefined' && document.documentElement.dataset.mobileMode === 'mobile-landscape'
+    if (prevSceneId === gameData.entrySceneId && !prefersReducedMotion()) setLabExit(feelLevel() === 'gentle' || isMobileLite ? 'reveal' : 'dive')
   }
   /* רשת ביטחון: האנימציה לא חייבת להסתיים (לשונית מוסתרת, ביטול). הסצנה כבר הוחלפה, ולכן אסור שהמעבדה תישאר מעליה */
   useEffect(() => {

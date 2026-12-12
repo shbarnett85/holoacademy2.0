@@ -40,7 +40,8 @@ export function useLessonLaunch(): {
     target.current = to
     setBusy(true)
     const enter = (prepared: boolean, plan: Plan | null) => {
-      if (prepared && moving && plan?.resume) {
+      const isMobileLite = typeof document !== 'undefined' && document.documentElement.dataset.mobileMode === 'mobile-landscape'
+      if (prepared && moving && !isMobileLite && plan?.resume) {
         setLoading(false)
         setDiveImage(plan.imageUrl ?? null)
         setDiving(true)

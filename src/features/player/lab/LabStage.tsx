@@ -222,8 +222,8 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
   const moving = !feel.reduced && feel.level !== 'gentle'
   const hasFit = !!fit
   /* בסיכום המצלמה מתחילה בתוך הפורטל והוא ממלא את המסך: לחיצה רק אחרי הנסיגה, כדי שלחיצה כפולה על "סיום" לא תוציא מהמסך */
-  /* בפתיחה רגילה המצלמה עומדת במקום; בסיכום, וביציאה מהפורטל אל מסך הבחירה, היא נסוגה ממנו */
-  const still = state === 'opening' && !emerge
+  /* בפתיחה רגילה (ובמובייל אופקי, כדי למנוע גמגום מזום 4K) המצלמה עומדת במקום; בדסקטופ בסיכום וביציאה מהפורטל היא נסוגה ממנו */
+  const still = (state === 'opening' && !emerge) || mobileLite
   const [armed, setArmed] = useState(still || !moving)
   useEffect(() => {
     if (armed || hold) return
