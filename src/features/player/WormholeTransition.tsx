@@ -20,15 +20,17 @@ export default function WormholeTransition({ trigger, onComplete }: { trigger: n
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    const w = (canvas.width = window.innerWidth)
-    const h = (canvas.height = window.innerHeight)
+    const mobileLite = document.documentElement.dataset.mobileMode === 'mobile-landscape'
+    const backing = mobileLite ? 0.72 : 1
+    const w = (canvas.width = Math.round(window.innerWidth * backing))
+    const h = (canvas.height = Math.round(window.innerHeight * backing))
     const cx = w / 2
     const cy = h / 2
 
-    /* prefers-reduced-motion → פורטל מרוכך: פחות חלקיקים, קצר יותר */
+    /* prefers-reduced-motion או מובייל אופקי → פורטל קליל וחלק ב-60fps */
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-    const COUNT = reduce ? 130 : 500
-    const DURATION = reduce ? 600 : 1100
+    const COUNT = reduce ? 130 : mobileLite ? 160 : 500
+    const DURATION = reduce ? 600 : mobileLite ? 750 : 1100
 
     /* skip — לחיצה/מקש משלים את המעבר מיד (לא חוסם) */
     let skipped = false

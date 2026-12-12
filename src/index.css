@@ -496,6 +496,18 @@ html[data-launch]::view-transition-old(launch-bar):only-child { animation: launc
 @media (prefers-reduced-motion: reduce) {
   .home4-panel, .home4-holo-action, .home4-now { animation: none; }
 }
+/* במובייל אופקי (viewport מוקטן): מונע הבהוב קומפוזיטור של חלון הצד והכפתורים מעל הבמה */
+html[data-mobile-mode="mobile-landscape"] .home4-panel,
+html[data-mobile-mode="mobile-landscape"] .home4-holo-action,
+html[data-mobile-mode="mobile-landscape"] .home4-now {
+  animation: none;
+}
+html[data-mobile-mode="mobile-landscape"] .home4-panel,
+html[data-mobile-mode="mobile-landscape"] .holo-side-panel {
+  isolation: isolate;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
 
 /* ── הבית של התלמיד (features/player/StudentHome.tsx): פס הסיכום העליון, רשימת השיעורים בחלון הצד, והטקסט שעל הפורטל ── */
 /* הטקסט ההולוגרפי שעל הפורטל (מצב השיעור): המקום והגודל מ-PortalHero, המראה מ-PortalCaption */

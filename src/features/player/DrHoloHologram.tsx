@@ -11,6 +11,7 @@
    חשוב: mix-blend-mode ממזג רק בתוך ה-stacking context של האלמנט. לכן לשורש ולהורים אסור ליצור stacking context
    (z-index, transform, opacity, filter, position: fixed), אחרת הרקע של המיזוג ריק והשחור נראה כמלבן. */
 import { useEffect, useRef, useState } from 'react'
+import { useMobileMode } from '../../shared/lib/mobileViewport'
 import DrHoloEmblem from '../../shared/ui/DrHoloEmblem'
 import { useGameFeel, whenFpsProbeDone, type HoloMood } from './gameFeel/engine'
 import { HOLO_ASPECT, HOLO_CLIP_START_TIMEOUT_MS, holoClipFor, holoStillFor, type HoloAnimation } from './drHoloClips'
@@ -103,6 +104,7 @@ export default function DrHoloHologram({ mood, animation, build = false, height,
   human?: boolean
 }) {
   const feel = useGameFeel()
+  const mobileLite = useMobileMode() === 'mobile-landscape'
   const current = mood ?? feel.mood
   /* תמונה שלא נטענה (למשל נכס חסר): סמל קווי באותו אפקט — הדמות לעולם לא נעלמת */
   const [imageFailed, setImageFailed] = useState(false)
@@ -116,13 +118,13 @@ export default function DrHoloHologram({ mood, animation, build = false, height,
   const glitchC = useRef<HTMLCanvasElement | null>(null)
   const glitchM = useRef<HTMLCanvasElement | null>(null)
 
-  const animateBuild = build && !built && feel.level !== 'gentle' && !feel.reduced
+  const animateBuild = build && !built && !mobileLite && feel.level !== 'gentle' && !feel.reduced
   /* armed: עוצמת הכיתה נקבעת ב-effect של ההורה, ובמעבר ראשון עוד לא ידועה. לא טוענים וידאו לפני שיודעים */
-  const clip = armed && probeDone && video && !still && !clipFailed && feel.level !== 'gentle' && !feel.reduced ? holoClipFor(current, animation) : null
-  const fallbackFloat = armed && probeDone && video && !clip && !feel.reduced
-  const humanOn = human && (feel.reduced || (armed && !animateBuild))
-  const live = !feel.reading && !feel.reduced && !animateBuild
-  const effects = !feel.reduced && !animateBuild && feel.level !== 'gentle' && !imageFailed
+  const clip = armed && probeDone && video && !still && !mobileLite && !clipFailed && feel.level !== 'gentle' && !feel.reduced ? holoClipFor(current, animation) : null
+  const fallbackFloat = armed && probeDone && video && !clip && !mobileLite && !feel.reduced
+  const humanOn = human && (feel.reduced || mobileLite || (armed && !animateBuild))
+  const live = !feel.reading && !feel.reduced && !animateBuild && !mobileLite
+  const effects = !feel.reduced && !animateBuild && !mobileLite && feel.level !== 'gentle' && !imageFailed
   const glitch = effects && !humanOn
   const showingVideo = !!clip && playingClip === clip
   const stillSrc = holoStillFor(current, animation)

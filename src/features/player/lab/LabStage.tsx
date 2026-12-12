@@ -12,6 +12,7 @@
      סיכום: מתחילים בתוך הפורטל, נסוגים, ואז קירוב איטי אל ד"ר הולו. בעוצמה עדינה: דהייה בלבד. בתנועה מופחתת: בלי תנועת מצלמה.
    העולם הוא stacking context שכולל את המעבדה, ולכן המיזוג של ההולוגרמה עם המעבדה עובד. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useMobileMode } from '../../../shared/lib/mobileViewport'
 import DrHoloHologram from '../DrHoloHologram'
 import { HOLO_ASPECT, type HoloAnimation } from '../drHoloClips'
 import { useGameFeel, type HoloMood } from '../gameFeel/engine'
@@ -24,7 +25,9 @@ const CSS = `
 .lab-stage[data-leaving=reveal] { z-index: 40; animation: lab-reveal var(--lab-reveal-ms) ease-out both; }
 @keyframes lab-reveal { to { opacity: 0; } }
 .lab-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-.lab-camera { position: absolute; inset: 0; transform-origin: 0 0; }
+.lab-camera { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; backface-visibility: hidden; }
+html[data-mobile-mode="mobile-landscape"] .lab-rim__base,
+html[data-mobile-mode="mobile-landscape"] .lab-rim__swirl { filter: none; animation: none; }
 .lab-camera > img, .lab-camera > video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 /* הווידאו נכנס מעל התמונה רק כשהוא מתנגן, כדי שלא ייראה פריים ריק */
 .lab-camera > video { object-fit: fill; opacity: 0; transition: opacity .4s linear; }
@@ -207,6 +210,7 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
   emerge?: boolean
 }) {
   const feel = useGameFeel()
+  const mobileLite = useMobileMode() === 'mobile-landscape'
   const base = stageFor(state)
   const comp = useMemo(() => (focalY === undefined || focalY === base.focal.y ? base : { ...base, focal: { ...base.focal, y: focalY } }), [base, focalY])
   const [videoPlaying, setVideoPlaying] = useState(false)
@@ -258,7 +262,8 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
     if (leaving !== 'dive' || !cam || !el) return
     const from = getComputedStyle(cam).transform
     anim.current?.cancel()
-    const dive = cam.animate([{ transform: from === 'none' ? cameraCss(cameraRest) : from }, { transform: cameraCss(cameraInsidePortal(el.clientWidth, el.clientHeight, comp)) }], { duration: comp.camera.diveMs, easing: 'cubic-bezier(.55,0,.75,.4)', fill: 'forwards' })
+    const diveMs = mobileLite ? Math.min(comp.camera.diveMs, 650) : comp.camera.diveMs
+    const dive = cam.animate([{ transform: from === 'none' ? cameraCss(cameraRest) : from }, { transform: cameraCss(cameraInsidePortal(el.clientWidth, el.clientHeight, comp)) }], { duration: diveMs, easing: 'cubic-bezier(.55,0,.75,.4)', fill: 'forwards' })
     /* הצלילה לא נשמרת ב-anim: ירידת עוצמה באמצע (מדידת FPS) מנקה את אפקט המצלמה, וביטול הצלילה היה תוקע את התלמיד */
     anim.current = null
     dive.onfinish = () => onDiveEnd?.()
@@ -271,11 +276,11 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
   const holoWidth = comp.holo.height * HOLO_ASPECT
   const box = comp.portal.box
   const scale = fit?.scale ?? 1
-  const liveBg = !!comp.video && moving
+  const liveBg = !!comp.video && moving && !mobileLite
   const geo = useMemo(() => hologramGeometry(comp), [comp])
   const [holoLive, setHoloLive] = useState(false)
   /* מוכנות לתנועה (onSettled): ההולוגרמה בפורטל סיימה להתכונן, או שלא תהיה הולוגרמה בכלל */
-  const expectHolo = !!portalSrc && moving && !!geo
+  const expectHolo = !!portalSrc && moving && !mobileLite && !!geo
   const [holoSettled, setHoloSettled] = useState(false)
   const settledRef = useRef(onSettled)
   useEffect(() => { settledRef.current = onSettled })
@@ -329,7 +334,7 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
               {portalSrc && geo && state === 'closed' && <PortalStaticLook comp={comp} tone="gold" />}
               {portalSrc && geo && <span className="lab-portal__scan" />}
             </div>
-            {portalSrc && moving && geo && (
+            {portalSrc && moving && !mobileLite && geo && (
               <PortalHologram src={portalSrc} swapDir={portalDir} geo={geo} screenScale={scale} agitated={state === 'open'} splashKey={splashKey} gold={gold} onReady={setHoloLive} onSettle={() => setHoloSettled(true)} />
             )}
             {onPortalClick && armed && !leaving && (
@@ -341,8 +346,8 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
             </svg>
           </div>
           <div className="lab-holo" data-lab-holo style={{ left: comp.holo.centerX - holoWidth / 2, top: comp.holo.top }}>
-            {/* האנימציה מתנגנת גם מעל רקע וידאו: הנכס החדש קטן (896×706, H.264) ושני הסרטונים יחד נשארים מעל סף הקצב */}
-            <DrHoloHologram mood={mood} animation={holoAnimation} build={holoBuild && !hold} video human={human} height={`${comp.holo.height}px`} />
+            {/* בדסקטופ האנימציה מתנגנת גם מעל רקע וידאו; במובייל אופקי משתמשים בתמונת WebP חדה כדי שהכניסה לפורטל תרוץ חלק ב-60fps */}
+            <DrHoloHologram mood={mood} animation={holoAnimation} build={holoBuild && !hold} video={!mobileLite} human={human} height={`${comp.holo.height}px`} />
           </div>
           </div>
         </div>
