@@ -5,7 +5,7 @@
    הנגן טוען בעצמו, כמו בכניסה מקישור ישיר. */
 import { apiFetch } from '../../shared/lib/api'
 import { preloadPlayer } from '../../shared/lib/playerChunk'
-import { GUEST_RESUME_ID, loadResumeLocal, startSession, type SessionStart } from './sessionTracker'
+import { GUEST_RESUME_ID, loadResumeLocal, latestResume, startSession, type SessionStart } from './sessionTracker'
 import { isGuestStudent } from '../../shared/lib/guestStudent'
 
 export interface PreloadedLesson {
@@ -21,11 +21,9 @@ type LessonData = { scenes?: { id?: string; imageUrl?: string | null }[]; entryS
 /* השיגור: האם השיעור ממשיך מעמוד שאחרי מסך הפתיחה (המקום השמור), ואז התמונה של העמוד הזה */
 export interface LaunchPlan { resume: boolean; imageUrl: string | null }
 
-/* העמוד שממנו השיעור ימשיך, באותו סדר עדיפויות של הנגן (usePlaySession): המקום השמור במחשב הזה, ואחריו מה שהשרת
-   שמר. מסך הפתיחה אינו "המשך": משם מתחילים כרגיל */
 function resumeScene(questId: string, data: LessonData | undefined, session: SessionStart | null) {
-  const local = session ? loadResumeLocal(questId, session.sessionId) : isGuestStudent() ? loadResumeLocal(questId, GUEST_RESUME_ID) : null
-  const id = local?.currentSceneId ?? (session?.resumed ? session.currentSceneId : null)
+  const resume = session ? latestResume(questId, session) : isGuestStudent() ? loadResumeLocal(questId, GUEST_RESUME_ID) : null
+  const id = resume?.currentSceneId
   const scene = id && id !== data?.entrySceneId ? data?.scenes?.find((s) => s.id === id) : undefined
   return scene ?? null
 }

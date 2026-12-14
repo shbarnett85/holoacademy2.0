@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { apiFetch } from '../../shared/lib/api'
 import { holoConfirm, holoAlert } from '../../shared/ui/dialog'
 import QuestWorkspace, { hasAllSceneImages } from './QuestWorkspace'
-import type { GeneratedQuest } from './creatorStore'
+import type { GeneratedQuest, HubInfo } from './creatorStore'
 
 type Scene = GeneratedQuest['game_data']['scenes'][number]
 
@@ -14,7 +14,7 @@ interface QuestDetails {
   title: string
   created_at: string
   status: string
-  game_data: { scenes: Scene[]; cover?: { imagePrompt?: string; imageUrl?: string }; endingGood?: EndingScene; endingBad?: EndingScene; objectives?: { id: string; text: string }[]; readingScale?: number } | null
+  game_data: { entrySceneId?: string; genMeta?: { hub?: HubInfo | null }; scenes: Scene[]; cover?: { imagePrompt?: string; imageUrl?: string }; endingGood?: EndingScene; endingBad?: EndingScene; objectives?: { id: string; text: string }[]; readingScale?: number } | null
 }
 
 /* מצב טיוטה מהספרייה — אותה סביבת עבודה כמו החלון שאחרי יצירה (QuestWorkspace) */
@@ -194,7 +194,9 @@ export default function QuestView() {
       title={quest.title}
       subtitle={`${new Date(quest.created_at).toLocaleDateString('he-IL')} · ${scenes.length} סצנות · ${statusLabel}`}
       scenes={scenes}
+      entrySceneId={quest.game_data?.entrySceneId}
       cover={quest.game_data?.cover}
+      hub={quest.game_data?.genMeta?.hub}
       endingGood={endingGood}
       endingBad={endingBad}
       patchScene={patchScene}

@@ -1,3 +1,6 @@
+import type { HubInfo, JunctionInfo } from '../../../src/shared/lib/branchRules.js'
+export type { HubInfo } from '../../../src/shared/lib/branchRules.js'
+
 /* ולידציה תכנותית של מבנה מפתחות ודלתות בקווסט:
    - בדיוק N מפתחות ייחודיים (collectableItem) ובדיוק N דלתות נעולות (requiredItemIds)
    - כל דלת נעולה דורשת **מפתח אחד בלבד** (requiredItemIds.length === 1) — אסור דלת שדורשת יותר ממפתח אחד
@@ -16,16 +19,10 @@ interface NavChoice {
 interface SceneNode {
   id: string
   title: string
+  requiresItemId?: string | null
   collectableItem?: { id: string; name: string }
   choices?: NavChoice[]
   nextSceneId?: string | null
-}
-
-export interface HubInfo {
-  hubSceneId: string
-  hubTitle: string
-  paths: { entryChoiceText: string; sceneTitles: string[]; keyId: string | null }[]
-  lockedChoiceText: string
 }
 
 export interface HubValidationResult {
@@ -115,6 +112,7 @@ export function validateHubStructure(
     .filter((s) => s.collectableItem)
     .map((s) => s.collectableItem!.id)
   const uniqueKeyIds = new Set(allKeyIds)
+  if (allKeyIds.length !== expectedKeys) errors.push('מספר המפתחות אינו תואם לבקשה')
   if (uniqueKeyIds.size !== allKeyIds.length) {
     errors.push('נמצאו שני מפתחות עם אותו מזהה (id) — לכל מפתח חייב להיות מזהה ייחודי')
   }
@@ -228,33 +226,89 @@ export function validateHubStructure(
     )
   }
 
-  /* איתור ה-Hub המרכזי לדיווח HubInfo (הסצנה עם הכי הרבה בחירות פתוחות) */
-  const hubCandidates = gameData.scenes
-    .filter((s) => openChoicesOf(s).length >= 2 && lockedChoicesOf(s).length === 0)
-    .sort((a, b) => openChoicesOf(b).length - openChoicesOf(a).length)
-  const hub = hubCandidates[0]
-  if (!hub) {
-    errors.push(
-      `לא נמצאה סצנת צומת (Hub) עם בחירות פתוחות שמחברת בין מסלולי המפתחות לדלתות הנעולות`,
-    )
-    return { ok: false, errors }
+  if (errors.length) return { ok: false, errors }
+  try {
+    const sections = inspectSections(gameData, sceneById)
+    if (!sections.length) return { ok: false, errors: ['חסר צומת בשיעור עם מפתחות'] }
+    return { ok: true, errors, hub: { ...sections[0], sections } }
+  } catch (e) {
+    return { ok: false, errors: [e instanceof Error ? e.message : 'מבנה מסלולים לא תקין'] }
   }
+}
 
-  const paths: HubInfo['paths'] = openChoicesOf(hub).map((c) => {
-    const target = c.nextSceneId ? sceneById.get(c.nextSceneId) : undefined
-    return {
-      entryChoiceText: c.text,
-      sceneTitles: target ? [target.title] : [],
-      keyId: target?.collectableItem?.id ?? null,
+/** Walk the only legal progression through each section, independently of the
+ * order of the buttons or scenes. The first trip earns a key and loops back.
+ * Every other trip must cross its own door. All but the exit earn the next
+ * key and loop back to this same junction. Every page belongs to one trip. */
+function inspectSections(data: { scenes: SceneNode[]; entrySceneId: string }, byId: Map<string, SceneNode>): JunctionInfo[] {
+  const used = new Set<string>()
+  const locks = new Set<string>()
+  const sections: JunctionInfo[] = []
+  const isHub = (s: SceneNode) => openChoicesOf(s).length >= 2
+  const nextOf = (s: SceneNode) => s.nextSceneId || s.choices?.[0]?.nextSceneId
+  function take(id?: string | null): SceneNode {
+    const s = id && byId.get(id)
+    if (!s || used.has(s.id)) throw new Error(`קישור חסר או מסלול חוזר ללא מוצא ליד ${id ?? 'סוף השיעור'}`)
+    used.add(s.id)
+    if (s.requiresItemId || (s.nextSceneId && s.choices?.length) || s.choices?.some(c => !c.nextSceneId))
+      throw new Error(`קישור דו־משמעי או סיום מוקדם בעמוד ${s.title}`)
+    return s
+  }
+  if (byId.size !== data.scenes.length) throw new Error('מזהי הסצנות חייבים להיות ייחודיים')
+  let cursor = take(data.entrySceneId)
+  for (;;) {
+    while (!isHub(cursor)) {
+      if (cursor.collectableItem || lockedChoicesOf(cursor).length)
+        throw new Error(`מפתח או דלת מחוץ למקטע בעמוד ${cursor.title}`)
+      if (!nextOf(cursor)) {
+        if (used.size !== data.scenes.length || cursor.id !== data.scenes.at(-1)?.id)
+          throw new Error('מסלול הסיום מדלג על תחנות או מסתיים לפני הסצנה האחרונה')
+        return sections
+      }
+      cursor = take(nextOf(cursor))
     }
-  })
-
-  const hubInfo: HubInfo = {
-    hubSceneId: hub.id,
-    hubTitle: hub.title,
-    paths,
-    lockedChoiceText: allLockedChoices.map(({ choice }) => choice.text).join(' · '),
+    const hub = cursor
+    if (hub.collectableItem || lockedChoicesOf(hub).length) throw new Error('צומת חייב להכיל רק בחירות פתוחות')
+    const paths = openChoicesOf(hub).map(choice => {
+      const first = take(choice.nextSceneId)
+      const door = lockedChoicesOf(first)[0]
+      return { choice, first, door, titles: [first.title], keyId: null as string | null }
+    })
+    const doors = paths.filter(p => p.door)
+    const free = paths.filter(p => !p.door)
+    if (free.length !== 1)
+      throw new Error(`בצומת ${hub.title} יש ${paths.length} בחירות. נדרשות ${doors.length + 1} (מספר המפתחות במקטע ועוד אחת)`)
+    for (const { first, door } of doors) {
+      if (first.collectableItem || first.choices?.length !== 2 || openChoicesOf(first)[0]?.nextSceneId !== hub.id
+          || !door.id || locks.has(door.id))
+        throw new Error(`הדלת ${first.title} דורשת מזהה ייחודי וחזרה לצומת ${hub.title}`)
+      locks.add(door.id)
+    }
+    let path = free[0]
+    let page = path.first
+    const remaining = new Set(doors)
+    while (remaining.size) {
+      // A leg may have linear reading pages before its key.
+      while (!page.collectableItem) {
+        if (isHub(page) || lockedChoicesOf(page).length) throw new Error(`חסר מפתח במקטע ${hub.title}`)
+        page = take(nextOf(page))
+        path.titles.push(page.title)
+      }
+      if (isHub(page) || lockedChoicesOf(page).length || nextOf(page) !== hub.id)
+        throw new Error(`לאחר איסוף המפתח ב־${page.title} יש לחזור לצומת ${hub.title}`)
+      const key = page.collectableItem.id
+      path.keyId = key
+      const match = [...remaining].find(p => p.door.requiredItemIds?.[0] === key)
+      if (!match) throw new Error(`המפתח ${key} אינו פותח דלת במקטע ${hub.title}`)
+      remaining.delete(match)
+      path = match
+      page = take(path.door.nextSceneId)
+      if (remaining.size) path.titles.push(page.title)
+    }
+    sections.push({
+      hubSceneId: hub.id, hubTitle: hub.title, lockedChoiceText: path.choice.text,
+      paths: paths.map(p => ({ entryChoiceText: p.choice.text, sceneTitles: p.titles, keyId: p.keyId })),
+    })
+    cursor = page
   }
-
-  return { ok: errors.length === 0, errors, hub: hubInfo }
 }

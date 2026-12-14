@@ -72,7 +72,7 @@ interface Props {
   questTitle: string
   /* תיעוד אנליטיקה — מודל מרוכז: צבירה מקומית, שליחה אחת בסיום (best-effort) */
   initialState?: EngineInitialState
-  /* שמירת מצב ביניים ל-resume — מקומי בלבד, ללא רשת */
+  /* שמירת מצב ביניים להמשך */
   saveResume?: (s: ResumeState) => void
   /* יציאה מאמצע שיעור: השיעור לא נסגר, והמקום נשמר להמשך (מקומית, ולתלמיד עם session גם בשרת) */
   onPause?: (s: ResumeState) => Promise<void>
@@ -186,14 +186,8 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
   const clearTurnOut = useCallback(() => setTurnText((t) => (t.out ? { ...t, out: null } : t)), [])
   /* גובה אזור הפעולות שמור מראש לפי מספר הכפתורים המרבי בסצנה — כך תיבת הטקסט (ומספר העמודים) יציבה גם כשהבחירות מופיעות */
   const actionRows = Math.max(1, (curScene.puzzle ? 1 : 0) + (curScene.collectableItem ? 1 : 0))
-  /* טלמטריה: זמן על כל עמוד (נרשם ביציאה מהעמוד/הסצנה/סיום המשחק) */
-  const recordPageTime = engine.recordPageTime
-  useEffect(() => {
-    const enter = performance.now()
-    const sid = curScene.id
-    const idx = pageIdx
-    return () => recordPageTime(sid, idx, performance.now() - enter)
-  }, [curScene.id, pageIdx, engine.finished, recordPageTime])
+  const setReadingPage = engine.setReadingPage
+  useEffect(() => { setReadingPage(pageIdx) }, [curScene.id, pageIdx, setReadingPage])
   useEffect(() => {
     /* בלי חור-תולעת בכניסה (reduced-motion מקצר/משטח את ההבזק) — נכנסים מיד */
     if (instantStart || prefersReducedMotion() || engine.transitionType !== 'wormhole') { setEntered(true); return }
@@ -266,7 +260,7 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
     }, 1100)
   }, [engine, scene])
 
-  /* שמירת מצב ביניים ל-resume בכל מעבר סצנה — מקומי בלבד (sessionStorage), ללא רשת */
+  /* מצב ביניים לסימנייה ולסיכום המצטבר */
   const crystalsFull = engine.crystalsFull
   const sceneId = scene.id
   const labMoods = useMemo(() => labMoodsOf(gameData.holoMoods), [gameData])
@@ -346,13 +340,20 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
   useEffect(() => { if (engine.unlockBubble) sounds.gate() }, [engine.unlockBubble])
 
   /* המקום בשיעור, כפי שנשמר להמשך: המצב של המנוע, ולבית של התלמיד גם מספר העמוד והתמונה שלו */
+  const revision = useRef(initialState?.revision ?? 0)
   const resumeState = (): ResumeState => ({
+    revision: ++revision.current, sceneTimes: engine.getSceneTimes(),
     currentSceneId: sceneId, inventory: engine.inventory, visitedScenes: engine.visitedScenes, crystals: crystalsFull,
     challengeResults: engine.challengeResults, telemetry: engine.exportTelemetry(),
     page: pageNumberOf(gameData.scenes, sceneId), imageUrl: scene.imageUrl ?? null, atOpening: sceneId === gameData.entrySceneId,
   })
   useEffect(() => {
-    saveResume?.(resumeState())
+    // Save immediately after resolving a challenge, even before Continue.
+    // Only navigation should reset the animation and collection guards.
+    if (!exitingRef.current && !engine.finished) saveResume?.(resumeState())
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sceneId, engine.challengeResults, engine.inventory])
+  useEffect(() => {
     live?.setScene(sceneId)
     advancingRef.current = false /* סצנה חדשה — מאפסים את נעילת המעבר-האוטומטי */
     setAdvancing(false)
@@ -398,8 +399,8 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
   useEffect(() => {
     if (!engine.finished || completedRef.current) return
     completedRef.current = true
-    const totalScore = engine.challengeResults.filter((r) => r.correct).length
-    setSaved(Promise.resolve(onComplete?.(engine.getAnalytics(), totalScore, engine.crystalsFull, true)))
+    const analytics = engine.getAnalytics()
+    setSaved(Promise.resolve(onComplete?.(analytics, analytics.summary.correctChallenges, engine.crystalsFull, true)))
     if (visitorMode) trackFunnel('visitor_finish')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engine.finished])

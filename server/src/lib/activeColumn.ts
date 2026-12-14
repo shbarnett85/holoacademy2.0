@@ -42,6 +42,10 @@ export async function hasSubjects(): Promise<boolean> {
 export async function hasAnswerLevel(): Promise<boolean> {
   return check('__answer_level', () => supabaseAdmin.from('answers').select('level_at_play').limit(1))
 }
+/* Full checkpoints are optional during a rolling deployment (session_resume.sql). */
+export async function hasSessionProgress(): Promise<boolean> {
+  return checkStrict('__session_progress', () => supabaseAdmin.from('sessions').select('resume_revision, resume_state').limit(0))
+}
 export async function hasSessionLive(): Promise<boolean> {
   return check('__session_live', () => supabaseAdmin.from('sessions').select('last_seen_at, live').limit(1))
 }

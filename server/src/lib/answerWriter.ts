@@ -13,7 +13,7 @@ import {
 
 const OUTCOMES = ['correct', 'wrong', 'timeout', 'gave_up', 'closed'] as const
 
-const answerWire = z.object({
+export const answerWire = z.object({
   clientEventId: z.string().min(3).max(220),
   sceneId: z.string().min(1).max(120),
   itemIndex: z.number().int().min(0).max(60),

@@ -1,6 +1,6 @@
 import type { CollectableItem } from './useGameEngine'
 
-const SLOT_COUNT = 5
+import { MAX_KEYS as SLOT_COUNT } from '../../shared/lib/branchRules'
 
 /* תאי החפצים — מוצגים ברצועת ה-HUD העליונה. חייבים להישאר גלויים ולחיצים:
    הדמיות עם מפתחות/מנעולים (מבנה Hub) בלתי-פתירות בלעדיהם. */

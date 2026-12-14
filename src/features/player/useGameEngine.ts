@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { GEM_TOTAL, gemsValue, wholeGems } from '../../shared/lib/gemModel'
-import type { ChallengeRecord, SceneTime, AnalyticsSummary } from './sessionTracker'
+import type { AnalyticsSummary } from './sessionTracker'
+import { challengeRecord, challengeSummary, restoreResults, visitSummary,
+  type ChallengeRecord, type ChallengeResult, type SceneTime } from '../../shared/lib/sessionProgress'
+import { analyzeReachability, findMissedStation } from '../../shared/lib/branchRules'
+import { createVisitClock } from './visitClock'
+export type { ChallengeResult } from '../../shared/lib/sessionProgress'
 import {
   slideWordCount, GATE_EVENT_TYPES,
   type AnswerRecord, type MoralChoiceRecord, type GateEvent, type GateEventType, type PresentationRecord, type TelemetrySnapshot,
@@ -8,15 +13,8 @@ import {
 
 /* סוגי האירועים הנאספים מקומית (תואם enum event_type בשרת) */
 type LocalEventType =
-  | 'scene_enter' | 'scene_exit' | 'choice_made' | 'puzzle_attempt'
-  | 'puzzle_solved' | 'puzzle_failed' | 'item_collected' | 'item_used'
+  | 'scene_enter' | 'scene_exit' | 'choice_made' | 'item_collected' | 'item_used'
   | 'item_used_wrong' | 'session_completed'
-
-interface LocalEvent {
-  type: LocalEventType
-  sceneId: string | null
-  payload: Record<string, unknown> & { clientTs: number }
-}
 
 export interface EngineInitialState {
   currentSceneId: string
@@ -26,6 +24,8 @@ export interface EngineInitialState {
      ומסמן את האתגרים שכבר נוסו (אין ניסיון חוזר). הדמיות/שמירות ישנות בלי
      השדה — מתחילות ריק, כמו קודם. */
   challengeResults?: ChallengeResult[]
+  sceneTimes?: SceneTime[]
+  revision?: number
   /* טלמטריית תשובות שנאספה לפני ה-refresh (1B) */
   telemetry?: TelemetrySnapshot
 }
@@ -154,57 +154,36 @@ export interface GameData {
 
 export const TOTAL_CRYSTALS = GEM_TOTAL
 
-export interface ChallengeResult {
-  sceneId: string
-  sceneTitle: string
-  correct: boolean
-  /* ציון חלקי 0..1 — 1 לאתגר בינארי שנפתר, יחס נכונות למבחן סיכום. לפי הניסיון הראשון בלבד (מזין כיול) */
-  score: number
-  /* נקודות הגבישים של האתגר: 0, 0.5 או 1 (מבחן סיכום: ממוצע השאלות). שכבת המשחק בלבד. שמירה ישנה בלי השדה — score */
-  gemPoints?: number
-}
-
 /* מנוע המשחק — state ולוגיקת מעברים, חפצים ושערים */
 export function useGameEngine(gameData: GameData, options?: EngineOptions) {
   const init = options?.initialState
-  /* צבירת אנליטיקה מקומית — אין שום קריאת רשת במהלך המשחק.
-     כל event נצבר ב-ref עם חותמת זמן לקוח מדויקת (לחישוב זמני שהייה). */
-  const eventsRef = useRef<LocalEvent[]>([])
-  /* ── טלמטריה (1B) — רפים נפרדים; eventsRef (ומה שמוזן ממנו לכיול) נשאר בדיוק כמו קודם ── */
+  const [clock] = useState(() => createVisitClock(init?.sceneTimes))
   const answersRef = useRef<AnswerRecord[]>(init?.telemetry?.answers ? [...init.telemetry.answers] : [])
   const moralRef = useRef<MoralChoiceRecord[]>(init?.telemetry?.moral ? [...init.telemetry.moral] : [])
   const gateRef = useRef<GateEvent[]>(init?.telemetry?.gate ? [...init.telemetry.gate] : [])
   const seqRef = useRef<Record<string, number>>({ ...(init?.telemetry?.seqs ?? {}) })
-  /* סגירת סצנה: חותמת הסגירה האחרונה + זמן שהלשונית הייתה מוסתרת (פר-כניסה לסצנה) */
-  const closeTsRef = useRef<number>(0)
-  const hiddenAtRef = useRef<number | null>(null)
-  const hiddenByEnterRef = useRef<Map<number, number>>(new Map())
-  const currentEnterTsRef = useRef<number>(0)
-  /* כלל אורך הטקסט: זמן (ms) על כל עמוד טקסט, לפי סצנה — sceneId → [עמוד 0, עמוד 1, …]. נצבר מקומית, נשלח ב-complete */
-  const pageMsRef = useRef<Map<string, number[]>>(new Map())
+  const closeTsRef = useRef(0)
   const track = useCallback(
     (type: LocalEventType, sceneId?: string | null, payload: Record<string, unknown> = {}) => {
       const clientTs = Date.now()
-      eventsRef.current.push({ type, sceneId: sceneId ?? null, payload: { ...payload, clientTs } })
-      if (type === 'scene_enter') currentEnterTsRef.current = clientTs
+      if (type === 'scene_enter' && sceneId) clock.enter(sceneId, clientTs)
       if ((GATE_EVENT_TYPES as readonly string[]).includes(type) && gateRef.current.length < 300) {
         gateRef.current.push({ type: type as GateEventType, sceneId: sceneId ?? null, payload: { ...payload }, clientTs })
       }
     },
-    [],
+    [clock],
   )
 
   const [currentSceneId, setCurrentSceneId] = useState(init?.currentSceneId ?? gameData.entrySceneId)
   const [inventory, setInventory] = useState<CollectableItem[]>(init?.inventory ?? [])
-  /* תוצאות אתגרים — הבסיס לרסיסים ולקריסטלים. ב-resume משוחזרות מהשמירה
-     המקומית, כך שהמילוי החלקי של הקריסטלים לא מתאפס ביציאה-וחזרה. */
-  const [challengeResults, setChallengeResults] = useState<ChallengeResult[]>(init?.challengeResults ?? [])
+  const [challengeResults, setChallengeResults] = useState<ChallengeResult[]>(() =>
+    restoreResults(init?.challengeResults, gameData.scenes))
   /* נקודות מבחן הסיכום שכבר נצברו תוך כדי השאלות, לפני שהאתגר נסגר (כדי שהגביש יתמלא שאלה-שאלה) */
   const [livePoints, setLivePoints] = useState(0)
   const [visitedScenes, setVisitedScenes] = useState<string[]>(init?.visitedScenes ?? [gameData.entrySceneId])
   const [unlockedGates, setUnlockedGates] = useState<Set<string>>(new Set())
   /* אתגרים שכבר נוסו (פתרון או כישלון) — ב-resume משוחזרים מתוצאות האתגרים */
-  const [solvedPuzzles, setSolvedPuzzles] = useState<Set<string>>(() => new Set((init?.challengeResults ?? []).map((r) => r.sceneId)))
+  const solvedPuzzles = useMemo(() => new Set(challengeResults.map(r => r.sceneId)), [challengeResults])
   /* ב-resume — סצנות שכבר נאסף מהן חפץ (לפי ה-inventory המשוחזר) מסומנות כנאספו */
   const [collectedScenes, setCollectedScenes] = useState<Set<string>>(() => {
     const s = new Set<string>()
@@ -231,18 +210,28 @@ export function useGameEngine(gameData: GameData, options?: EngineOptions) {
   /* מחסנית סצנות-צומת — לחזרה אחרי שימוש שגוי בחפץ */
   const junctionStack = useRef<string[]>([])
   /* זמן פתיחת האתגר הנוכחי — לחישוב משך הפתרון */
-  const puzzleStartRef = useRef<number>(0)
+  const puzzleStartRef = useRef<number | null>(null)
   /* session_completed נשלח פעם אחת בלבד */
   const completedOnceRef = useRef(false)
   /* סצנת ה-Hub האחרונה שביקרנו בה (סצנה עם 2+ בחירות ניווט) */
   const lastHubRef = useRef<string | null>(null)
   const unlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const wrongKeyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const cancelReturn = useCallback(() => {
+    if (wrongKeyTimer.current !== null) clearTimeout(wrongKeyTimer.current)
+    wrongKeyTimer.current = null
+  }, [])
+  useEffect(() => () => {
+    cancelReturn()
+    if (unlockTimerRef.current !== null) clearTimeout(unlockTimerRef.current)
+  }, [cancelReturn])
 
   const sceneById = useMemo(() => {
     const map = new Map<string, GameScene>()
     for (const s of gameData.scenes) map.set(s.id, s)
     return map
   }, [gameData])
+  const reachability = useMemo(() => analyzeReachability(gameData), [gameData])
 
   const scene = sceneById.get(currentSceneId) ?? gameData.scenes[0]
   const nextScene = scene.nextSceneId ? sceneById.get(scene.nextSceneId) : undefined
@@ -286,6 +275,7 @@ export function useGameEngine(gameData: GameData, options?: EngineOptions) {
   /* מעבר בפועל לסצנה — point cloud רגיל, או חור תולעת ביציאה מהמעבדה */
   const goToScene = useCallback(
     (sceneId: string) => {
+      cancelReturn()
       junctionStack.current.push(currentSceneId)
       track('scene_exit', currentSceneId, {})
       /* כניסה/יציאה ממעבדת ד"ר הולו (סצנת הכניסה) = פורטל; שקופית→שקופית = wipe קל.
@@ -302,22 +292,34 @@ export function useGameEngine(gameData: GameData, options?: EngineOptions) {
       setVisitedScenes((v) => (v.includes(sceneId) ? v : [...v, sceneId]))
       track('scene_enter', sceneId, {})
     },
-    [currentSceneId, gameData.entrySceneId, visitedScenes, track],
+    [currentSceneId, gameData.entrySceneId, visitedScenes, track, cancelReturn],
   )
 
   /* סיום ההדמיה — חזרה למעבדה דרך חור תולעת */
   const finishQuest = useCallback(() => {
-    if (!completedOnceRef.current) {
-      completedOnceRef.current = true
-      closeTsRef.current = Date.now() /* סגירת הסצנה האחרונה (לשהייה הסגורה) */
-      track('session_completed', currentSceneId, {})
+    if (completedOnceRef.current) return
+    // אם פוספסה תחנה נגישה (כולל מפתח שניתן להשיג) — מחזירים לצומת המתאים.
+    // תחנות מנותקות או מאחורי מפתח בלתי-נגיש לא חוסמות סיום (ומחוץ לחישוב הגבישים).
+    const missed = findMissedStation(
+      gameData,
+      [...visitedScenes, currentSceneId, gameData.entrySceneId],
+      inventory.map((i) => i.id),
+      reachability.reachable,
+    )
+    if (missed) {
+      flashMessage('נשארה תחנה בדרך לסיום — ' + missed.targetLabel)
+      if (missed.sourceId !== currentSceneId) goToScene(missed.sourceId)
+      return
     }
+    completedOnceRef.current = true
+    closeTsRef.current = Date.now()
+    track('session_completed', currentSceneId, {})
     setTransitionType('wormhole')
     setTransitionKey((k) => k + 1)
     /* 830ms = אמצע הפלטו הלבן של ההבזק (delay 720 + כניסה 77 לתוך פלטו 77) —
        הסיכום מחליף את הסצנה כשהמסך כולו לבן, וההחלפה בלתי-נראית. */
     setTimeout(() => setFinished(true), 830)
-  }, [track, currentSceneId])
+  }, [track, currentSceneId, visitedScenes, inventory, reachability, gameData, flashMessage, goToScene])
 
   /* איסוף חפץ מהסצנה הנוכחית (לאחר חידה אם יש) */
   const collectCurrentItem = useCallback(() => {
@@ -434,7 +436,8 @@ export function useGameEngine(gameData: GameData, options?: EngineOptions) {
       /* אבטחה — מוודאים שהחפץ באמת ב-inventory */
       const item = inventory.find((i) => i.id === itemId)
       if (!item) return
-      if (unlockBubble) return /* פתיחה כבר בתהליך */
+      if (unlockBubble || (scene.puzzle && !solvedPuzzles.has(scene.id))) return
+      cancelReturn()
 
       /* איתור השער הנעול בסצנה: לינארי (nextScene) או בחירת Hub נעולה */
       let gateId: string | null = null
@@ -477,6 +480,8 @@ export function useGameEngine(gameData: GameData, options?: EngineOptions) {
           return
         }
         /* פתיחה: בועת unlockText → מעבר אוטומטי */
+        setMessage(null)
+        setShakeGate(false)
         track('item_used', currentSceneId, { itemId, sceneId: gateId })
         const text = unlockText ?? `${item.name} פתח את השער!`
         setGateGlow(true)
@@ -492,14 +497,15 @@ export function useGameEngine(gameData: GameData, options?: EngineOptions) {
         flashMessage(`${item.icon} ${item.name} לא עוזר כאן… אולי משהו אחר?`)
         setShakeGate(true)
         setTimeout(() => setShakeGate(false), 500)
-        const backTo = lastHubRef.current
+        // After restoring on a gate the last-hub ref may be empty.
+        const backTo = scene.choices?.find(c => !c.requiredItemIds?.length)?.nextSceneId ?? lastHubRef.current
         if (backTo && backTo !== currentSceneId) {
-          setTimeout(() => goToScene(backTo), 1500)
+          wrongKeyTimer.current = setTimeout(() => goToScene(backTo), 1500)
         }
       }
     },
     [
-      inventory, unlockBubble, nextScene, unlockedGates, scene, currentSceneId,
+      inventory, unlockBubble, nextScene, unlockedGates, scene, currentSceneId, solvedPuzzles, cancelReturn,
       flashMessage, itemNameById, goToScene, confirmUnlock, track,
     ],
   )
@@ -511,37 +517,24 @@ export function useGameEngine(gameData: GameData, options?: EngineOptions) {
     (correct: boolean, score?: number, gemPoints?: number) => {
       if (!scene.puzzle || solvedPuzzles.has(scene.id)) return
       const finalScore = score ?? (correct ? 1 : 0)
-      setSolvedPuzzles((prev) => new Set(prev).add(scene.id))
-      setChallengeResults((prev) => [
-        ...prev,
-        { sceneId: scene.id, sceneTitle: scene.title, correct, score: finalScore, gemPoints: gemPoints ?? finalScore },
-      ])
+      const solveTimeMs = puzzleStartRef.current === null ? null : clock.tick(Date.now()) - puzzleStartRef.current
+      const result: ChallengeResult = {
+        sceneId: scene.id, sceneTitle: scene.title, correct, score: finalScore, gemPoints: gemPoints ?? finalScore,
+        puzzleType: scene.puzzle.type ?? 'multipleChoice', difficulty: scene.puzzle.difficulty ?? null, solveTimeMs,
+      }
+      setChallengeResults(prev => prev.some(r => r.sceneId === scene.id) ? prev : [...prev, result])
       setLivePoints(0)
-      /* תיעוד: זמן פתרון מאז פתיחת האתגר, רסיסים שהוענקו (0..1), ניסיון יחיד (אין retry) */
-      const durationMs = puzzleStartRef.current ? Date.now() - puzzleStartRef.current : null
-      track(correct ? 'puzzle_solved' : 'puzzle_failed', scene.id, {
-        puzzleType: scene.puzzle.type ?? 'multipleChoice',
-        difficulty: scene.puzzle.difficulty ?? null,
-        attempts: 1,
-        durationMs,
-        score: finalScore,
-        shardsAwarded: finalScore,
-      })
-      puzzleStartRef.current = 0
+      puzzleStartRef.current = null
     },
-    [scene, solvedPuzzles, track],
+    [scene, solvedPuzzles, clock],
   )
 
   /* תיעוד תחילת ניסיון פתרון — נקרא בעת פתיחת מודאל האתגר */
   const trackPuzzleAttempt = useCallback(() => {
     if (!scene.puzzle) return
     seqRef.current[scene.id] = (seqRef.current[scene.id] ?? 0) + 1 /* הצגה חדשה של האתגר (טלמטריה) */
-    puzzleStartRef.current = Date.now()
-    track('puzzle_attempt', scene.id, {
-      puzzleType: scene.puzzle.type ?? 'multipleChoice',
-      difficulty: scene.puzzle.difficulty ?? null,
-    })
-  }, [scene, track])
+    puzzleStartRef.current = clock.tick(Date.now())
+  }, [scene, clock])
 
   /* ── טלמטריית תשובות (1B): API קטן, כולו best-effort ── */
   const getPresentationSeq = useCallback(() => seqRef.current[scene.id] ?? 1, [scene.id])
@@ -557,40 +550,28 @@ export function useGameEngine(gameData: GameData, options?: EngineOptions) {
   const exportTelemetry = useCallback((): TelemetrySnapshot => ({
     answers: answersRef.current, moral: moralRef.current, gate: gateRef.current, seqs: seqRef.current,
   }), [])
-  /* סימון סגירת הסצנה הנוכחית (יציאה באמצע) — לא נוסף ל-eventsRef כדי שחישובי ההיסטוריה לא יזוזו */
-  const markSceneExit = useCallback(() => { closeTsRef.current = Date.now() }, [])
-  const recordPageTime = useCallback((sceneId: string, pageIdx: number, ms: number) => {
-    if (!(ms >= 0) || !Number.isFinite(ms)) return
-    const arr = pageMsRef.current.get(sceneId) ?? []
-    while (arr.length <= pageIdx) arr.push(0)
-    arr[pageIdx] += ms
-    pageMsRef.current.set(sceneId, arr)
-  }, [])
-
-  /* שהייה אמיתית בסצנה האחרונה: הלשונית מוסתרת / הדף נסגר → חותמת סגירה, ובניכוי זמן הסתרה */
+  const setReadingPage = useCallback((index: number) => {
+    if (!closeTsRef.current) clock.setPage(index, Date.now())
+  }, [clock])
   useEffect(() => {
     const onVis = () => {
-      const now = Date.now()
-      if (document.visibilityState === 'hidden') {
-        closeTsRef.current = now
-        hiddenAtRef.current = now
-      } else if (hiddenAtRef.current !== null) {
-        const key = currentEnterTsRef.current
-        hiddenByEnterRef.current.set(key, (hiddenByEnterRef.current.get(key) ?? 0) + (now - hiddenAtRef.current))
-        hiddenAtRef.current = null
-      }
+      if (!closeTsRef.current) clock.visibility(document.visibilityState === 'hidden', Date.now())
     }
-    const onHide = () => { closeTsRef.current = Date.now() }
+    onVis()
     document.addEventListener('visibilitychange', onVis)
-    window.addEventListener('pagehide', onHide)
-    return () => {
-      document.removeEventListener('visibilitychange', onVis)
-      window.removeEventListener('pagehide', onHide)
-    }
-  }, [])
+    return () => document.removeEventListener('visibilitychange', onVis)
+  }, [clock])
+  const getSceneTimes = useCallback((): SceneTime[] =>
+    clock.snapshot(closeTsRef.current || Date.now()).map(v => {
+      const scene = sceneById.get(v.sceneId)
+      return { ...v, wordCount: scene ? slideWordCount(scene) : 0 }
+    }), [clock, sceneById])
 
-  /* ── הגבישים: כל אתגר שווה נקודה אחת לכל היותר; הגבישים = נקודות ÷ נקודות אפשריות × 5 (shared/lib/gemModel) ── */
-  const gemPossible = useMemo(() => gameData.scenes.filter((s) => s.puzzle).length, [gameData])
+  /* ── הגבישים: כל אתגר נגיש שווה נקודה אחת לכל היותר; הגבישים = נקודות ÷ נקודות אפשריות × 5 (shared/lib/gemModel) ── */
+  const gemPossible = useMemo(
+    () => gameData.scenes.filter((s) => s.puzzle && reachability.reachable.has(s.id)).length,
+    [gameData, reachability],
+  )
   const gemPoints = challengeResults.reduce((a, r) => a + (r.gemPoints ?? r.score), 0)
   const totalChallenges = gemPossible
   /* מספר הגבישים כמספר רציף 0..5 — למילוי השקעים */
@@ -598,63 +579,22 @@ export function useGameEngine(gameData: GameData, options?: EngineOptions) {
   /* גבישים שלמים של המשחק (בלי נקודות ביניים): מה שקובע את סוף הסיפור ומה שנשמר */
   const crystalsFull = wholeGems(gemPoints, gemPossible)
 
-  /* בניית סיכום האנליטיקה מהאירועים הנצברים — נקרא פעם אחת בסיום, ללא רשת */
+  /* The same completed results drive the end screen and calibration, even
+     when the student played the first part in another browser. */
   const getAnalytics = useCallback((): GameAnalytics => {
-    const events = eventsRef.current
-    const ts = (e: LocalEvent) => e.payload.clientTs
-
-    /* תוצאות אתגרים — רשומה תמציתית לכל אתגר */
-    const challenges: ChallengeRecord[] = events
-      .filter((e) => e.type === 'puzzle_solved' || e.type === 'puzzle_failed')
-      .map((e) => ({
-        sceneId: e.sceneId ?? '',
-        puzzleType: String(e.payload.puzzleType ?? 'multipleChoice'),
-        difficulty: (e.payload.difficulty as number | null) ?? null,
-        correct: e.type === 'puzzle_solved',
-        attempts: Number(e.payload.attempts ?? 1),
-        solveTimeMs: (e.payload.durationMs as number | null) ?? null,
-        shards: Number(e.payload.shardsAwarded ?? 0),
-      }))
-
-    /* זמני שהייה בסצנות — ההפרש בין scene_enter עוקבים (לפי clientTs) */
-    const enters = events.filter((e) => e.type === 'scene_enter')
-    const lastTs = events.length ? ts(events[events.length - 1]) : 0
-    const sceneTimes: SceneTime[] = enters.map((e, i) => {
-      const next = enters[i + 1]
-      const end = next ? ts(next) : lastTs
-      /* 1B: שהייה סגורה — הסצנה האחרונה נסגרת בחותמת הסגירה (exit/hidden/pagehide/סיום), לא באירוע
-         האחרון; בניכוי זמן הסתרה. dwellMs ההיסטורי נשאר זהה (מזין כיול). */
-      const closeEnd = next ? ts(next) : Math.max(lastTs, closeTsRef.current)
-      const hidden = hiddenByEnterRef.current.get(ts(e)) ?? 0
-      const sc = sceneById.get(e.sceneId ?? '')
-      const pm = pageMsRef.current.get(e.sceneId ?? '')
-      return {
-        sceneId: e.sceneId ?? '',
-        dwellMs: Math.max(0, end - ts(e)),
-        wordCount: sc ? slideWordCount(sc) : 0,
-        closedDwellMs: Math.max(0, closeEnd - ts(e) - hidden),
-        /* כלל אורך הטקסט: מספר העמודים שהוצגו וזמן על כל עמוד (לניתוח זמן קריאה) */
-        ...(pm && pm.length ? { pages: pm.length, pageMs: pm.map((x) => Math.round(x)) } : {}),
-      }
-    })
-
-    const totalChallenges = challenges.length
-    const correctChallenges = challenges.filter((c) => c.correct).length
-    const successRate = totalChallenges > 0 ? correctChallenges / totalChallenges : 0
-    const avgSceneMs = sceneTimes.length > 0 ? Math.round(sceneTimes.reduce((a, s) => a + s.dwellMs, 0) / sceneTimes.length) : 0
-    const durationMs = events.length > 1 ? lastTs - ts(events[0]) : 0
-
+    const challenges = challengeResults.map(challengeRecord)
+    const sceneTimes = getSceneTimes()
     return {
-      summary: { totalChallenges, correctChallenges, successRate, avgSceneMs, scenesVisited: visitedScenes.length, durationMs },
+      summary: { ...challengeSummary(challenges), ...visitSummary(sceneTimes), scenesVisited: visitedScenes.length },
       challenges,
       sceneTimes,
       answers: answersRef.current,
       moralChoices: moralRef.current,
       gateEvents: gateRef.current,
-      gemPoints: challengeResults.reduce((a, r) => a + (r.gemPoints ?? r.score), 0),
+      gemPoints,
       gemPossible,
     }
-  }, [visitedScenes, sceneById, challengeResults, gemPossible])
+  }, [visitedScenes, getSceneTimes, challengeResults, gemPoints, gemPossible])
 
   const puzzleSolved = solvedPuzzles.has(scene.id)
   /* חפץ ללא חידה נאסף אוטומטית; עם חידה — רק אחרי פתרון */
@@ -692,8 +632,8 @@ export function useGameEngine(gameData: GameData, options?: EngineOptions) {
     getPresentationSeq,
     recordPresentation,
     exportTelemetry,
-    markSceneExit,
-    recordPageTime,
+    getSceneTimes,
+    setReadingPage,
     getAnalytics,
     collectCurrentItem,
   }

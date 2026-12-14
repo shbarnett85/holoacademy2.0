@@ -1,36 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   startSession, completeSession, retryPendingComplete, reportLive, type LiveReport,
-  saveResumeLocal, loadResumeLocal, clearResumeLocal, saveProgress, GUEST_RESUME_ID,
-  type SessionStart, type CompletePayload,
+  saveResumeLocal, loadResumeLocal, latestResume, clearResumeLocal, saveProgress, GUEST_RESUME_ID,
+  type SessionStart, type CompletePayload, type LocalResume, type ProgressDetails,
 } from './sessionTracker'
 import { isGuestStudent } from '../../shared/lib/guestStudent'
-import type { CollectableItem, GameAnalytics, ChallengeResult } from './useGameEngine'
-import { ANSWER_SCHEMA_VERSION, type TelemetrySnapshot } from '../../shared/lib/answerTelemetry'
+import type { CollectableItem, GameAnalytics } from './useGameEngine'
+import { ANSWER_SCHEMA_VERSION } from '../../shared/lib/answerTelemetry'
 import { LIVE_RULES } from '../../shared/lib/analyticsConfig'
 
-export interface InitialState {
+export interface InitialState extends ProgressDetails {
   currentSceneId: string
   inventory: CollectableItem[]
   visitedScenes: string[]
-  challengeResults?: ChallengeResult[]
-  /* טלמטריית תשובות שנשמרה לפני refresh */
-  telemetry?: TelemetrySnapshot
 }
 
-export interface ResumeState {
-  currentSceneId: string
-  inventory: unknown[]
-  visitedScenes: unknown[]
-  crystals: number
-  /* מילוי הקריסטלים החלקי — נשמר ומשוחזר כדי שלא יתאפס ביציאה-וחזרה */
-  challengeResults?: unknown[]
-  telemetry?: unknown
-  /* לבית של התלמיד: מספר העמוד, התמונה שלו, והאם זה מסך הפתיחה */
-  page?: number | null
-  imageUrl?: string | null
-  atOpening?: boolean
-}
+export type ResumeState = Omit<LocalResume, 'sessionId'>
 
 interface PlaySession {
   sessionId: string | null
@@ -39,7 +24,7 @@ interface PlaySession {
   settled: boolean
   /* וריאציה מותאמת-תלמיד (game_data שכתוב לרמת הקריאה+מגדר+קושי) — null אם אין */
   variantGameData?: unknown
-  /* שמירת מצב ביניים ל-resume — מקומי בלבד, ללא קריאת רשת */
+  /* שמירה אחרי מעבר עמוד, סיום אתגר ואיסוף חפץ */
   saveResume: (s: ResumeState) => void
   /* יציאה מאמצע שיעור: השיעור לא נסגר. המקום נשמר (מקומית, ולתלמיד עם session גם בשרת), והכניסה הבאה ממשיכה ממנו */
   pause: (s: ResumeState) => Promise<void>
@@ -58,10 +43,6 @@ export interface LiveApi {
   challengeEnd: (sceneId: string, outcome: NonNullable<LiveReport['outcome']>) => void
 }
 
-/* מחזור חיי ה-session במודל המרוכז:
-   - בתחילה: start (sessionId + resume). אין תיעוד events שוטף ואין קריאות רשת במהלך המשחק.
-   - resume נשמר מקומית בכל מעבר עמוד; השרת אינו מתעדכן תוך כדי משחק, רק ביציאה מאמצע שיעור (pause), שלא סוגרת אותו.
-   - בסיום: complete יחיד עם סיכום האנליטיקה (רקעי, best-effort, retry בטעינה הבאה). */
 type SessionState = { sessionId: string | null; initialState?: InitialState; settled: boolean; variantGameData?: unknown; effectsLevel?: string }
 
 /* המצב של המשחק אחרי שניסיון ההתחלה הסתיים: בלי session (מבקר, אורח או כשל), או עם session ומה שנשמר להמשך */
@@ -71,32 +52,41 @@ function settledState(questId: string, s: SessionStart | null): SessionState {
     const guest = isGuestStudent() ? loadResumeLocal(questId, GUEST_RESUME_ID) : null
     return { sessionId: null, settled: true, initialState: guest?.currentSceneId ? toInitialState(guest) : undefined }
   }
-  /* resume — מעדיפים את ה-snapshot המקומי; אם אין, נופלים ל-snapshot מהשרת (אם קיים) */
-  const local = loadResumeLocal(questId, s.sessionId)
-  const snap = local ?? (s.resumed && s.currentSceneId
-    ? { currentSceneId: s.currentSceneId, inventory: s.inventory, visitedScenes: s.visitedScenes, crystals: s.crystals }
-    : null)
+  const snap = latestResume(questId, s)
   const initialState = snap?.currentSceneId ? toInitialState(snap) : undefined
   return { sessionId: s.sessionId, initialState, settled: true, variantGameData: s.variantGameData ?? undefined, effectsLevel: s.effectsLevel }
 }
 
-/* מה שנשמר בשרת (PATCH /sessions/:id/progress): העמוד, התיק, העמודים שנקראו והגבישים השלמים */
-const progressOf = (s: ResumeState) => ({ currentSceneId: s.currentSceneId, inventory: s.inventory, visitedScenes: s.visitedScenes, crystals: Math.max(0, Math.round(s.crystals)) })
+/* Keep raw interaction traces and anonymous moral choices out of the
+   per-student server checkpoint. Preserve answer identity across devices. */
+function progressOf(s: ResumeState): ResumeState {
+  const { currentSceneId, inventory, visitedScenes, revision, challengeResults, sceneTimes, telemetry } = s
+  return {
+    currentSceneId, inventory, visitedScenes, revision, challengeResults, sceneTimes,
+    crystals: Math.max(0, Math.round(s.crystals)),
+    telemetry: telemetry && {
+      seqs: telemetry.seqs ?? {}, gate: telemetry.gate ?? [], moral: [],
+      answers: (telemetry.answers ?? []).map(a => ({ ...a, interaction: null })),
+    },
+  }
+}
 
-function toInitialState(snap: { currentSceneId: string; inventory?: unknown[]; visitedScenes?: unknown[]; challengeResults?: unknown[]; telemetry?: unknown }): InitialState {
+function toInitialState(snap: ResumeState): InitialState {
   return {
     currentSceneId: snap.currentSceneId,
     inventory: (snap.inventory as CollectableItem[]) ?? [],
     visitedScenes: (snap.visitedScenes as string[]) ?? [],
-    challengeResults: (snap.challengeResults as ChallengeResult[]) ?? [],
-    telemetry: snap.telemetry as TelemetrySnapshot | undefined,
+    challengeResults: snap.challengeResults ?? [],
+    sceneTimes: snap.sceneTimes ?? [],
+    telemetry: snap.telemetry,
+    revision: snap.revision,
   }
 }
 
 /* started: ה-session כבר הותחל לפני הכניסה לנגן (lessonPreload), ולכן המשחק הראשון לא מתחיל אותו שוב ולא מחכה לרשת */
 export function usePlaySession(questId: string | undefined, playKey = 0, started?: { session: SessionStart | null }): PlaySession {
   const [state, setState] = useState<SessionState>(() => (questId && started ? settledState(questId, started.session) : { sessionId: null, settled: false }))
-  const sessionIdRef = useRef<string | null>(null)
+  const sessionIdRef = useRef<string | null>(state.sessionId)
 
   useEffect(() => {
     if (!questId) return

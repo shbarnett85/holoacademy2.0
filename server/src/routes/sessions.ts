@@ -7,12 +7,14 @@ import { requireStudent } from '../middleware/studentAuth.js'
 import { warn } from '../lib/log.js'
 import { questSubjectOut } from '../lib/subjects.js'
 import { recalibrateProfile, ensureSubjectLevels } from '../lib/profileCalibration.js'
-import { hasSessionLive, hasSessionCrystals, hasProgressSnapshots, hasQuestSubject, hasQuestVariants, hasQuestSubjectId, hasSubjectLevels, hasAssignmentDueAt, hasQuestGrade, hasQuestThumb, hasSessionGems, hasClassEffects } from '../lib/activeColumn.js'
+import { hasSessionProgress, hasSessionLive, hasSessionCrystals, hasProgressSnapshots, hasQuestSubject, hasQuestVariants, hasQuestSubjectId, hasSubjectLevels, hasAssignmentDueAt, hasQuestGrade, hasQuestThumb, hasSessionGems, hasClassEffects } from '../lib/activeColumn.js'
 import { THUMB_COLUMNS, thumbsFor } from '../lib/lessonThumbStore.js'
 import { lessonGradeRange } from '../../../src/shared/lib/lessonGrade.js'
 import { lessonState, isLate } from '../../../src/shared/lib/lessonState.js'
+import { challengeRecord, challengeSummary, firstByScene, visitSummary } from '../../../src/shared/lib/sessionProgress.js'
+import { GATE_EVENT_TYPES, MAX_ANSWER_ROWS, MAX_GATE_EVENTS } from '../../../src/shared/lib/answerTelemetry.js'
 import { perTypeFromChallenges } from '../../../src/shared/lib/difficultyCalibration.js'
-import { parseAnswers, parseMoral, parseGateEvents, toGateEventRow, writeAnswerTelemetry } from '../lib/answerWriter.js'
+import { answerWire, parseAnswers, parseMoral, parseGateEvents, toGateEventRow, writeAnswerTelemetry } from '../lib/answerWriter.js'
 import { effectLevelOf, GEM_TOTAL, wholeGems } from '../../../src/shared/lib/gemModel.js'
 import { classGemsFor, classGemsForLessons } from '../lib/classGems.js'
 import { bookmarkPage, latestOpenReading, readingSceneId, resumePoint } from '../../../src/shared/lib/bookPages.js'
@@ -157,14 +159,14 @@ const EVENT_TYPES = [
 ] as const
 
 /* ודא שה-session שייך לתלמיד המחובר */
-async function loadOwnSession(req: Request, sessionId: string) {
+async function loadOwnSession(req: Request, sessionId: string, withProgress = false) {
   const withGems = await hasSessionGems()
   const { data, error } = await supabaseAdmin
     .from('sessions')
-    .select('id, user_id, quest_id, completed_at' + (withGems ? ', is_replay' : ''))
+    .select('id, user_id, quest_id, completed_at' + (withGems ? ', is_replay' : '') + (withProgress ? ', resume_state' : ''))
     .eq('id', sessionId)
     .single()
-  const row = data as unknown as { id: string; user_id: string; quest_id: string; completed_at: string | null; is_replay?: boolean } | null
+  const row = data as unknown as { id: string; user_id: string; quest_id: string; completed_at: string | null; is_replay?: boolean; resume_state?: unknown } | null
   if (error || !row) throw new AppError(404, 'session לא נמצא')
   if (row.user_id !== req.student!.userId) throw new AppError(403, 'אין גישה ל-session זה')
   return row
@@ -222,6 +224,7 @@ sessionsRouter.post('/start', async (req, res, next) => {
       res.json({
         sessionId: o.id, resumed: true,
         currentSceneId: o.current_scene_id ?? null,
+        ...resumeDetails(o.resume_state),
         inventory: o.inventory ?? [],
         visitedScenes: o.visited_scenes ?? [],
         crystals: withCrystals ? (o.crystals ?? 0) : 0,
@@ -300,6 +303,45 @@ sessionsRouter.post('/:id/event', async (req, res, next) => {
 })
 
 /* ── PATCH /api/sessions/:id/progress — שמירת מצב ביניים (resume) ── */
+export const sceneTimeSchema = z.object({
+  sceneId: z.string(),
+  dwellMs: z.number().nonnegative(),
+  /* 1B — שדות טלמטריה: פגומים לא מפילים את ה-complete (catch → undefined) */
+  wordCount: z.number().int().min(0).max(20000).optional().catch(undefined),
+  closedDwellMs: z.number().min(0).max(86_400_000).optional().catch(undefined),
+  /* כלל אורך הטקסט לתלמיד: מספר עמודי הטקסט שהוצגו + זמן על כל עמוד (פגום → נזרק, לא מפיל) */
+  pages: z.number().int().min(1).max(50).optional().catch(undefined),
+  pageMs: z.array(z.number().min(0).max(86_400_000)).max(50).optional().catch(undefined),
+})
+
+/* Only compact answer rows are resumable on another device. Raw interaction
+   traces and anonymous moral choices must not be attached to the student. */
+const checkpoint = z.object({
+  revision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+  challengeResults: z.array(z.object({
+    sceneId: z.string().min(1).max(120), sceneTitle: z.string().max(2000),
+    puzzleType: z.string().min(1).max(40), difficulty: z.number().nullable().optional(),
+    correct: z.boolean(), score: z.number().min(0).max(1),
+    gemPoints: z.number().min(0).max(1).optional(), solveTimeMs: z.number().nonnegative().nullable().optional(),
+  })).max(100).transform(firstByScene),
+  sceneTimes: z.array(sceneTimeSchema).max(200),
+  telemetry: z.object({
+    answers: z.array(answerWire.omit({ clientEventId: true }).extend({
+      localId: z.string().min(1).max(180), interaction: z.null().catch(null),
+    }).nullable().catch(null)).max(MAX_ANSWER_ROWS).transform(rows => rows.filter(r => r !== null).filter(r => r.puzzleType !== 'moralDilemma')),
+    seqs: z.record(z.string().max(120), z.number().int().nonnegative()),
+    gate: z.array(z.object({
+      type: z.enum(GATE_EVENT_TYPES), sceneId: z.string().max(120).nullable(), clientTs: z.number(),
+      payload: z.object({ itemId: z.string().optional(), sceneId: z.string().optional(), choiceId: z.string().optional(), blocked: z.boolean().optional() }),
+    })).max(MAX_GATE_EVENTS),
+  }).optional().catch(undefined),
+})
+
+function resumeDetails(raw: unknown) {
+  const saved = checkpoint.safeParse(raw)
+  return saved.success ? saved.data : undefined
+}
+
 const progressSchema = z.object({
   currentSceneId: z.string().optional(),
   inventory: z.array(z.unknown()).optional(),
@@ -310,6 +352,7 @@ const progressSchema = z.object({
 sessionsRouter.patch('/:id/progress', async (req, res, next) => {
   try {
     const session = await loadOwnSession(req, req.params.id)
+    if (session.completed_at) { res.json({ ok: true }); return }
     const parsed = progressSchema.safeParse(req.body)
     if (!parsed.success) throw new AppError(400, 'בקשה לא תקינה')
     const patch: Record<string, unknown> = {}
@@ -318,7 +361,17 @@ sessionsRouter.patch('/:id/progress', async (req, res, next) => {
     if (parsed.data.visitedScenes !== undefined) patch.visited_scenes = parsed.data.visitedScenes
     if (parsed.data.crystals !== undefined && (await hasSessionCrystals())) patch.crystals = parsed.data.crystals
     if (Object.keys(patch).length === 0) { res.json({ ok: true }); return }
-    const { error } = await supabaseAdmin.from('sessions').update(patch).eq('id', session.id)
+    const withProgress = await hasSessionProgress()
+    const saved = withProgress && req.body.revision !== undefined ? resumeDetails(req.body) : undefined
+    if (withProgress && req.body.revision !== undefined && !saved) throw new AppError(400, 'שמירת משחק לא תקינה')
+    if (saved) {
+      patch.resume_state = saved
+      patch.resume_revision = saved.revision
+    }
+    // Test the version and completion status on the write, even for a late in-flight PATCH.
+    let update = supabaseAdmin.from('sessions').update(patch).eq('id', session.id).is('completed_at', null)
+    if (withProgress) update = saved ? update.lt('resume_revision', saved.revision) : update.eq('resume_revision', 0)
+    const { error } = await update
     if (error) throw new AppError(500, 'שמירת ההתקדמות נכשלה: ' + error.message)
     res.json({ ok: true })
   } catch (err) {
@@ -398,6 +451,7 @@ sessionsRouter.get('/:id', async (req, res, next) => {
       session: {
         id: s.id, questId: s.quest_id,
         currentSceneId: s.current_scene_id ?? null,
+        ...resumeDetails(s.resume_state),
         inventory: s.inventory ?? [],
         visitedScenes: s.visited_scenes ?? [],
         crystals: withCrystals ? (s.crystals ?? 0) : 0,
@@ -422,16 +476,7 @@ const challengeSchema = z.object({
   attempts: z.number().int().nonnegative().optional(),
   solveTimeMs: z.number().nullable().optional(),
   shards: z.number().optional(),
-})
-export const sceneTimeSchema = z.object({
-  sceneId: z.string(),
-  dwellMs: z.number().nonnegative(),
-  /* 1B — שדות טלמטריה: פגומים לא מפילים את ה-complete (catch → undefined) */
-  wordCount: z.number().int().min(0).max(20000).optional().catch(undefined),
-  closedDwellMs: z.number().min(0).max(86_400_000).optional().catch(undefined),
-  /* כלל אורך הטקסט לתלמיד: מספר עמודי הטקסט שהוצגו + זמן על כל עמוד (פגום → נזרק, לא מפיל) */
-  pages: z.number().int().min(1).max(50).optional().catch(undefined),
-  pageMs: z.array(z.number().min(0).max(86_400_000)).max(50).optional().catch(undefined),
+  gemPoints: z.number().min(0).max(1).optional(),
 })
 const summarySchema = z.object({
   totalChallenges: z.number().int().nonnegative(),
@@ -462,7 +507,8 @@ const completeSchema = z.object({
 
 sessionsRouter.post('/:id/complete', async (req, res, next) => {
   try {
-    const session = await loadOwnSession(req, req.params.id)
+    const withProgress = await hasSessionProgress()
+    const session = await loadOwnSession(req, req.params.id, withProgress)
     /* אידמפוטנטיות: retry רשת על session שכבר הושלם לא מכייל מחדש ולא כותב אירועים כפולים */
     if (session.completed_at) {
       res.json({ ok: true, alreadyCompleted: true, profileUpdated: false })
@@ -470,19 +516,40 @@ sessionsRouter.post('/:id/complete', async (req, res, next) => {
     }
     const parsed = completeSchema.safeParse(req.body)
     if (!parsed.success) throw new AppError(400, 'בקשה לא תקינה: ' + parsed.error.message)
-    const { totalScore, crystalsFull, summary, challenges, sceneTimes } = parsed.data
-    const tAnswers = parseAnswers(parsed.data.answers)
+    const saved = resumeDetails(session.resume_state)
+    const { sceneTimes } = parsed.data
+    // Union by session + scene. The first completed result wins, including a
+    // failure later awarded partial gem credit. Retries never add challenges.
+    const challenges = firstByScene([
+      ...(saved?.challengeResults ?? []).map(challengeRecord), ...(parsed.data.challenges ?? []),
+    ])
+    const stats = challengeSummary(challenges)
+    const totalScore = challenges.length ? stats.correctChallenges : parsed.data.totalScore
+    const summary = parsed.data.summary && challenges.length
+      ? { ...parsed.data.summary, ...stats, ...(sceneTimes?.length ? visitSummary(sceneTimes) : {}) }
+      : parsed.data.summary
+    let crystalsFull = parsed.data.crystalsFull
+    const priorAnswers = saved?.telemetry?.answers.map(({ localId, ...a }) => ({
+      ...a, clientEventId: session.id + ':' + localId,
+    })) ?? []
+    // On the same device the final payload can also carry the full interaction.
+    const byEvent = new Map([...priorAnswers, ...parseAnswers(parsed.data.answers)].map(a => [a.clientEventId, a]))
+    const tAnswers = [...byEvent.values()].slice(0, MAX_ANSWER_ROWS)
     const tMoral = parseMoral(parsed.data.moralChoices)
     const tGate = parseGateEvents(parsed.data.gateEvents)
 
     /* שכבת המשחק: השרת מחשב את הגבישים השלמים מהנקודות. מה שנשמר בעמודת crystals הישנה זהה, לתאימות */
     const withGems = await hasSessionGems()
-    const gemPatch: Record<string, unknown> = {}
+    const gemPatch: Record<string, unknown> = withProgress ? { resume_state: null } : {}
     if (withGems && parsed.data.finished === true && parsed.data.gemPoints !== undefined && parsed.data.gemPossible !== undefined) {
       const possible = parsed.data.gemPossible
-      const points = Math.min(parsed.data.gemPoints, possible)
+      const earned = challenges.length && challenges.every(c => c.gemPoints !== undefined)
+        ? challenges.reduce((sum, c) => sum + c.gemPoints!, 0) : parsed.data.gemPoints
+      const points = Math.min(earned, possible)
+      crystalsFull = wholeGems(points, possible)
+      if (summary) summary.crystalsEarned = crystalsFull
       gemPatch.gem_points = points
-      gemPatch.gems = Math.min(GEM_TOTAL, wholeGems(points, possible))
+      gemPatch.gems = Math.min(GEM_TOTAL, crystalsFull)
     }
 
     /* משחק חוזר: מעדכן רק את שכבת המשחק. בלי events, בלי כיול, בלי snapshot ובלי answers */
@@ -496,7 +563,7 @@ sessionsRouter.post('/:id/complete', async (req, res, next) => {
     }
 
     /* מדדים לכיול — שיעור הצלחה פר סוג + זמן ממוצע לסצנה (זמני קריאה) */
-    const perType = perTypeFromChallenges(challenges ?? [])
+    const perType = perTypeFromChallenges(challenges)
     const avgSceneMs = summary?.avgSceneMs ?? (sceneTimes && sceneTimes.length
       ? Math.round(sceneTimes.reduce((a, s) => a + s.dwellMs, 0) / sceneTimes.length)
       : 0)
@@ -509,7 +576,7 @@ sessionsRouter.post('/:id/complete', async (req, res, next) => {
     /* כתיבת events מסוכמים — idempotent: מוחקים קודם (למקרה של retry) ואז כותבים */
     const rows: { session_id: string; user_id: string; quest_id: string; type: string; scene_id: string | null; payload: Record<string, unknown> }[] = []
     const base = { session_id: session.id, user_id: session.user_id, quest_id: session.quest_id }
-    for (const c of challenges ?? []) {
+    for (const c of challenges) {
       rows.push({
         ...base,
         type: c.correct ? 'puzzle_solved' : 'puzzle_failed',

@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { apiFetch } from '../../shared/lib/api'
 import { useEscToClose } from '../../shared/ui/useModalA11y'
+import { analyzeReachability } from '../../shared/lib/branchRules'
 import { ART_STYLES, type GeneratedQuest, type HubInfo } from './creatorStore'
 import SceneCards from './SceneCards'
 import SceneEditModal from './SceneEditModal'
@@ -30,11 +31,12 @@ interface Props {
   title: string
   subtitle?: ReactNode
   scenes: Scene[]
+  entrySceneId?: string
   /* תמונת העטיפה של השיעור, כפי שנשמרה; מה שנוצר במסך הזה מוצג מיד (state מקומי) */
   cover?: { imagePrompt?: string; imageUrl?: string }
   endingGood?: EndingScene
   endingBad?: EndingScene
-  /* אזהרות מבנה והצגת ה-Hub — קיימים רק מיד אחרי יצירה */
+  /* מפת הצמתים נשמרת גם בפתיחה חוזרת מהספרייה */
   warnings?: string[]
   hub?: HubInfo | null
   /* עדכון סצנה במקור הנתונים של ההורה (store או state מקומי) */
@@ -218,7 +220,11 @@ function EndingEditModal({ questId, which, ending, onClose, onSaved }: {
 
 /* סביבת עבודה משותפת על הדמיה — כרטיסי סצנות, יצירה/עריכת תמונות, עריכת סצנה.
    זהה לחלון שלאחר יצירה (QuestPreview) ולמצב טיוטה מהספרייה (QuestView). */
-export default function QuestWorkspace({ questId, title, subtitle, scenes, cover, endingGood, endingBad, warnings = [], hub, patchScene, patchEnding, workspaceActions, onTitleSave, objectives, readingScale }: Props) {
+export default function QuestWorkspace({ questId, title, subtitle, scenes, entrySceneId, cover, endingGood, endingBad, warnings = [], hub, patchScene, patchEnding, workspaceActions, onTitleSave, objectives, readingScale }: Props) {
+  const unreachableScenes = useMemo(
+    () => (scenes.length > 1 ? analyzeReachability({ entrySceneId: entrySceneId || scenes[0].id, scenes }).unreachable : []),
+    [scenes, entrySceneId],
+  )
   const [imgProgress, setImgProgress] = useState<ImageProgress | null>(null)
   const [imgWarnings, setImgWarnings] = useState<string[]>([])
   const [regeneratingSceneId, setRegeneratingSceneId] = useState<string | null>(null)
@@ -804,25 +810,32 @@ export default function QuestWorkspace({ questId, title, subtitle, scenes, cover
         {/* ── עמודה שמאלית (ב-RTL): גלילת העמודים השונים (סצנות ומסכי סיום) ── */}
         <main className="qw-main">
 
-          {/* תצוגת מבנה ה-Hub */}
-          {hub && (
-            <div className="holo-panel holo-panel--staff w-full" style={{ maxWidth: 920, marginInline: 'auto' }}>
-              <h3 className="holo-text-glow font-bold mb-2">🗺️ מבנה: צומת עם {hub.paths.length} מסלולים</h3>
-              <p className="text-sm mb-2" style={{ color: 'var(--color-muted)' }}>
-                צומת: <b>{hub.hubTitle}</b>
-                {hub.lockedChoiceText && <> · יציאה נעולה: "{hub.lockedChoiceText}"</>}
+          {unreachableScenes.length > 0 && (
+            <div role="alert" className="holo-panel holo-panel--staff w-full" style={{ maxWidth: 920, marginInline: 'auto', background: 'var(--color-human-tint)', borderColor: 'var(--color-human-deep)', color: 'var(--color-human-deep)' }}>
+              <p className="text-sm font-bold mb-1">
+                ⚠ {unreachableScenes.length === 1 ? 'סצנה אחת אינה נגישה מהפתיחה' : `${unreachableScenes.length} סצנות אינן נגישות מהפתיחה`}
               </p>
-              <div className="flex flex-col gap-1 text-sm">
-                {hub.paths.map((p, i) => (
-                  <div key={i}>
-                    <span style={{ color: 'var(--color-machine-deep)', fontWeight: 700 }}>מסלול {i + 1}:</span>{' '}
-                    "{p.entryChoiceText}" ← {p.sceneTitles.join(' ← ')}
-                    {p.keyId && <span style={{ color: 'var(--color-muted)' }}> (🗝️ {p.keyId})</span>}
-                  </div>
-                ))}
-              </div>
+              <p className="text-sm" style={{ color: 'var(--color-ink)' }}>
+                {unreachableScenes.map((s) => s.title).join(' · ')} — תלמידים יוכלו לסיים את השיעור בלעדיהן, והחידות בהן לא ייספרו לגבישים.
+              </p>
             </div>
           )}
+
+          {hub && (hub.sections ?? [hub]).map((section, index) => (
+            <div key={section.hubSceneId} className="holo-panel holo-panel--staff w-full" style={{ maxWidth: 920, marginInline: 'auto' }}>
+              <h3 className="holo-text-glow font-bold mb-2">🗺️ צומת {index + 1} · {section.hubTitle} · {section.paths.length} דרכים</h3>
+              <ol className="flex flex-col gap-1 text-sm">
+                {section.paths.map((path, i) => (
+                  <li key={i}>
+                    <b style={{ color: 'var(--color-machine-deep)' }}>{i + 1}. {path.entryChoiceText}</b>
+                    {path.sceneTitles.filter((title, j) => j > 0 || title !== path.entryChoiceText).map((title, j) => <span key={j}> ← {title}</span>)}
+                    {path.keyId && <span> · איסוף מפתח וחזרה לצומת</span>}
+                    {hub.sections && !path.keyId && <span> · {index + 1 === hub.sections.length ? 'מעבר לשיא' : 'המשך למקטע הבא'}</span>}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ))}
 
           <SceneCards
             scenes={scenes}

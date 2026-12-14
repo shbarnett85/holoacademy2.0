@@ -1,3 +1,5 @@
+import { lessonLengthSettings, type HubInfo } from '../../shared/lib/branchRules'
+export type { HubInfo } from '../../shared/lib/branchRules'
 import { create } from 'zustand'
 import { getTurnstileToken } from '../../shared/lib/turnstile'
 import { apiFetch } from '../../shared/lib/api'
@@ -127,14 +129,6 @@ export interface GeneratedQuest {
   }
 }
 
-/* מידע על מבנה ה-Hub שזוהה בשרת */
-export interface HubInfo {
-  hubSceneId: string
-  hubTitle: string
-  paths: { entryChoiceText: string; sceneTitles: string[]; keyId: string | null }[]
-  lockedChoiceText: string
-}
-
 interface CreatorState {
   /* סקציה 1 — תוכן */
   title: string
@@ -241,6 +235,11 @@ export const useCreatorStore = create<CreatorState>((set, get) => ({
   /* שליחת הבקשה לשרת — timeout של 10 דקות (יצירת סיפור + תמונות אוטומטית) */
   generate: async () => {
     const s = get()
+    const { value: questLength, min, max } = lessonLengthSettings(s.questLength, { types: s.puzzleTypes, counts: s.puzzleCounts })
+    if (min > max) {
+      set({ status: 'error', error: 'הפחיתו חידות או מפתחות כדי ליצור את השיעור.' })
+      return
+    }
     set({ status: 'generating', genStage: 'story', imageProgress: null, error: null })
 
     const controller = new AbortController()
@@ -264,7 +263,7 @@ export const useCreatorStore = create<CreatorState>((set, get) => ({
           curriculum: s.curriculum,
           objectives: s.objectives.filter((o) => o.trim()).length > 0 ? s.objectives.filter((o) => o.trim()) : undefined,
           questType: s.questType,
-          questLength: s.questLength,
+          questLength,
           puzzlePreferences: {
             types: s.puzzleTypes,
             counts: s.puzzleCounts,

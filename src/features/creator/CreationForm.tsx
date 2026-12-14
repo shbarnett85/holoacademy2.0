@@ -17,6 +17,7 @@ import BrandIcon from '../../shared/ui/BrandIcon'
 import { TT, TT_PUZZLE, TT_SIM, TT_ART } from './tooltips'
 import StylePreview, { STYLE_PREVIEW_SRC, isCoarsePointer, preloadStylePreviews } from './StylePreview'
 import { fieldStyle, infoChip, panelAi, panelInner, panelWrong } from '../../styles/ui'
+import { lessonLengthSettings, sectionCount, selectedKeys, MAX_KEYS } from '../../shared/lib/branchRules'
 import { LESSON_TITLE_MAX, LESSON_CONTENT_MAX } from '../../shared/lib/lessonLimits'
 
 /* שכבת-גיל לפי רמה (סקאלת 1-20) — מקור יחיד מ-difficultyCalibration */
@@ -54,9 +55,28 @@ function PanelHead({ icon, title, kicker }: { icon: React.ReactNode; title: stri
   )
 }
 
+function FormNotice({ role, children }: { role: 'alert' | 'status'; children: React.ReactNode }) {
+  return (
+    <p
+      role={role}
+      style={{
+        margin: '8px 2px 0',
+        padding: '6px 10px',
+        borderRadius: 10,
+        fontSize: 12.5,
+        background: 'var(--color-human-tint)',
+        color: 'var(--color-human-deep)',
+        border: '1px solid var(--color-human-deep)',
+      }}
+    >
+      {children}
+    </p>
+  )
+}
+
 /* סרגל בחירה — המילוי לפי הערך דרך --p */
 function NeonSlider({ value, min, max, onChange }: { value: number; min: number; max: number; onChange: (n: number) => void }) {
-  const p = ((value - min) / (max - min)) * 100
+  const p = min === max ? 100 : ((value - min) / (max - min)) * 100
   /* צליל קליק בלחיצה ובשחרור — אך בלחיצה בודדת (ללא גרירה) רק קליק אחד:
      pointerdown מנגן תמיד; pointerup מנגן רק אם הייתה תזוזה (גרירה) בין הלחיצה לשחרור. */
   const pressed = useRef(false)
@@ -199,7 +219,10 @@ function Studio() {
   }
 
   /* מקצוע הוא שדה חובה — קובע את הפרומפט, את הסיווג ואת פרופיל הרמות של התלמיד */
-  const canSubmit = s.title.trim().length > 0 && s.subject !== ''
+  const selection = { types: s.puzzleTypes, counts: s.puzzleCounts }
+  const keys = selectedKeys(selection)
+  const { min: minLength, max: maxLength, value: length } = lessonLengthSettings(s.questLength, selection)
+  const canSubmit = s.title.trim().length > 0 && s.subject !== '' && minLength <= maxLength
   const activePuzzles = PUZZLE_TYPES.filter((p) => s.puzzleTypes[p.key]).length + (s.puzzleTypes.finalQuiz ? 1 : 0)
   const artLabel = ART_STYLES.find((a) => a.key === s.artStyle)?.label
   const simLabel = SIM_TYPES.find((t) => t.key === s.questType)?.label
@@ -314,7 +337,7 @@ function Studio() {
                   <span key={code} style={chip}>{subjectName(code)}</span>
                 ))}
                 <span style={chip}>{simLabel}</span>
-                <span style={chip}>{s.questLength} סצנות</span>
+                <span style={chip}>{length} סצנות</span>
                 <span style={chip}>{activePuzzles} סוגי חידות</span>
                 <span style={chip}>שכבת {gradeLabel(s.writingLevel)}</span>
                 <span style={chip}>{artLabel}</span>
@@ -479,8 +502,11 @@ function Studio() {
             </span>
           </button>
           </Tooltip>
+          {minLength > maxLength && (
+            <FormNotice role="alert">נדרשות {minLength} סצנות. הפחיתו חידות או מפתחות כדי לעמוד במגבלה של {maxLength} סצנות.</FormNotice>
+          )}
           {s.title.trim().length > 0 && s.subject === '' && (
-            <p role="status" style={{ margin: '8px 2px 0', padding: '6px 10px', borderRadius: 10, fontSize: 12.5, background: 'var(--color-human-tint)', color: 'var(--color-human-deep)', border: '1px solid var(--color-human-deep)' }}>בחרו מקצוע כדי ליצור את השיעור.</p>
+            <FormNotice role="status">בחרו מקצוע כדי ליצור את השיעור.</FormNotice>
           )}
         </div>
 
@@ -492,10 +518,13 @@ function Studio() {
             <div style={{ marginBottom: 16 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 7 }}>
                 <label style={{ ...fieldLabel, margin: 0 }}>אורך השיעור</label>
-                <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--color-ink)' }}>{s.questLength} סצנות</span>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--color-ink)' }}>{length} סצנות</span>
               </div>
-              <NeonSlider value={s.questLength} min={4} max={15} onChange={(n) => s.set({ questLength: n })} />
-              <div style={{ ...micro, fontSize: 9.5, color: 'var(--color-muted)', marginTop: 7 }}>4 — 15 סצנות</div>
+              <NeonSlider value={length} min={Math.min(minLength, maxLength)} max={maxLength} onChange={(n) => s.set({ questLength: n })} />
+              <div style={{ ...micro, fontSize: 9.5, color: 'var(--color-muted)', marginTop: 7 }}>{Math.min(minLength, maxLength)} — {maxLength} סצנות</div>
+              {keys > 0 && minLength <= maxLength && s.questLength < minLength && (
+                <FormNotice role="status">האורך הותאם ל־{minLength} סצנות כדי לכלול את כל המסלולים והחידות.</FormNotice>
+              )}
             </div>
             </Tooltip>
 
@@ -553,12 +582,12 @@ function Studio() {
                     <Toggle on={!!s.puzzleTypes.itemUsage} onClick={() => s.togglePuzzle('itemUsage')} />
                   </div>
                 </Tooltip>
-                {s.puzzleTypes.itemUsage && (
+                {keys > 0 && (
                   <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--color-line)' }}>
                     <Tooltip text={TT.puzzleCount} block>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-end' }}>
                         <span style={{ fontSize: 11.5, color: 'var(--color-muted)', marginLeft: 'auto' }}>כמות זוגות:</span>
-                        {[1, 2, 3, 4, 5].map((n) => {
+                        {Array.from({ length: MAX_KEYS }, (_, i) => i + 1).map((n) => {
                           const sel = (s.puzzleCounts.itemUsage ?? 1) === n
                           return (
                             <button key={n} type="button" className={'holo-button holo-button--staff holo-button--sm' + (sel ? ' is-selected' : '')} onClick={() => s.setPuzzleCount('itemUsage', n)} style={{ width: 28, height: 28, padding: 0, borderRadius: 8, fontSize: 12.5, fontWeight: 700, fontFamily: 'var(--font-mono)' }}>{n}</button>
@@ -567,7 +596,7 @@ function Studio() {
                       </div>
                     </Tooltip>
                     <p style={{ fontSize: 11.5, margin: '6px 0 0', color: 'var(--color-muted)' }}>
-                      ייווצרו {s.puzzleCounts.itemUsage ?? 1} מפתחות ו-{s.puzzleCounts.itemUsage ?? 1} דלתות נעולות
+                      שילוב של {sectionCount(keys) === 1 ? 'צומת אחד' : sectionCount(keys) + ' צמתים'} בין עמודי השיעור. בכל צומת דרך אחת למפתח הראשון ודרך לכל דלת. כל התחנות נדרשות לסיום.
                     </p>
                   </div>
                 )}

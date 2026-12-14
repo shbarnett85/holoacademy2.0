@@ -46,6 +46,24 @@ html[data-mobile-mode="mobile-landscape"] .lab-rim__swirl { filter: none; animat
 .lab-portal[data-holo-live] > * { opacity: 0; }
 .lab-portal__light { position: absolute; inset: 0; mix-blend-mode: screen; }
 .lab-portal__scan { position: absolute; inset: 0; background: repeating-linear-gradient(to bottom, rgba(0,0,0,0) 0 2px, rgba(0,0,0,.14) 2px 3px); }
+/* פורטל דלוק ריק (אפשרות א׳): תכלת הולוגרפי זוהר עם טבעות אור עדינות, מרכז מואר וקווי סריקה — במקום הדלת האפורה־מתכתית */
+.lab-portal__idle, .lab-portal__idle > * { position: absolute; inset: 0; pointer-events: none; }
+.lab-portal__idle-base {
+  background: radial-gradient(circle var(--p-r, 182px) at var(--p-at, 50% 50%), #9BE8FF 0%, #42BDF5 28%, #1680CC 62%, #0B3E78 88%, #C8F4FF 100%);
+}
+.lab-portal__idle-rings {
+  background: repeating-radial-gradient(circle at var(--p-at, 50% 50%), rgba(220,250,255,.22) 0px, rgba(220,250,255,.22) 2px, transparent 2px, transparent 34px);
+  opacity: .7;
+}
+.lab-portal__idle-core {
+  background: radial-gradient(circle 115px at var(--p-at, 50% 50%), rgba(235,252,255,.62) 0%, rgba(110,224,255,.22) 55%, transparent 100%);
+}
+.lab-portal__idle-rim {
+  background: radial-gradient(circle var(--p-r, 182px) at var(--p-at, 50% 50%), transparent 74%, rgba(160,235,255,.5) 90%, rgba(240,253,255,.95) 100%);
+}
+.lab-portal__idle-scan {
+  background: repeating-linear-gradient(to bottom, rgba(0,0,0,0) 0 3px, rgba(4,24,52,.16) 3px 4px);
+}
 /* זוהר הפורטל (תמיד, גם בלי תנועה): הילה סביב הטבעת, טבעת אור, ואור על הבמה ועל הרצפה. משולב ב-screen עם הרקע.
    הדהייה בין התכלת לזהב היא על כל שכבה ולא על הקבוצה: שקיפות על הקבוצה הייתה מבודדת את המיזוג מהרקע באמצע המעבר */
 .lab-pglow { --pg: 99 207 255; --pg-core: 234 251 255; position: absolute; inset: 0; pointer-events: none; }
@@ -109,6 +127,23 @@ function PortalGlow({ comp, tone }: { comp: StageComposition; tone: 'cyan' | 'go
           <circle cx={h.cx} cy={h.cy} r={h.r} strokeWidth={4} style={{ stroke: 'rgb(var(--pg-core) / 1)' }} />
         </g>
       </svg>
+    </div>
+  )
+}
+
+/* פורטל דלוק ריק: מוצג כבסיס מתחת לתמונת השיעור (ובזמן שהפורטל ריק או נטען), כך שלעולם לא נראית הדלת האפורה־מתכתית */
+function PortalIdleBackdrop({ comp }: { comp: StageComposition }) {
+  const h = comp.hologram
+  if (!h) return null
+  const { box } = comp.portal
+  const at = `${h.cx - box.x}px ${h.cy - box.y}px`
+  return (
+    <div className="lab-portal__idle" data-portal-idle aria-hidden="true" style={{ ['--p-at' as string]: at, ['--p-r' as string]: `${h.r}px` }}>
+      <span className="lab-portal__idle-base" />
+      <span className="lab-portal__idle-rings" />
+      <span className="lab-portal__idle-core" />
+      <span className="lab-portal__idle-rim" />
+      <span className="lab-portal__idle-scan" />
     </div>
   )
 }
@@ -329,6 +364,7 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
             {geo && <PortalGlow comp={comp} tone="cyan" />}
             {geo && state === 'closed' && <PortalGlow comp={comp} tone="gold" />}
             <div className="lab-portal" data-holo-live={holoLive && portalSrc ? '' : undefined} style={{ left: box.x, top: box.y, width: box.width, height: box.height, clipPath: portalClipPath(comp) }}>
+              {geo && <PortalIdleBackdrop comp={comp} />}
               {portalSrc && <PortalImage src={portalSrc} />}
               {portalSrc && geo && <PortalStaticLook comp={comp} tone="cyan" />}
               {portalSrc && geo && state === 'closed' && <PortalStaticLook comp={comp} tone="gold" />}

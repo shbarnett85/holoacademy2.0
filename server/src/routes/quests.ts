@@ -16,6 +16,8 @@ import {
   type FormOfAddress,
   type QuestSkeleton,
 } from '../prompts/questPrompt.js'
+import { bindBranchPlan } from '../lib/branchPlan.js'
+import { MAX_KEYS, minimumBranchLength, selectedKeys } from '../../../src/shared/lib/branchRules.js'
 import { validateHubStructure, type HubInfo } from '../lib/hubValidation.js'
 import { clampLevel, moralDilemmaDepth } from '../../../src/shared/lib/difficultyScaling.js'
 import { gradeToLevel, levelToGradeLabel } from '../../../src/shared/lib/difficultyCalibration.js'
@@ -192,6 +194,25 @@ questsRouter.get('/demo', async (_req, res, next) => {
   }
 })
 
+/* סידור שיעורי ההתנסות לסירוגין: עם קריינות, בלי קריינות, עם קריינות…
+   שומר על סדר העדיפות המקורי בתוך כל קבוצה, ומשבץ קודם שיעורים עם תמונה (שמוצגים בפורטל הבית). */
+export function alternateByNarration<T extends { hasNarration: boolean; thumbUrl?: string | null }>(items: T[]): T[] {
+  const interleave = (group: T[]): T[] => {
+    const narrated = group.filter((q) => q.hasNarration)
+    const silent = group.filter((q) => !q.hasNarration)
+    const out: T[] = []
+    const n = Math.max(narrated.length, silent.length)
+    for (let i = 0; i < n; i++) {
+      if (i < narrated.length) out.push(narrated[i])
+      if (i < silent.length) out.push(silent[i])
+    }
+    return out
+  }
+  const withThumb = items.filter((q) => Boolean(q.thumbUrl))
+  const withoutThumb = items.filter((q) => !q.thumbUrl)
+  return [...interleave(withThumb), ...interleave(withoutThumb)]
+}
+
 /* GET /api/quests/showcase — חלון הראווה לדף הבית, **ללא הזדהות**: ההדמיות
    הרשמיות המשותפות בפורמט קל (בלי game_data מלא) — מבקר קר משחק בקליק אחד.
    cache בזיכרון ל-5 דקות (נטען בכל ביקור בדף הבית, התוכן משתנה לעיתים רחוקות). */
@@ -245,7 +266,8 @@ questsRouter.get('/showcase', async (_req, res, next) => {
        מי שלא ברשימה נשאר אחרי המוסדרים, בסדר הגיוון */
     const SHOWCASE_ORDER = ['לאונרדו', 'מסע טיפת המים', 'דוד וג', 'ציידי ההנחות', 'לונדון', 'תעלומת כתב', 'יש לי זכות']
     const orderOf = (t: string) => { const i = SHOWCASE_ORDER.findIndex((k) => t.includes(k)); return i === -1 ? SHOWCASE_ORDER.length : i }
-    const payload = { quests: [...firstPerSubject, ...rest].sort((a, b) => orderOf(a.title) - orderOf(b.title)) }
+    const ordered = [...firstPerSubject, ...rest].sort((a, b) => orderOf(a.title) - orderOf(b.title))
+    const payload = { quests: alternateByNarration(ordered) }
     showcaseCache = { at: Date.now(), payload }
     res.json(payload)
   } catch (err) {
@@ -1281,7 +1303,7 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
      עובדות מאומתות לתוכנית הלימוד לפני בניית הפרומפט. כשל/כבוי → params ללא שינוי. */
   const gparams = await groundCurriculum(params)
   const expectedKeys = requiredKeyCount(gparams)
-  const { system: genSystem, user: prompt } = buildQuestPrompt(gparams)
+  const { system: genSystem, user: prompt, branchPlan } = buildQuestPrompt(gparams)
   const tStart = Date.now()
   const secs = (from: number) => ((Date.now() - from) / 1000).toFixed(1)
   let retryCount = 0
@@ -1342,11 +1364,18 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
       retryMessage?: string
       fatal?: string
       hub?: HubInfo
-      structureErrors?: string[]
       consistencyErrors?: string[]
     } {
       /* עמידות: תקן חידות חסרות-question לפני הולידציה הקשיחה (שלא תיפול כל ההדמיה) */
       for (const w of repairRawPuzzles(candidate)) { if (!warnings.includes(w)) warnings.push(w) }
+      if (branchPlan) {
+        const bound = bindBranchPlan(candidate, branchPlan)
+        if ('error' in bound) return {
+          retryMessage: buildStructureRetryMessage(expectedKeys, [bound.error]),
+          fatal: 'לא ניתן ליצור שיעור עם כל תחנות החובה. ' + bound.error,
+        }
+        candidate = bound.data
+      }
       const result = validateGameData(candidate, expectedKeys)
       if (!result.ok) {
         return {
@@ -1379,10 +1408,8 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
         const hubResult = validateHubStructure(result.data, expectedKeys)
         if (!hubResult.ok) {
           return {
-            data: result.data,
             retryMessage: buildStructureRetryMessage(expectedKeys, hubResult.errors),
-            structureErrors: hubResult.errors,
-            hub: hubResult.hub,
+            fatal: 'מבנה השיעור אינו תקין. ' + hubResult.errors.join(' '),
           }
         }
         if (consistencyErrors) return { data: result.data, retryMessage: consistencyRetry, consistencyErrors, hub: hubResult.hub }
@@ -1401,7 +1428,7 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
       /* retry אחד עם הודעת תיקון מדויקת */
       retryCount++
       const tRetry = Date.now()
-      info(`[gen] ולידציה נכשלה בניסיון 1 (${first.fatal ?? first.structureErrors?.join('; ') ?? 'מבנה'}) → retry`)
+      info(`[gen] ולידציה נכשלה בניסיון 1 (${first.fatal ?? 'מבנה'}) → retry`)
       const retryText = await genModelCall([
         { role: 'user', content: prompt },
         { role: 'assistant', content: firstText },
@@ -1418,16 +1445,14 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
 
       await recoverMissingQuestions(retryRaw, warnings)
       const second = fullValidate(retryRaw)
-      /* אוסף אזהרות רכות מ-structure/consistency שנותרו אחרי ה-retry (best-effort — לא מפילים) */
-      const softWarnings = (v: ReturnType<typeof fullValidate>): string[] => [
-        ...(v.structureErrors ?? []).map((e) => `מבנה הקווסט אינו תקין במלואו: ${e}`),
-        ...(v.consistencyErrors ?? []).map((e) => `⚠ בדיקת תשובות: ${e}`),
-      ]
+      // A structurally invalid attempt never supplies data, even after a retry.
+      const softWarnings = (v: ReturnType<typeof fullValidate>): string[] =>
+        (v.consistencyErrors ?? []).map((e) => `⚠ בדיקת תשובות: ${e}`)
       if (second.data && !second.retryMessage) {
         gameData = second.data
         hubInfo = second.hub
       } else if (second.data) {
-        /* סכמה תקינה אבל נותרו בעיות מבנה/עקביות — מחזירים את הגרסה עם אזהרות בולטות למורה */
+        /* מבנה תקין אבל נותרו בעיות עקביות — מחזירים את הגרסה עם אזהרות בולטות למורה */
         gameData = second.data
         hubInfo = second.hub
         warnings = [...warnings, ...softWarnings(second)]
@@ -1473,6 +1498,13 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
     }
     if (fitStats && fitStats.flagged > 0) {
       warnings.push(`${fitStats.flagged} סצנות ארוכות מדי למסך אחד של התלמיד — הן יוצגו בכמה עמודים עם "המשך". אפשר לקצר אותן בעורך הסצנה.`)
+    }
+
+    // Text fitting may split a linear page. Validate the exact graph being saved.
+    if (expectedKeys > 0) {
+      const checked = validateHubStructure(gameData, expectedKeys)
+      if (!checked.ok) throw new AppError(502, checked.errors.join(' '))
+      hubInfo = checked.hub
     }
 
     /* רשת ביטחון למוסר השכל במסך הסיום הסגור (3 גבישים ומעלה): אם המודל השמיט את takeaway —
@@ -1588,6 +1620,11 @@ questsRouter.post('/generate', requireCreator, async (req, res, next) => {
       const tooBig = parsed.error.issues.find((i) => i.code === 'too_big' && (i.path[0] === 'title' || i.path[0] === 'curriculum'))
       throw new AppError(400, tooBig ? tooBig.message : 'בקשה לא תקינה: ' + parsed.error.message)
     }
+    const prefs = parsed.data.puzzlePreferences
+    if (selectedKeys(prefs) > MAX_KEYS) throw new AppError(400, `אפשר לבחור עד ${MAX_KEYS} מפתחות`)
+    const minimum = minimumBranchLength(prefs)
+    if (parsed.data.questLength < minimum)
+      throw new AppError(400, `למבנה שבחרתם נדרשות לפחות ${minimum} סצנות. האריכו את השיעור או הפחיתו חידות או מפתחות.`)
     /* מנוי: מי שהניסיון שלו נגמר ואין לו מנוי לא יוצר שיעורים חדשים (402). רק כשהחיוב מופעל; מבקר בלי חשבון לא נבדק */
     await assertCanCreate(req)
     /* ── שומרי-בוטים: אימות אנושי בלתי-נראה + קצב + יצירה-אחת-בכל-רגע.

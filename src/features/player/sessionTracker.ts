@@ -1,28 +1,12 @@
-/* תיעוד אנליטיקה — מודל מרוכז: אין שום קריאת רשת לתיעוד במהלך המשחק.
-   start (בתחילה, לקבלת sessionId + resume) ו-complete (בסיום, שליחה אחת מרוכזת).
-   הכל best-effort ולא חוסם את חווית המשחק; כשל בסיום נשמר ב-sessionStorage ומנוסה שוב. */
+import type { TelemetrySnapshot } from '../../shared/lib/answerTelemetry'
+import type { ChallengeRecord, SceneTime, ChallengeResult } from '../../shared/lib/sessionProgress'
+export type { ChallengeRecord, SceneTime } from '../../shared/lib/sessionProgress'
 
-export interface ChallengeRecord {
-  sceneId: string
-  puzzleType: string
-  difficulty: number | null
-  correct: boolean
-  attempts: number
-  solveTimeMs: number | null
-  shards: number
-}
-
-export interface SceneTime {
-  sceneId: string
-  /* הזמן ההיסטורי (לא משתנה — מזין את כיול הקריאה 60/80) */
-  dwellMs: number
-  /* 1B: ספירת מילים של השקופית (narrative + drHoloDialog) ושהייה "סגורה":
-     עד scene_exit/סגירה (ולא עד האירוע האחרון), בניכוי זמן שהלשונית הייתה מוסתרת */
-  wordCount?: number
-  closedDwellMs?: number
-  /* כלל אורך הטקסט לתלמיד: כמה עמודים הוצגו בסצנה, וזמן (ms) על כל עמוד */
-  pages?: number
-  pageMs?: number[]
+export interface ProgressDetails {
+  revision?: number
+  challengeResults?: ChallengeResult[]
+  sceneTimes?: SceneTime[]
+  telemetry?: TelemetrySnapshot
 }
 
 export interface AnalyticsSummary {
@@ -73,7 +57,7 @@ export interface CompletePayload {
   finished?: boolean
 }
 
-export interface SessionStart {
+export interface SessionStart extends ProgressDetails {
   sessionId: string
   resumed: boolean
   currentSceneId: string | null
@@ -251,16 +235,12 @@ if (typeof window !== 'undefined') {
    גם אחרי סגירת הלשונית (תקף רק ל-session שהשרת מחזיר, כך שאין דליפה בין תלמידים באותו מחשב). תלמיד אורח: sessionStorage
    של הלשונית בלבד, כמו שאר ההתקדמות שלו, ונמחק ביציאה מהאורח (guestStudent.ts). */
 
-export interface LocalResume {
+export interface LocalResume extends ProgressDetails {
   sessionId: string
   currentSceneId: string
   inventory: unknown[]
   visitedScenes: unknown[]
   crystals: number
-  /* טלמטריית תשובות (1B) — כדי שלא תאבד ברענון */
-  telemetry?: unknown
-  /* מילוי הקריסטלים (כולל חלקי) — נשמר כדי ש-resume לא יאפס את ההתקדמות */
-  challengeResults?: unknown[]
   /* לבית של התלמיד: מספר העמוד בספר, התמונה שלו, והאם זה עדיין מסך הפתיחה (שם אין מה "להמשיך") */
   page?: number | null
   imageUrl?: string | null
@@ -294,8 +274,17 @@ function readResume(store: Storage | null, questId: string): LocalResume | null 
 
 export function loadResumeLocal(questId: string, sessionId: string): LocalResume | null {
   /* תקף רק לאותו session שהשרת החזיר. sessionStorage: שמירות מגרסה קודמת (לפני המעבר ל-localStorage) */
-  const r = readResume(storeFor(sessionId), questId) ?? (sessionId === GUEST_RESUME_ID ? null : readResume(sessionStorage, questId))
+  const r = readResume(storeFor(sessionId), questId) ?? (sessionId === GUEST_RESUME_ID ? null : readResume(storeFor(GUEST_RESUME_ID), questId))
   return r && r.sessionId === sessionId ? r : null
+}
+
+/* Use the same revision in the portal and in the player. Prefer local data
+   on a tie, since it also contains full interaction details. */
+export function latestResume(questId: string, session: SessionStart) {
+  const local = loadResumeLocal(questId, session.sessionId)
+  const remote = session.resumed && session.currentSceneId ? { ...session, currentSceneId: session.currentSceneId } : null
+  if (!remote || (local && (local.revision ?? 0) >= (remote.revision ?? 0))) return local
+  return remote
 }
 
 /* המקום השמור של תלמיד אורח בשיעור, אם יש (לבית של התלמיד) */
@@ -312,8 +301,12 @@ export function clearResumeLocal(questId: string) {
 /* יציאה מאמצע שיעור: המקום נשמר גם בשרת (sessions.current_scene_id ועוד), כדי שהבית של התלמיד יציג "המשך" בעמוד
    הנכון, וכדי שגם במחשב אחר השיעור ימשיך מאותו עמוד. נשמר גם בכל מעבר עמוד. best-effort: כשל לא משפיע על המשחק.
    keepalive (ביציאה): עובר גם בניווט ובסגירת הלשונית */
-export async function saveProgress(sessionId: string, p: { currentSceneId: string; inventory: unknown[]; visitedScenes: unknown[]; crystals: number }, keepalive = false): Promise<void> {
+export async function saveProgress(sessionId: string, p: Omit<LocalResume, 'sessionId'>, keepalive = false): Promise<void> {
   try {
-    await authFetch(`${API}/${encodeURIComponent(sessionId)}/progress`, { method: 'PATCH', body: JSON.stringify(p), keepalive })
+    const body = JSON.stringify(p)
+    // keepalive has a small body limit. The normal request still works on an in-app exit.
+    await authFetch(`${API}/${encodeURIComponent(sessionId)}/progress`, {
+      method: 'PATCH', body, keepalive: keepalive && new Blob([body]).size < 60_000,
+    })
   } catch { /* ignore */ }
 }
