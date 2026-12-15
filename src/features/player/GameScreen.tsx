@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { trackFunnel } from '../../shared/lib/funnel'
 import { GemBar } from './GemBar'
+import CrystalFusion from './CrystalFusion'
 import { ItemSlots } from './ItemSlots'
 import TopHUD from './TopHUD'
 import PuzzleModal from './PuzzleModal'
@@ -115,6 +116,14 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
     startFpsProbe()
   }, [effectsLevel])
   const [puzzleOpen, setPuzzleOpen] = useState(false)
+  const [fusion, setFusion] = useState(false)
+  const fusionFiredRef = useRef(engine.crystalsFull >= 3)
+  const pendingAdvanceRef = useRef<null | (() => void)>(null)
+  const triggerFusion = useCallback(() => {
+    if (fusionFiredRef.current || prefersReducedMotion() || feelLevel() === 'gentle') return
+    fusionFiredRef.current = true
+    setFusion(true)
+  }, [])
   /* גופן הסיפור: מרמת טקסט 8 ומעלה. נטען מראש, כדי שהעמוד הראשון לא יוצג לרגע בגופן אחר */
   const storyFont = usesStoryFont(gameData.readingScale)
   useEffect(() => { if (storyFont) void document.fonts?.load(`400 1em '${STORY_FONT_FAMILY}'`, 'א').catch(() => undefined) }, [storyFont])
@@ -548,8 +557,21 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
           const hasChoices = !!scene.choices?.length
           const willAdvance = !hasItem && !hasChoices && !engine.gateLocked
           if (willAdvance) {
-            setPuzzleOpen(false)
-            engine.advance() /* מעבר סצנה */
+            const advanceNow = () => {
+              setPuzzleOpen(false)
+              engine.advance() /* מעבר סצנה */
+            }
+            /* הגעה ל-3 קריסטלים מלאים: ממתינים לסיום אנימציית היתוך הקריסטלים לפני מעבר סצנה */
+            if ((fusion || (engine.crystalsFull >= 3 && !fusionFiredRef.current)) && !prefersReducedMotion() && feelLevel() !== 'gentle') {
+              pendingAdvanceRef.current = advanceNow
+              if (!fusion) triggerFusion()
+              window.setTimeout(() => {
+                const p = pendingAdvanceRef.current
+                if (p) { pendingAdvanceRef.current = null; setFusion(false); p() }
+              }, 5000)
+            } else {
+              advanceNow()
+            }
           } else fadeSwap(() => setPuzzleOpen(false)) /* חזרה לטקסט באותה סצנה — fade */
         }}
         /* אתגר שמסתיים במפתח: כפתור איסוף ישיר במקום "המשך" — אוסף וסוגר, והסצנה
@@ -872,6 +894,18 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
           (SceneImageStage). בסיום כל אחד (onComplete) מתחיל הרצף המדורג (DigitalEntrance). */}
       {/* המעבר עבר אל תוך עמוד התמונה — ראו .holo-image-page */}
 
+      {/* היתוך קריסטלים — מופעל פעם אחת כשהקריסטל השלישי מתמלא לגמרי */}
+      {fusion && (
+        <CrystalFusion
+          onDone={() => {
+            setFusion(false)
+            const pend = pendingAdvanceRef.current
+            pendingAdvanceRef.current = null
+            pend?.()
+          }}
+        />
+      )}
+
       {/* חור-התולעת — מלוא המסך (fixed), מעל שני העמודים וה-HUD */}
       {exiting && <><WormholeTransition trigger={1} /><div className="holo-exit-cover" aria-hidden="true" /></>}
       {engine.transitionType === 'wormhole' && !skipEntrance && (
@@ -888,7 +922,7 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
         page={{ current: pageNumberOf(gameData.scenes, scene.id) ?? 0, total: gameData.scenes.length }}
         pageMarks={pageMarks(gameData.scenes, engine.visitedScenes, scene.id)}
         hudSlot={<>
-          <GemBar value={engine.gemValue} />
+          <GemBar value={engine.gemValue} onThirdGem={triggerFusion} />
           <ItemSlots inventory={engine.inventory} justCollected={engine.justCollected} onUseItem={engine.useItem} />
         </>}
       />

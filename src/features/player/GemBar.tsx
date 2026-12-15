@@ -11,10 +11,12 @@ import { HUD_TEXT } from './gameFeel/text'
 
 const EPS = 1e-6
 
-export function GemBar({ value }: { value: number }) {
+export function GemBar({ value, onThirdGem }: { value: number; onThirdGem?: () => void }) {
   const [display, setDisplay] = useState(value)
   const displayRef = useRef(value)
   const targetRef = useRef(value)
+  const onThirdRef = useRef(onThirdGem)
+  onThirdRef.current = onThirdGem
   const rafRef = useRef(0)
   const socketRefs = useRef<(HTMLSpanElement | null)[]>([])
   targetRef.current = value
@@ -27,6 +29,7 @@ export function GemBar({ value }: { value: number }) {
   const complete = useCallback((k: number) => {
     const socket = socketRefs.current[k]
     gemCompleted(socket)
+    if (k === 2) onThirdRef.current?.()
     if (prefersReducedMotion()) return
     /* רגע ההשלמה: קפיצה קטנה של הקריסטל (בלי זוהר; זוהר יש רק מ-3 קריסטלים, לפי מצב השורה) */
     if (cfg().glow && socket && typeof socket.animate === 'function') {
