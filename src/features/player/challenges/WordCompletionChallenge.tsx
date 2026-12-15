@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Puzzle } from '../useGameEngine'
 import { sounds } from '../gameFeel/engine'
 import { scaleWordCompletion } from '../../../shared/lib/difficultyScaling'
@@ -21,9 +21,12 @@ function norm(s: string): string {
   return s.trim().replace(/\s+/g, ' ').replace(/[.,;:!?"'׳״]+$/g, '')
 }
 
+const DRAG_THRESHOLD_PX = 8
+const DROP_HIT_PAD_PX = 12
+
 /* השלמת מילים — משפט עם חלל אחד או יותר (___).
-   **מצב בנק מילים**: לחיצה על מילה היא ניסיון השלמה מיידי על החלל הפעיל (הראשון
-   הריק) — נכונה מתמלאת וננעלת ועוברים לחלל הבא; שגויה מנקבת את מד הניסיונות.
+   **מצב בנק מילים**: גרירת מילה לחלל ריק או לחיצה עליה (למילוי החלל הפעיל) = ניסיון השלמה
+   מיידי — נכונה מתמלאת וננעלת; שגויה מנקבת את מד הניסיונות.
    אין כפתור בדיקה. **מצב הקלדה** (רמות גבוהות, ללא בנק): נשאר עם שדות + בדיקה.
    מספר החללים, גודל הבנק ומספר הניסיונות נקבעים לפי הרמה (scaleWordCompletion). */
 export default function WordCompletionChallenge({ puzzle, onResult, tel }: Props) {
@@ -45,6 +48,12 @@ export default function WordCompletionChallenge({ puzzle, onResult, tel }: Props
   const [failed, setFailed] = useState(false) /* מיצוי ניסיונות → חשיפת התשובות ללמידה */
   const [wrong, setWrong] = useState(0)
   const [shake, setShake] = useState(0)
+  const [drag, setDrag] = useState<{ word: string; bankIdx: number; dx: number; dy: number; overBlank: number | null } | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<{ word: string; bankIdx: number; startX: number; startY: number; moved: boolean } | null>(null)
+  const justDraggedRef = useRef(false)
+  const valuesRef = useRef(values)
+  valuesRef.current = values
 
   const remaining = maxAttempts - wrong
   const activeIdx = values.findIndex((v) => !v.trim())
@@ -61,11 +70,11 @@ export default function WordCompletionChallenge({ puzzle, onResult, tel }: Props
     setTimeout(() => onResult({ correct: false, score: 0 }), 1600)
   }
 
-  /* מצב בנק: לחיצה על מילה = ניסיון השלמה מיידי על החלל הפעיל */
-  function attemptFromBank(word: string, bankIdx: number) {
+  /* מצב בנק: לחיצה (בחלל הפעיל) או גרירה ישירה אל חלל ריק = ניסיון השלמה מיידי */
+  const attemptFromBank = useCallback((word: string, bankIdx: number, targetIdx?: number) => {
     if (locked || usedBankIdx.has(bankIdx)) return
-    const idx = activeIdx
-    if (idx === -1) return
+    const idx = targetIdx ?? activeIdx
+    if (idx < 0 || idx >= blankCount || values[idx]?.trim()) return
     tel?.act('attempt', { value: word, blank: idx, correct: norm(word) === norm(answers[idx] ?? '') })
     if (norm(word) === norm(answers[idx] ?? '')) {
       /* נכון — החלל מתמלא וננעל, עוברים לחלל הבא */
@@ -86,7 +95,65 @@ export default function WordCompletionChallenge({ puzzle, onResult, tel }: Props
       triggerErrorFlash()
       if (w >= maxAttempts) fail()
     }
-  }
+  }, [activeIdx, answers, blankCount, locked, maxAttempts, onResult, tel, usedBankIdx, values, wrong]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const attemptRef = useRef(attemptFromBank)
+  attemptRef.current = attemptFromBank
+
+  const blankAtPoint = useCallback((clientX: number, clientY: number): number | null => {
+    const els = rootRef.current?.querySelectorAll<HTMLElement>('[data-wc-blank]') ?? []
+    let best: { idx: number; dist: number } | null = null
+    for (const el of els) {
+      const idx = Number(el.dataset.wcBlank)
+      if (Number.isNaN(idx) || valuesRef.current[idx]?.trim()) continue
+      const r = el.getBoundingClientRect()
+      if (
+        clientX >= r.left - DROP_HIT_PAD_PX && clientX <= r.right + DROP_HIT_PAD_PX &&
+        clientY >= r.top - DROP_HIT_PAD_PX && clientY <= r.bottom + DROP_HIT_PAD_PX
+      ) {
+        const dist = Math.hypot(clientX - (r.left + r.width / 2), clientY - (r.top + r.height / 2))
+        if (!best || dist < best.dist) best = { idx, dist }
+      }
+    }
+    return best?.idx ?? null
+  }, [])
+
+  useEffect(() => {
+    if (!bankMode || locked) { dragRef.current = null; setDrag(null); return }
+    function onMove(e: PointerEvent) {
+      const d = dragRef.current
+      if (!d) return
+      const dx = e.clientX - d.startX
+      const dy = e.clientY - d.startY
+      if (!d.moved) {
+        if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return
+        d.moved = true
+      }
+      setDrag({ word: d.word, bankIdx: d.bankIdx, dx, dy, overBlank: blankAtPoint(e.clientX, e.clientY) })
+    }
+    function endDrag(e?: PointerEvent) {
+      const d = dragRef.current
+      if (!d) return
+      dragRef.current = null
+      const wasMoved = d.moved
+      setDrag(null)
+      if (!wasMoved) return
+      justDraggedRef.current = true
+      requestAnimationFrame(() => { justDraggedRef.current = false })
+      if (!e) return
+      const targetBlank = blankAtPoint(e.clientX, e.clientY)
+      if (targetBlank !== null) attemptRef.current(d.word, d.bankIdx, targetBlank)
+    }
+    const cancel = () => endDrag()
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', endDrag)
+    window.addEventListener('pointercancel', cancel)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', endDrag)
+      window.removeEventListener('pointercancel', cancel)
+    }
+  }, [bankMode, blankAtPoint, locked])
 
   /* מצב הקלדה (ללא בנק): בדיקה של כל החללים יחד */
   const allFilled = values.every((v) => v.trim())
@@ -108,12 +175,17 @@ export default function WordCompletionChallenge({ puzzle, onResult, tel }: Props
   }
 
   return (
-    <div className="mt-4">
+    <div ref={rootRef} className="mt-4">
       <style>{`
         @keyframes wc-shake { 0%,100%{transform:translateX(0);} 25%{transform:translateX(-7px);} 75%{transform:translateX(7px);} }
         .wc-shake { animation: wc-shake 0.4s ease; }
       `}</style>
-      <p data-challenge-q className="text-sm mb-3" style={{ opacity: 0.6 }}>{puzzle.question}</p>
+      <p data-challenge-q className="text-sm mb-1" style={{ opacity: 0.6 }}>{puzzle.question}</p>
+      {bankMode && !locked && (
+        <p data-solution-hide className="text-xs mb-3" style={{ color: 'var(--color-muted)' }}>
+          גררו מילה אל החלל המתאים או לחצו עליה
+        </p>
+      )}
 
       {/* מד ניסיונות שנותרו */}
       <FailPips remaining={remaining} total={maxAttempts} label="ניסיונות" />
@@ -131,21 +203,29 @@ export default function WordCompletionChallenge({ puzzle, onResult, tel }: Props
         {parts.map((seg, i) => {
           /* מילה שאושרה כנכונה (מהבנק, אחרי בדיקה מוצלחת, או תשובה שנחשפה): correct עם ✓. מילה שעדיין מוקלדת: בדיו */
           const confirmed = failed || (!!values[i] && (bankMode || locked))
+          const isDropTarget = drag?.overBlank === i
           return (
             <span key={i}>
               {seg}
               {i < blankCount && (
                 <span
+                  data-wc-blank={i}
                   style={{
                     display: 'inline-block',
                     minWidth: '5rem',
                     margin: '0 0.3rem',
                     padding: '0 0.5rem',
-                    borderBottom: `2px solid ${confirmed ? 'var(--color-correct)' : i === activeIdx ? 'var(--color-ink)' : 'var(--color-line-strong)'}`,
+                    borderRadius: isDropTarget ? '0.4rem' : undefined,
+                    outline: isDropTarget ? '2px solid var(--color-ink)' : undefined,
+                    borderBottom: `2px solid ${confirmed ? 'var(--color-correct)' : (i === activeIdx || isDropTarget) ? 'var(--color-ink)' : 'var(--color-line-strong)'}`,
                     color: confirmed ? 'var(--color-correct)' : 'var(--color-ink)',
                     fontWeight: 700,
                     textAlign: 'center',
-                    background: i === activeIdx && !locked ? 'var(--color-ink-wash)' : 'transparent',
+                    background: isDropTarget
+                      ? 'var(--color-action)'
+                      : i === activeIdx && !locked
+                        ? 'var(--color-ink-wash)'
+                        : 'transparent',
                   }}
                 >
                   {confirmed ? '✓ ' : ''}{values[i] ? <MathText text={values[i]} /> : ' '}
@@ -158,16 +238,34 @@ export default function WordCompletionChallenge({ puzzle, onResult, tel }: Props
 
       {/* בנק מילים (לחיצה = ניסיון), או הקלדה חופשית לכל חלל */}
       {bankMode ? (
-        <div className="flex flex-wrap gap-2 justify-center mt-4">
+        <div className="flex flex-wrap gap-2 justify-center mt-4" style={{ touchAction: locked ? 'auto' : 'none' }}>
           {bank!.map((w, i) => {
             const used = usedBankIdx.has(i)
+            const isDragged = drag?.bankIdx === i
             return (
               <button
                 key={i}
                 className={used ? 'holo-button is-correct' : 'holo-button'}
-                style={{ padding: '0.5rem 1rem' }}
+                style={{
+                  padding: '0.5rem 1rem',
+                  cursor: locked || used ? 'default' : isDragged ? 'grabbing' : 'grab',
+                  userSelect: 'none',
+                  position: isDragged ? 'relative' : undefined,
+                  zIndex: isDragged ? 20 : undefined,
+                  pointerEvents: isDragged ? 'none' : undefined,
+                  transform: isDragged ? `translate(${drag.dx}px, ${drag.dy}px) scale(1.04)` : undefined,
+                  transition: isDragged ? 'none' : undefined,
+                  boxShadow: isDragged ? 'var(--shadow-student)' : undefined,
+                }}
                 disabled={locked || used}
-                onClick={() => attemptFromBank(w, i)}
+                onPointerDown={(e) => {
+                  if (locked || used || e.button !== 0) return
+                  dragRef.current = { word: w, bankIdx: i, startX: e.clientX, startY: e.clientY, moved: false }
+                }}
+                onClick={() => {
+                  if (justDraggedRef.current) { justDraggedRef.current = false; return }
+                  attemptFromBank(w, i)
+                }}
               >
                 {used ? '✓ ' : ''}<MathText text={w} />
               </button>

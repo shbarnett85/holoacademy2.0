@@ -366,6 +366,8 @@ export default function StudentHome() {
         portalNext={n > 1 ? [displayed[(idx + 1) % n], displayed[(idx - 1 + n) % n]].map(portalImageOf) : undefined}
         portalLabel={current ? `${playLabel}: ${current.title}` : undefined}
         onPortalClick={current ? play : undefined}
+        onPortalPrev={n > 1 ? () => step(-1) : undefined}
+        onPortalNext={n > 1 ? () => step(1) : undefined}
         loading={preparing}
         ready={!loading}
         diving={diving}

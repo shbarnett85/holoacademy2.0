@@ -35,20 +35,29 @@ const CSS = `
 .pcon button:focus-visible { outline: 3px solid rgb(255 255 255); outline-offset: 2px; }
 
 /* הכפתור שלמעלה: האותיות עשויות אור, כמו המסגרת הכתומה שסביבן */
-.pcon__launch { ${box(AT.launch)} border-radius: 999px; display: flex; align-items: center; justify-content: center; }
+.pcon__launch { ${box(AT.launch)} border-radius: 999px; display: flex; align-items: center; justify-content: center; transition: transform .18s ease-out, filter .18s ease-out, background .18s ease-out; }
 .pcon__launch-text { font-size: 4.1cqw; font-weight: 900; line-height: 1; letter-spacing: .02em; white-space: nowrap; color: rgb(255 255 255);
-  text-shadow: 0 0 .12em rgb(255 255 255 / .9), 0 0 .38em rgb(255 110 220 / .95), 0 0 .9em rgb(255 110 220 / .6); }
-.pcon__launch::after, .pcon__key::after { content: ''; position: absolute; inset: 0; border-radius: inherit; opacity: 0; transition: opacity .15s ease; pointer-events: none; }
-.pcon__launch::after { box-shadow: 0 0 1.1cqw .1cqw rgb(255 150 60 / .8), inset 0 0 1.8cqw rgb(255 170 90 / .55); }
+  text-shadow: 0 0 .12em rgb(255 255 255 / .9), 0 0 .38em rgb(255 110 220 / .95), 0 0 .9em rgb(255 110 220 / .6);
+  transition: text-shadow .18s ease-out, filter .18s ease-out; }
+.pcon__launch::after, .pcon__key::after { content: ''; position: absolute; inset: 0; border-radius: inherit; opacity: 0; transition: opacity .15s ease-out; pointer-events: none; }
+.pcon__launch::after { box-shadow: 0 0 2.6cqw .7cqw rgb(255 155 60 / 1), 0 0 5.4cqw 1.5cqw rgb(255 90 215 / .88), inset 0 0 2.6cqw .35cqw rgb(255 225 160 / .95); }
 
 /* המקשים שבצדדים */
 .pcon__key { border-radius: 22%; }
 .pcon__key--prev { ${box(AT.right)} }
 .pcon__key--next { ${box(AT.left)} }
 .pcon__key::after { box-shadow: 0 0 .9cqw .1cqw rgb(70 180 255 / .85), inset 0 0 1.6cqw rgb(120 205 255 / .55); }
-@media (hover: hover) { .pcon__launch:hover::after, .pcon__key:hover::after { opacity: 1; } }
+@media (hover: hover) {
+  .pcon__launch:hover::after, .pcon__key:hover::after { opacity: 1; }
+  .pcon__launch:hover { transform: scale(1.045); background: radial-gradient(ellipse at center, rgb(255 140 215 / .28), rgb(255 145 55 / .12) 70%, transparent 100%); }
+  .pcon__launch:hover .pcon__launch-text { filter: brightness(1.15); text-shadow: 0 0 .22em rgb(255 255 255), 0 0 .55em rgb(255 180 95), 0 0 1.2em rgb(255 95 210), 0 0 2.2em rgb(255 95 210 / .85); }
+}
 .pcon__launch:focus-visible::after, .pcon__key:focus-visible::after { opacity: 1; }
-/* העכבר על הפורטל: גם הכפתור שנכנס אליו נדלק (PortalHero מסמן את הבמה) */
+.pcon__launch:focus-visible { transform: scale(1.045); background: radial-gradient(ellipse at center, rgb(255 140 215 / .28), rgb(255 145 55 / .12) 70%, transparent 100%); }
+.pcon__launch:focus-visible .pcon__launch-text { filter: brightness(1.15); text-shadow: 0 0 .22em rgb(255 255 255), 0 0 .55em rgb(255 180 95), 0 0 1.2em rgb(255 95 210), 0 0 2.2em rgb(255 95 210 / .85); }
+/* העכבר על הפורטל או על שגר אותי: גם הכפתור שנכנס אליו נדלק בעוצמה מלאה */
+[data-portal-hot] .pcon__launch { transform: scale(1.045); background: radial-gradient(ellipse at center, rgb(255 140 215 / .28), rgb(255 145 55 / .12) 70%, transparent 100%); }
+[data-portal-hot] .pcon__launch .pcon__launch-text { filter: brightness(1.15); text-shadow: 0 0 .22em rgb(255 255 255), 0 0 .55em rgb(255 180 95), 0 0 1.2em rgb(255 95 210), 0 0 2.2em rgb(255 95 210 / .85); }
 [data-portal-hot] .pcon__launch::after { opacity: 1; }
 .pcon__launch:active, .pcon__key:active { filter: brightness(1.25); }
 .pcon__launch:active .pcon__launch-text { transform: translateY(.25cqw); }
@@ -69,16 +78,17 @@ const CSS = `
 .pcon__sheen::after { width: 30%; animation: pcon-sheen 11s ease-in-out -4s infinite alternate-reverse; }
 @keyframes pcon-sheen { from { transform: translateX(-70%); } to { transform: translateX(310%); } }
 .pcon__glow { position: absolute; pointer-events: none; opacity: 0; }
-.pcon__glow--launch { ${box(AT.launch)} border-radius: 999px; box-shadow: 0 0 1.7cqw .3cqw rgb(255 140 60 / .9), inset 0 0 1.8cqw rgb(255 170 90 / .28); }
+.pcon__glow--launch { ${box(AT.launch)} border-radius: 999px; box-shadow: 0 0 1.4cqw .22cqw rgb(255 140 60 / .72), inset 0 0 1.4cqw rgb(255 170 90 / .24); }
 .pcon__glow--field { ${box(AT.field)} border-radius: 1.5cqw; box-shadow: 0 0 1.6cqw .35cqw rgb(70 180 255 / .9); }
 .pcon__glow--prev, .pcon__glow--next { border-radius: 22%; box-shadow: 0 0 1.2cqw .18cqw rgb(70 180 255 / .9), inset 0 0 1.5cqw rgb(120 205 255 / .45); }
 .pcon__glow--prev { ${box(AT.right)} }
 .pcon__glow--next { ${box(AT.left)} }
 .pcon[data-live] .pcon__glow { animation: pcon-breathe 3.6s ease-in-out infinite alternate; }
-.pcon[data-live] .pcon__glow--launch { animation-delay: -.6s; }
+.pcon[data-live] .pcon__glow--launch { animation: pcon-breathe-launch 3.6s ease-in-out -.6s infinite alternate; }
 .pcon[data-live] .pcon__glow--next { animation-delay: -1.2s; }
 .pcon[data-live] .pcon__glow--prev { animation-delay: -2.4s; }
 @keyframes pcon-breathe { from { opacity: .08; } to { opacity: .9; } }
+@keyframes pcon-breathe-launch { from { opacity: .12; } to { opacity: .58; } }
 
 /* השדה הלבן: פס המקצוע לאורך הקצה העליון, ומתחתיו שם השיעור */
 .pcon__field { position: absolute; ${box(AT.field)} border-radius: 1.5cqw; overflow: hidden; }

@@ -168,6 +168,8 @@ export default function Home({ staticBg = false, pausedExternally = false }: { s
         portalNext={showcase.map((q) => q.thumbUrl)}
         portalLabel={featured ? `נסו עכשיו: ${featured.title}` : 'נסו עכשיו את שיעור ההתנסות'}
         onPortalClick={play}
+        onPortalPrev={n > 1 ? () => step(-1) : undefined}
+        onPortalNext={n > 1 ? () => step(1) : undefined}
         onPortalHover={setPaused}
         loading={loading}
         ready={showcaseReady}

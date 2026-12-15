@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { TILE_SAMPLE, sameLookTiles, tileBackground, tileFits, tilesSolved } from './tileView'
+import { TILE_SAMPLE, sameLookTiles, tileAtPoint, tileBackground, tileFits, tilesSolved } from './tileView'
 import { sounds } from '../gameFeel/engine'
 import type { Puzzle } from '../useGameEngine'
 import { scaleTileSwap } from '../../../shared/lib/difficultyScaling'
@@ -32,7 +32,9 @@ function shuffled(count: number): number[] {
   return arr
 }
 
-/* פאזל הזזה — התמונה מחולקת לרשת מעורבבת; מחליפים אריחים עד שהתמונה שלמה */
+const DRAG_THRESHOLD_PX = 8
+
+/* פאזל הזזה — התמונה מחולקת לרשת מעורבבת; גוררים או לוחצים כדי להחליף אריחים עד שהתמונה שלמה */
 export default function TileSwapChallenge({ puzzle, imageUrl, onResult, tel }: Props) {
   /* גודל הרשת נקבע לפי רמת הקושי (2x2 → 5x5); נפילה ל-gridSize מהנתונים אם אין difficulty */
   const scale = puzzle.difficulty != null ? scaleTileSwap(puzzle.difficulty) : null
@@ -44,6 +46,10 @@ export default function TileSwapChallenge({ puzzle, imageUrl, onResult, tel }: P
   const [selected, setSelected] = useState<number | null>(null)
   const [badSwaps, setBadSwaps] = useState(0)
   const [done, setDone] = useState<'win' | 'lose' | null>(null)
+  const [drag, setDrag] = useState<{ from: number; over: number | null; dx: number; dy: number } | null>(null)
+  const gridRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<{ from: number; startX: number; startY: number; moved: boolean } | null>(null)
+  const justDraggedRef = useRef(false)
   /* רגע הניצחון: תצוגה גדולה של התמונה השלמה (lightbox) לפני פאנל ההצלחה */
   const [showcase, setShowcase] = useState(false)
   const [gaveUp, setGaveUp] = useState(false)
@@ -88,24 +94,16 @@ export default function TileSwapChallenge({ puzzle, imageUrl, onResult, tel }: P
     return () => { cancelled = true }
   }, [imageUrl, n, count])
 
-  function clickTile(pos: number) {
-    if (done) return
-    if (selected === null) {
-      setSelected(pos)
-      return
-    }
-    if (selected === pos) {
-      setSelected(null)
-      return
-    }
+  const swapTiles = useCallback((from: number, to: number) => {
+    if (done || from === to) return
     const next = [...order]
-    ;[next[selected], next[pos]] = [next[pos], next[selected]]
+    ;[next[from], next[to]] = [next[to], next[from]]
     setSelected(null)
     setOrder(next)
     const solved = tilesSolved(next, look)
     /* "החלפה גרועה" — אף אחד משני האריחים שהוחלפו לא נחת במקום שמתאים לו */
-    const landedHome = tileFits(next[selected], selected, look) || tileFits(next[pos], pos, look)
-    tel?.act('swap', { from: selected, to: pos, tiles: [order[selected], order[pos]], bad: !landedHome && !solved })
+    const landedHome = tileFits(next[from], from, look) || tileFits(next[to], to, look)
+    tel?.act('swap', { from, to, tiles: [order[from], order[to]], bad: !landedHome && !solved })
     if (solved) {
       setDone('win')
       setOrder(Array.from({ length: count }, (_, i) => i)) /* גם אריחים דומים חוזרים למקום המדויק: כוכב קטן נשאר איפה שהיה */
@@ -130,6 +128,64 @@ export default function TileSwapChallenge({ puzzle, imageUrl, onResult, tel }: P
     } else {
       sounds.step() /* אריח שנחת במקומו הנכון (צעד-ביניים) */
     }
+  }, [badSwaps, count, done, imageUrl, look, maxBadSwaps, onResult, order, tel])
+
+  const swapTilesRef = useRef(swapTiles)
+  swapTilesRef.current = swapTiles
+
+  useEffect(() => {
+    if (done) { dragRef.current = null; setDrag(null); return }
+    function onMove(e: PointerEvent) {
+      const d = dragRef.current
+      if (!d) return
+      const dx = e.clientX - d.startX
+      const dy = e.clientY - d.startY
+      if (!d.moved) {
+        if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return
+        d.moved = true
+        setSelected(null)
+      }
+      const rect = gridRef.current?.getBoundingClientRect()
+      const over = rect ? tileAtPoint(rect, n, e.clientX, e.clientY) : null
+      setDrag({ from: d.from, over, dx, dy })
+    }
+    function endDrag(e?: PointerEvent) {
+      const d = dragRef.current
+      if (!d) return
+      dragRef.current = null
+      const wasMoved = d.moved
+      setDrag(null)
+      if (!wasMoved) return
+      justDraggedRef.current = true
+      requestAnimationFrame(() => { justDraggedRef.current = false })
+      if (!e) return
+      const rect = gridRef.current?.getBoundingClientRect()
+      const over = rect ? tileAtPoint(rect, n, e.clientX, e.clientY) : null
+      if (over !== null && over !== d.from) swapTilesRef.current(d.from, over)
+    }
+    const cancel = () => endDrag()
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', endDrag)
+    window.addEventListener('pointercancel', cancel)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', endDrag)
+      window.removeEventListener('pointercancel', cancel)
+    }
+  }, [done, n])
+
+  function clickTile(pos: number) {
+    if (justDraggedRef.current) { justDraggedRef.current = false; return }
+    if (done) return
+    if (selected === null) {
+      setSelected(pos)
+      return
+    }
+    if (selected === pos) {
+      setSelected(null)
+      return
+    }
+    swapTiles(selected, pos)
   }
 
   const remaining = maxBadSwaps - badSwaps
@@ -179,7 +235,12 @@ export default function TileSwapChallenge({ puzzle, imageUrl, onResult, tel }: P
         </div>,
         document.body,
       )}
-      <p data-challenge-q className="text-sm mb-3" style={{ opacity: 0.75 }}>{puzzle.question}</p>
+      <p data-challenge-q className="text-sm mb-1" style={{ opacity: 0.75 }}>{puzzle.question}</p>
+      {!done && (
+        <p data-solution-hide className="text-xs mb-3" style={{ color: 'var(--color-muted)' }}>
+          גררו חלק אל חלק אחר או לחצו להחלפה
+        </p>
+      )}
 
       {/* מד החלפות גרועות שנותרו */}
       <FailPips remaining={remaining} total={maxBadSwaps} label="החלפות" />
@@ -191,6 +252,7 @@ export default function TileSwapChallenge({ puzzle, imageUrl, onResult, tel }: P
       {/* dir="ltr" מפורש: לוגיקת האינדקסים (col = value % n, אינדקס 0 = שמאל) מניחה LTR.
           בלי זה הקונטיינר יורש rtl מהמערכת והתמונה הפתורה מתהפכת אופקית. */}
       <div
+        ref={gridRef}
         dir="ltr"
         data-board="tile"
         className={`tileswap-grid mx-auto ${done === 'win' ? 'solved' : ''}`}
@@ -201,29 +263,46 @@ export default function TileSwapChallenge({ puzzle, imageUrl, onResult, tel }: P
           width: 'var(--tile-board, min(78vw, 300px, max(190px, calc(100dvh - 518px))))', /* על הבמה: כמעט כל חלון התמונה (--tile-board ב-index.css); אחרת הלוח מתכווץ כדי שלא תהיה גלילה בפאנל */
           aspectRatio: '1 / 1',
           borderRadius: '0.6rem',
-          overflow: 'hidden',
+          overflow: drag ? 'visible' : 'hidden',
+          touchAction: done ? 'auto' : 'none',
         }}
       >
         {order.map((value, pos) => {
           const row = Math.floor(value / n)
           const col = value % n
           const isSel = selected === pos
+          const isDragged = drag?.from === pos
+          const isDropTarget = drag !== null && drag.over === pos && drag.from !== pos
           const bg = tileBackground(col, row, n, aspect)
           return (
             <button
               key={pos}
+              data-tile-pos={pos}
+              onPointerDown={(e) => {
+                if (done || e.button !== 0) return
+                dragRef.current = { from: pos, startX: e.clientX, startY: e.clientY, moved: false }
+              }}
               onClick={() => clickTile(pos)}
               style={{
                 position: 'relative',
                 aspectRatio: '1 / 1',
-                cursor: done ? 'default' : 'pointer',
+                cursor: done ? 'default' : isDragged ? 'grabbing' : 'grab',
                 padding: 0,
+                userSelect: 'none',
+                zIndex: isDragged ? 10 : undefined,
+                pointerEvents: isDragged ? 'none' : undefined,
                 /* בלי קו על האריח עצמו (הקווים הם הרווחים ברשת), כדי שחלון התמונה לא יזוז כשבוחרים.
                    אריח נבחר: טבעת דיו ובתוכה טבעת לבנה (נראית על כל תמונה), והאריח מתכווץ מעט */
                 border: 'none',
-                outline: 'none',
-                transform: isSel ? 'scale(0.94)' : 'scale(1)',
-                transition: 'transform 0.15s, background-position 0.25s ease',
+                outline: isDragged ? '2px solid var(--color-ink)' : 'none',
+                transform: isDragged
+                  ? `translate(${drag.dx}px, ${drag.dy}px) scale(1.05)`
+                  : isDropTarget
+                    ? 'scale(0.92)'
+                    : isSel
+                      ? 'scale(0.94)'
+                      : 'scale(1)',
+                transition: isDragged ? 'none' : 'transform 0.15s, background-position 0.25s ease',
                 /* בלי תמונה: אריח לחיץ ב-action (מה-style למעלה); אחרי הסיום כבר לא לחיץ, ולכן לבן */
                 backgroundColor: done ? 'var(--color-surface)' : undefined,
                 backgroundImage: imageUrl ? `url(${imageUrl})` : undefined,
@@ -231,7 +310,13 @@ export default function TileSwapChallenge({ puzzle, imageUrl, onResult, tel }: P
                 backgroundPosition: bg.position,
                 fontSize: '1.1rem',
                 fontWeight: 700,
-                boxShadow: isSel ? 'inset 0 0 0px 3px var(--color-ink), inset 0 0 0px 6px var(--color-surface)' : 'none',
+                boxShadow: isDragged
+                  ? 'var(--shadow-student)'
+                  : isDropTarget
+                    ? 'inset 0 0 0px 3px var(--color-ink), inset 0 0 0px 6px var(--color-action)'
+                    : isSel
+                      ? 'inset 0 0 0px 3px var(--color-ink), inset 0 0 0px 6px var(--color-surface)'
+                      : 'none',
               }}
             >
               {/* fallback למספרים אם אין תמונת סצנה */}

@@ -16,6 +16,7 @@ import { useMobileMode } from '../../../shared/lib/mobileViewport'
 import DrHoloHologram from '../DrHoloHologram'
 import { HOLO_ASPECT, type HoloAnimation } from '../drHoloClips'
 import { useGameFeel, type HoloMood } from '../gameFeel/engine'
+import { PORTAL_TEXT } from '../gameFeel/text'
 import PortalHologram, { PORTAL_GOLD_MS } from './PortalHologram'
 import { cameraCss, cameraInsidePortal, cameraRest, hologramGeometry, labCover, portalClipPath, portalPoints, stageFor, type StageComposition } from './labComposition'
 
@@ -27,7 +28,9 @@ const CSS = `
 .lab-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .lab-camera { position: absolute; inset: 0; transform-origin: 0 0; }
 html[data-mobile-mode="mobile-landscape"] .lab-rim__base,
-html[data-mobile-mode="mobile-landscape"] .lab-rim__swirl { filter: none; animation: none; }
+html[data-mobile-mode="mobile-landscape"] .lab-rim__glow,
+html[data-mobile-mode="mobile-landscape"] .lab-rim__swirl,
+html[data-mobile-mode="mobile-landscape"] .lab-ring-arrow svg { filter: none; animation: none; }
 .lab-camera > img, .lab-camera > video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 /* הווידאו נכנס מעל התמונה רק כשהוא מתנגן, כדי שלא ייראה פריים ריק */
 .lab-camera > video { object-fit: fill; opacity: 0; transition: opacity .4s linear; }
@@ -71,28 +74,59 @@ html[data-mobile-mode="mobile-landscape"] .lab-rim__swirl { filter: none; animat
 .lab-pglow > * { position: absolute; mix-blend-mode: screen; transition: opacity ${PORTAL_GOLD_MS}ms ease-in-out; }
 .lab-pglow--gold > *, .lab-stage[data-portal-gold] .lab-pglow--cyan > * { opacity: 0; }
 .lab-stage[data-portal-gold] .lab-pglow--gold > * { opacity: 1; }
-.lab-pglow__halo { border-radius: 50%; background: radial-gradient(circle closest-side, rgb(var(--pg) / 0) 56%, rgb(var(--pg) / .62) 67.4%, rgb(var(--pg) / .22) 80%, rgb(var(--pg) / 0) 100%); }
-.lab-pglow__steps { background: radial-gradient(ellipse closest-side, rgb(var(--pg) / .45), rgb(var(--pg) / 0)); }
-.lab-pglow__floor { background: radial-gradient(ellipse closest-side, rgb(var(--pg) / .4), rgb(var(--pg) / .14) 60%, rgb(var(--pg) / 0)); }
+.lab-pglow__halo { border-radius: 50%; background: radial-gradient(circle closest-side, rgb(var(--pg) / 0) 56%, rgb(var(--pg) / .62) 67.4%, rgb(var(--pg) / .22) 80%, rgb(var(--pg) / 0) 100%); transition: transform .22s ease-out, opacity .22s ease-out, filter .22s ease-out; }
+.lab-pglow__steps { background: radial-gradient(ellipse closest-side, rgb(var(--pg) / .45), rgb(var(--pg) / 0)); transition: opacity .22s ease-out, filter .22s ease-out; }
+.lab-pglow__floor { background: radial-gradient(ellipse closest-side, rgb(var(--pg) / .4), rgb(var(--pg) / .14) 60%, rgb(var(--pg) / 0)); transition: opacity .22s ease-out, filter .22s ease-out; }
 .lab-pglow__ring { inset: 0; width: 100%; height: 100%; overflow: visible; }
 .lab-pglow__ring circle { fill: none; }
 .lab-portal .lab-pglow > .lab-portal__tint { inset: 0; mix-blend-mode: color; background: rgb(var(--pg) / .66); }
 .lab-portal .lab-pglow > .lab-portal__light { inset: 0; }
-/* אזור הלחיצה בצורת הפתח: מחוץ למסכה הלחיצה עוברת הלאה. הרים נדלק כסימן שאפשר ללחוץ */
+/* אזור הלחיצה בצורת הפתח: מחוץ למסכה הלחיצה עוברת הלאה. הרים נדלק חזק כסימן שאפשר ללחוץ / לשגר */
+.lab-portal__wrap > .lab-portal, .lab-portal__wrap > .lab-hologram { transition: filter .2s ease-out; }
+.lab-portal__wrap[data-portal-hot] > .lab-portal, .lab-portal__wrap[data-portal-hot] > .lab-hologram { filter: brightness(1.16) saturate(1.12); }
+.lab-portal__wrap[data-portal-hot] .lab-pglow--cyan .lab-pglow__halo { transform: scale(1.09); filter: brightness(1.55) saturate(1.25); }
+.lab-portal__wrap[data-portal-hot] .lab-pglow--cyan .lab-pglow__steps,
+.lab-portal__wrap[data-portal-hot] .lab-pglow--cyan .lab-pglow__floor { filter: brightness(1.55); }
+.lab-portal__wrap[data-portal-hot] .lab-pglow--cyan .lab-pglow__ring { filter: drop-shadow(0 0 18px rgb(99 207 255 / .95)); }
 .lab-portal-hit { position: absolute; padding: 0; border: 0; background: transparent; cursor: pointer; pointer-events: auto; outline: none; }
-.lab-portal-hit:hover + .lab-rim .lab-rim__base, .lab-portal-hit:focus-visible + .lab-rim .lab-rim__base, .lab-portal-hit[data-lit] + .lab-rim .lab-rim__base { opacity: 1; stroke-width: 12; }
-.lab-rim { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.lab-rim polygon { fill: none; stroke-linejoin: round; }
+.lab-rim { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.lab-rim polygon, .lab-rim circle { fill: none; stroke-linejoin: round; transition: opacity .18s ease-out, stroke-width .18s ease-out, stroke .18s ease-out; }
+.lab-rim__glow { stroke: #38D2FF; stroke-width: 24; opacity: 0; filter: drop-shadow(0 0 22px #29C8FF) drop-shadow(0 0 40px #7AE4FF); }
 .lab-rim__base { stroke: #5AB8FF; stroke-width: 7; opacity: .75; filter: drop-shadow(0 0 12px #5AB8FF); }
+.lab-portal__wrap[data-portal-hot] .lab-rim__glow,
+.lab-portal-hit:hover + .lab-rim .lab-rim__glow, .lab-portal-hit:focus-visible + .lab-rim .lab-rim__glow, .lab-portal-hit[data-lit] + .lab-rim .lab-rim__glow { opacity: .82; stroke-width: 30; }
+.lab-portal__wrap[data-portal-hot] .lab-rim__base,
+.lab-portal-hit:hover + .lab-rim .lab-rim__base, .lab-portal-hit:focus-visible + .lab-rim .lab-rim__base, .lab-portal-hit[data-lit] + .lab-rim .lab-rim__base { opacity: 1; stroke-width: 12; }
 .lab-rim__swirl { stroke: #D8F3FF; stroke-width: 11; stroke-dasharray: 340 300; stroke-linecap: round; filter: drop-shadow(0 0 16px #8FD3FF); animation: lab-rim-swirl 34s linear infinite; }
 @keyframes lab-rim-swirl { to { stroke-dashoffset: -2560; } }
-.lab-holo { position: absolute; }
-/* רקע בהיר (ספריית השרתים): בלי שכבות הזוהר של המעבדה הכהה. הטבעת כבר חלק מהרקע, ולכן קו הטבעת מופיע רק כסימן שאפשר ללחוץ */
+.lab-holo { position: absolute; pointer-events: none; }
+/* חצי הניווט על הטבעת: חרוטים כסימני אנרגיה בתוך המתכת (ללא מסגרת כפתור מודבקת), מתלהטים לתכלת בהובר */
+.lab-ring-arrow { position: absolute; width: 46px; height: 68px; margin: -34px 0 0 -23px; padding: 0; border: 0; background: transparent; cursor: pointer; pointer-events: auto; display: flex; align-items: center; justify-content: center; outline: none; -webkit-tap-highlight-color: transparent; transition: transform .18s ease-out; }
+.lab-ring-arrow svg { width: 32px; height: 48px; overflow: visible; filter: drop-shadow(0 0 6px rgb(255 170 85 / .8)); transition: filter .18s ease-out, transform .18s ease-out; }
+.lab-ring-arrow__bevel { fill: none; stroke: rgb(42 26 70 / .5); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+.lab-ring-arrow__aura { fill: none; stroke: rgb(255 168 72 / .75); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; transition: stroke .18s ease-out, stroke-width .18s ease-out; }
+.lab-ring-arrow__core { fill: none; stroke: rgb(255 245 224 / .95); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: stroke .18s ease-out; }
+@media (hover: hover) {
+  .lab-ring-arrow--prev:hover svg { transform: translateX(2px) scale(1.1); }
+  .lab-ring-arrow--next:hover svg { transform: translateX(-2px) scale(1.1); }
+  .lab-ring-arrow:hover svg { filter: drop-shadow(0 0 10px #5CE1FF) drop-shadow(0 0 18px #99EEFF); }
+  .lab-ring-arrow:hover .lab-ring-arrow__aura { stroke: #4DD8FF; stroke-width: 5.5; }
+  .lab-ring-arrow:hover .lab-ring-arrow__core { stroke: #FFFFFF; }
+}
+.lab-ring-arrow:focus-visible svg { filter: drop-shadow(0 0 10px #5CE1FF) drop-shadow(0 0 18px #99EEFF); transform: scale(1.1); }
+.lab-ring-arrow:focus-visible .lab-ring-arrow__aura { stroke: #4DD8FF; stroke-width: 5.5; }
+.lab-ring-arrow:focus-visible .lab-ring-arrow__core { stroke: #FFFFFF; }
+.lab-ring-arrow:active svg { transform: scale(.94); }
+/* רקע בהיר (ספריית השרתים): בלי שכבות הזוהר של המעבדה הכהה. בהובר/פוקוס/דריכה הטבעת מתמלאת הילה כחולה חזקה */
 .lab-stage[data-lab-tone=light] { background: var(--color-machine-bg); }
 .lab-stage[data-lab-tone=light] .lab-glow, .lab-stage[data-lab-tone=light] .lab-rim__swirl { display: none; }
 .lab-stage[data-lab-tone=light] .lab-portal { background: transparent; }
-.lab-stage[data-lab-tone=light] .lab-rim__base { stroke: var(--color-surface); stroke-width: 5; opacity: 0; filter: none; }
-.lab-stage[data-lab-tone=light] .lab-portal-hit:hover + .lab-rim .lab-rim__base, .lab-stage[data-lab-tone=light] .lab-portal-hit:focus-visible + .lab-rim .lab-rim__base, .lab-stage[data-lab-tone=light] .lab-portal-hit[data-lit] + .lab-rim .lab-rim__base { opacity: 1; stroke-width: 7; }
+.lab-stage[data-lab-tone=light] .lab-rim__glow { stroke: #2ECFFF; stroke-width: 22; opacity: 0; filter: drop-shadow(0 0 18px #2ECFFF) drop-shadow(0 0 38px #80EAFF); }
+.lab-stage[data-lab-tone=light] .lab-rim__base { stroke: #B8F2FF; stroke-width: 6; opacity: 0; filter: drop-shadow(0 0 10px #6CE0FF); }
+.lab-stage[data-lab-tone=light] .lab-portal__wrap[data-portal-hot] .lab-rim__glow,
+.lab-stage[data-lab-tone=light] .lab-portal-hit:hover + .lab-rim .lab-rim__glow, .lab-stage[data-lab-tone=light] .lab-portal-hit:focus-visible + .lab-rim .lab-rim__glow, .lab-stage[data-lab-tone=light] .lab-portal-hit[data-lit] + .lab-rim .lab-rim__glow { opacity: .9; stroke-width: 28; }
+.lab-stage[data-lab-tone=light] .lab-portal__wrap[data-portal-hot] .lab-rim__base,
+.lab-stage[data-lab-tone=light] .lab-portal-hit:hover + .lab-rim .lab-rim__base, .lab-stage[data-lab-tone=light] .lab-portal-hit:focus-visible + .lab-rim .lab-rim__base, .lab-stage[data-lab-tone=light] .lab-portal-hit[data-lit] + .lab-rim .lab-rim__base { opacity: 1; stroke: #FFFFFF; stroke-width: 9; }
 /* פורטל לא יציב: הבהוב קל, לא יותר מפעמיים בשנייה. על כל שכבה בנפרד ולא על העוטף, כי שקיפות על העוטף הייתה מבודדת את המיזוג (screen) מהרקע */
 .lab-stage[data-portal=open] :is(.lab-portal, .lab-hologram, .lab-pglow--cyan > *) { animation: lab-portal-unstable 5.5s steps(1, end) infinite; }
 @keyframes lab-portal-unstable { 0%, 100% { opacity: 1; } 18% { opacity: .84; } 22% { opacity: 1; } 47% { opacity: .9; } 53% { opacity: .78; } 58% { opacity: 1; } 81% { opacity: .88; } 86% { opacity: 1; } }
@@ -208,7 +242,7 @@ function PortalImage({ src }: { src: string }) {
   )
 }
 
-export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAnimation, human = false, leaving, onDiveEnd, onRevealEnd, onPortalClick, onPortalHover, portalLit, portalLabel, focalY, hold = false, onSettled, holoBuild = true, emerge = false }: {
+export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAnimation, human = false, leaving, onDiveEnd, onRevealEnd, onPortalClick, onPortalPrev, onPortalNext, onPortalHover, onRingNavHover, portalLit, portalLabel, focalY, hold = false, onSettled, holoBuild = true, emerge = false }: {
   state: 'opening' | 'closed' | 'open'
   portalSrc?: string
   /* כשהתמונה שבפורטל מתחלפת: 1 קדימה, -1 אחורה (כיוון קו האור של המעבר) */
@@ -222,8 +256,12 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
   onDiveEnd?: () => void
   onRevealEnd?: () => void
   onPortalClick?: () => void
+  onPortalPrev?: () => void
+  onPortalNext?: () => void
   /* העכבר או הפוקוס על הפורטל (עמוד הפתיחה: השיעור שבפורטל לא מתחלף מתחת ליד) */
   onPortalHover?: (over: boolean) => void
+  /* העכבר או הפוקוס על חיצי הניווט שעל הטבעת (עוצר החלפה אוטומטית בלי להדליק את הפורטל) */
+  onRingNavHover?: (over: boolean) => void
   /* הטבעת של הפורטל דולקת כאילו העכבר עליו (כשהעכבר על הכפתור שנכנס אליו, בקונסולה שלפניו) */
   portalLit?: boolean
   /* השם של הפעולה לקוראי מסך ולמקלדת */
@@ -334,8 +372,11 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
     const r1 = requestAnimationFrame(() => { r2 = requestAnimationFrame(report) })
     return () => { cancelAnimationFrame(r1); cancelAnimationFrame(r2) }
   }, [wantsSettle, hasFit, holoSettled, expectHolo])
+  const [portalHovered, setPortalHovered] = useState(false)
+  const portalHot = portalHovered || !!portalLit
   /* סיפור שנסגר: הפורטל עובר לכתום-זהוב אחרי שהמצלמה נסוגה ממנו */
   const gold = state === 'closed' && armed
+  const ringArrowOffset = geo ? geo.r + 26 : 0
   return (
     <div ref={ref} className="lab-stage" data-lab-stage data-lab-tone={comp.tone} data-portal={state} data-portal-gold={gold ? '' : undefined} data-leaving={leaving} style={{ ['--lab-reveal-ms' as string]: `${comp.camera.revealMs}ms` }} onAnimationEnd={(e) => { if (e.animationName === 'lab-reveal') onRevealEnd?.() }}>
       <style>{CSS}</style>
@@ -360,7 +401,7 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
           )}
           {portalSrc && <span className="lab-glow lab-glow--wall" />}
           {portalSrc && <span className="lab-glow lab-glow--floor" />}
-          <div className="lab-portal__wrap" data-lab-portal style={{ position: 'absolute', inset: 0 }}>
+          <div className="lab-portal__wrap" data-lab-portal data-portal-hot={portalHot && armed && !leaving ? '' : undefined} style={{ position: 'absolute', inset: 0 }}>
             {geo && <PortalGlow comp={comp} tone="cyan" />}
             {geo && state === 'closed' && <PortalGlow comp={comp} tone="gold" />}
             <div className="lab-portal" data-holo-live={holoLive && portalSrc ? '' : undefined} style={{ left: box.x, top: box.y, width: box.width, height: box.height, clipPath: portalClipPath(comp) }}>
@@ -374,12 +415,68 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
               <PortalHologram src={portalSrc} swapDir={portalDir} geo={geo} screenScale={scale} agitated={state === 'open'} splashKey={splashKey} gold={gold} onReady={setHoloLive} onSettle={() => setHoloSettled(true)} />
             )}
             {onPortalClick && armed && !leaving && (
-              <button type="button" className="lab-portal-hit" data-lab-portal-hit data-lit={portalLit ? '' : undefined} aria-label={portalLabel} onClick={onPortalClick} onMouseEnter={() => onPortalHover?.(true)} onMouseLeave={() => onPortalHover?.(false)} onFocus={() => onPortalHover?.(true)} onBlur={() => onPortalHover?.(false)} style={{ left: box.x, top: box.y, width: box.width, height: box.height, clipPath: portalClipPath(comp) }} />
+              <button type="button" className="lab-portal-hit" data-lab-portal-hit data-lit={portalLit ? '' : undefined} aria-label={portalLabel} onClick={onPortalClick} onMouseEnter={() => { setPortalHovered(true); onPortalHover?.(true) }} onMouseLeave={() => { setPortalHovered(false); onPortalHover?.(false) }} onFocus={() => { setPortalHovered(true); onPortalHover?.(true) }} onBlur={() => { setPortalHovered(false); onPortalHover?.(false) }} style={{ left: box.x, top: box.y, width: box.width, height: box.height, clipPath: portalClipPath(comp) }} />
             )}
             <svg className="lab-rim" viewBox={`0 0 ${comp.width} ${comp.height}`} aria-hidden="true">
-              <polygon className="lab-rim__base" points={portalPoints(comp)} />
-              <polygon className="lab-rim__swirl" points={portalPoints(comp)} />
+              {geo ? (
+                <>
+                  <defs><clipPath id="lab-rim-clip"><rect x="0" y="0" width={comp.width} height={geo.stageTop + 1} /></clipPath></defs>
+                  <g clipPath="url(#lab-rim-clip)">
+                    <circle className="lab-rim__glow" cx={geo.cx} cy={geo.cy} r={geo.r} />
+                    <circle className="lab-rim__base" cx={geo.cx} cy={geo.cy} r={geo.r} />
+                    <circle className="lab-rim__swirl" cx={geo.cx} cy={geo.cy} r={geo.r} />
+                  </g>
+                </>
+              ) : (
+                <>
+                  <polygon className="lab-rim__glow" points={portalPoints(comp)} />
+                  <polygon className="lab-rim__base" points={portalPoints(comp)} />
+                  <polygon className="lab-rim__swirl" points={portalPoints(comp)} />
+                </>
+              )}
             </svg>
+            {geo && armed && !leaving && onPortalPrev && (
+              <button
+                type="button"
+                className="lab-ring-arrow lab-ring-arrow--prev"
+                data-ring-prev
+                aria-label={PORTAL_TEXT.prev}
+                onClick={onPortalPrev}
+                onMouseEnter={() => onRingNavHover?.(true)}
+                onMouseLeave={() => onRingNavHover?.(false)}
+                onFocus={() => onRingNavHover?.(true)}
+                onBlur={() => onRingNavHover?.(false)}
+                style={{ left: geo.cx + ringArrowOffset, top: geo.cy }}
+              >
+                <svg viewBox="0 0 36 52" aria-hidden="true">
+                  <path className="lab-ring-arrow__bevel" d="M12 10 L26 26 L12 42" />
+                  <path className="lab-ring-arrow__aura" d="M12 10 L26 26 L12 42" />
+                  <path className="lab-ring-arrow__core" d="M12 10 L26 26 L12 42" />
+                  <path className="lab-ring-arrow__aura" d="M7 18 L14 26 L7 34" style={{ opacity: 0.65 }} />
+                </svg>
+              </button>
+            )}
+            {geo && armed && !leaving && onPortalNext && (
+              <button
+                type="button"
+                className="lab-ring-arrow lab-ring-arrow--next"
+                data-ring-next
+                aria-label={PORTAL_TEXT.next}
+                onClick={onPortalNext}
+                onMouseEnter={() => onRingNavHover?.(true)}
+                onMouseLeave={() => onRingNavHover?.(false)}
+                onFocus={() => onRingNavHover?.(true)}
+                onBlur={() => onRingNavHover?.(false)}
+                style={{ left: geo.cx - ringArrowOffset, top: geo.cy }}
+              >
+                <svg viewBox="0 0 36 52" aria-hidden="true">
+                  <path className="lab-ring-arrow__bevel" d="M24 10 L10 26 L24 42" />
+                  <path className="lab-ring-arrow__aura" d="M24 10 L10 26 L24 42" />
+                  <path className="lab-ring-arrow__core" d="M24 10 L10 26 L24 42" />
+                  <path className="lab-ring-arrow__aura" d="M29 18 L22 26 L29 34" style={{ opacity: 0.65 }} />
+                </svg>
+              </button>
+            )}
           </div>
           <div className="lab-holo" data-lab-holo style={{ left: comp.holo.centerX - holoWidth / 2, top: comp.holo.top }}>
             {/* בדסקטופ האנימציה מתנגנת גם מעל רקע וידאו; במובייל אופקי משתמשים בתמונת WebP חדה כדי שהכניסה לפורטל תרוץ חלק ב-60fps */}

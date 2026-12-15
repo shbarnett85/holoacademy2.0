@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { TILE_SAMPLE, sameLookTiles, tileBackground, tilesSolved } from './tileView'
+import { TILE_SAMPLE, sameLookTiles, tileAtPoint, tileBackground, tilesSolved } from './tileView'
 
 /* לוח 2×2: צבע אחיד לכל אריח, עם פרט קטן אופציונלי */
 function board(colors: number[], dot?: { tile: number; value: number }): Uint8ClampedArray {
@@ -66,5 +66,23 @@ describe('tilesSolved', () => {
   it('בלי ניתוח תמונה: רק הסדר המדויק', () => {
     expect(tilesSolved([1, 0, 2, 3], null)).toBe(false)
     expect(tilesSolved([0, 1, 2, 3], null)).toBe(true)
+  })
+})
+
+describe('tileAtPoint', () => {
+  const rect = { left: 100, top: 50, width: 300, height: 300 }
+  it('ממפה קואורדינטות בתוך הלוח לתא הנכון (LTR)', () => {
+    expect(tileAtPoint(rect, 3, 110, 60)).toBe(0)
+    expect(tileAtPoint(rect, 3, 250, 60)).toBe(1)
+    expect(tileAtPoint(rect, 3, 390, 60)).toBe(2)
+    expect(tileAtPoint(rect, 3, 110, 200)).toBe(3)
+    expect(tileAtPoint(rect, 3, 399, 349)).toBe(8)
+  })
+  it('מחזיר null מחוץ לגבולות הלוח או כשמידותיו אינן תקינות', () => {
+    expect(tileAtPoint(rect, 3, 99, 60)).toBeNull()
+    expect(tileAtPoint(rect, 3, 400, 60)).toBeNull()
+    expect(tileAtPoint(rect, 3, 200, 49)).toBeNull()
+    expect(tileAtPoint(rect, 3, 200, 350)).toBeNull()
+    expect(tileAtPoint({ left: 0, top: 0, width: 0, height: 100 }, 3, 10, 10)).toBeNull()
   })
 })

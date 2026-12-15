@@ -47,7 +47,7 @@ const EMERGE_HOLD_MAX_MS = 2500
 const EMERGE_IMAGE_MAX_MS = 1200
 const consoleWidth = (stageW: number, stageH: number) => Math.min(stageW - 20, Math.max(350, Math.min(740, window.innerWidth * 0.38, stageH * 0.88)))
 
-export default function PortalHero({ portalSrc, portalDir, portalNext, portalLabel, onPortalClick, onPortalHover, loading, ready = true, staticBg = false, diving = false, onDiveEnd, holoAction, caption, captionKey, captionProps, under, underProps, panel, panelClass, top }: {
+export default function PortalHero({ portalSrc, portalDir, portalNext, portalLabel, onPortalClick, onPortalPrev, onPortalNext, onPortalHover, loading, ready = true, staticBg = false, diving = false, onDiveEnd, holoAction, caption, captionKey, captionProps, under, underProps, panel, panelClass, top }: {
   /* התמונה שבפורטל; בלי ערך הפורטל ריק */
   portalSrc?: string
   /* כיוון המעבר כשהתמונה שבפורטל מתחלפת: 1 קדימה, -1 אחורה */
@@ -57,6 +57,8 @@ export default function PortalHero({ portalSrc, portalDir, portalNext, portalLab
   /* השם של הלחיצה על הפורטל, לקוראי מסך ולמקלדת */
   portalLabel?: string
   onPortalClick?: () => void
+  onPortalPrev?: () => void
+  onPortalNext?: () => void
   /* העכבר או הפוקוס על הפורטל */
   onPortalHover?: (over: boolean) => void
   /* השיעור נטען לפני הכניסה אליו: על הפורטל הכיתוב "טוען" (במקום הכיתוב הרגיל, אם יש) */
@@ -121,7 +123,11 @@ export default function PortalHero({ portalSrc, portalDir, portalNext, portalLab
     const t = window.setTimeout(() => setEmerge(emerge === 'hold' ? 'out' : null), emerge === 'hold' ? EMERGE_HOLD_MAX_MS : EMERGE_UI_MS)
     return () => window.clearTimeout(t)
   }, [emerge])
-  const onLaunch = (e: { target: EventTarget }, over: boolean) => { if ((e.target as Element).closest?.('[data-portal-launch]')) setLaunchHot(over) }
+  const onLaunch = (e: { target: EventTarget; relatedTarget?: EventTarget | null }, over: boolean) => {
+    if (!(e.target as Element).closest?.('[data-portal-launch]')) return
+    if (!over && (e.relatedTarget as Element | null)?.closest?.('[data-portal-launch]')) return
+    setLaunchHot(over)
+  }
   const hasUnder = !!under
   useLayoutEffect(() => {
     const el = stageRef.current
@@ -185,9 +191,9 @@ export default function PortalHero({ portalSrc, portalDir, portalNext, portalLab
       {emerge && <div className="home4-emerge-cover" aria-hidden="true" />}
       {top && <header className="home4-top" data-portal-top>{top}</header>}
       <div className="home4-body">
-        <div ref={stageRef} className="home4-stage" data-portal-hot={portalHot ? '' : undefined}>
+        <div ref={stageRef} className="home4-stage" data-portal-hot={portalHot || launchHot ? '' : undefined}>
           {/* ד"ר הולו ממתין ליד הפורטל ולא מדבר: לופ העמידה המחויך (לבקשת המשתמש), ולא "ברוכים הבאים" */}
-          <LabStage state="opening" portalSrc={portalSrc} portalDir={portalDir} mood="neutral" holoAnimation="idle" holoBuild={!arrived} emerge={emerging} hold={emerge === 'hold'} leaving={diving ? 'dive' : undefined} onDiveEnd={onDiveEnd} onSettled={emerging ? () => setSettled(true) : undefined} onPortalClick={onPortalClick} onPortalHover={(over) => { setPortalHot(over); onPortalHover?.(over) }} portalLit={launchHot} portalLabel={portalLabel} focalY={focalY} />
+          <LabStage state="opening" portalSrc={portalSrc} portalDir={portalDir} mood="neutral" holoAnimation="idle" holoBuild={!arrived} emerge={emerging} hold={emerge === 'hold'} leaving={diving ? 'dive' : undefined} onDiveEnd={onDiveEnd} onSettled={emerging ? () => setSettled(true) : undefined} onPortalClick={onPortalClick} onPortalPrev={onPortalPrev} onPortalNext={onPortalNext} onPortalHover={(over) => { setPortalHot(over); onPortalHover?.(over) }} onRingNavHover={onPortalHover} portalLit={launchHot} portalLabel={portalLabel} focalY={focalY} />
           {holoAction && actionAt && <div className="home4-holo-action" data-portal-holo-action style={actionAt}>{holoAction}</div>}
           {loading && captionAt ? (
             <div className="home4-caption" role="status" data-portal-loading style={captionAt}>

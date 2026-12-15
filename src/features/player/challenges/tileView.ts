@@ -45,3 +45,19 @@ export const tileFits = (value: number, pos: number, look: readonly Set<number>[
 
 export const tilesSolved = (order: readonly number[], look: readonly Set<number>[] | null): boolean =>
   order.every((value, pos) => tileFits(value, pos, look))
+
+/* מיפוי קואורדינטות מסך לאינדקס אריח ברשת ריבועית (LTR, n×n); מחזיר null מחוץ ללוח */
+export function tileAtPoint(
+  rect: { left: number; top: number; width: number; height: number },
+  n: number,
+  clientX: number,
+  clientY: number,
+): number | null {
+  if (n <= 0 || rect.width <= 0 || rect.height <= 0) return null
+  const rx = clientX - rect.left
+  const ry = clientY - rect.top
+  if (rx < 0 || rx >= rect.width || ry < 0 || ry >= rect.height) return null
+  const col = Math.min(n - 1, Math.floor((rx / rect.width) * n))
+  const row = Math.min(n - 1, Math.floor((ry / rect.height) * n))
+  return row * n + col
+}
