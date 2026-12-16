@@ -1,21 +1,20 @@
 import { useEffect, useId, useRef } from 'react'
-import { playSound } from '../../shared/lib/sound'
 import { GEM_GRADIENT_MID, GEM_PATH, GEM_STROKE } from '../../shared/lib/gemShape'
 import { alpha } from '../../styles/tokens'
+import { cannons, confettiBurst, feelLevel, sounds } from './gameFeel/engine'
 
 /* "היתוך קריסטלים" (שילוב א׳ + ג׳ — וקטורי מלא, SVG + RAF):
    1. שליפה מה-HUD (0–0.65ש׳): 3 הקריסטלים המלאים נשלפים פיזית מ-GemBar בקשתות אור אל המרכז.
    2. נעילה והתחממות (0.65–1.20ש׳): התכנסות בספירלה חדה עם מעבר תכלת ← זהב-אפרסק וטבעת אנרגיה.
-   3. קריסטל-על ופריזמה (1.20–1.85ש׳): איחוד לקריסטל-על מלוטש עם הברקה אלכסונית, קרניים וקטוריות ורסיסי יהלום חדים.
-   4. חזרה לסרגל (1.85–2.35ש׳): קרן זהב חוזרת ל-GemBar עם שני גלי הדף נקיים על הסרגל.
-   מתנגן פעם אחת בלבד (~2.35ש׳), תואם prefers-reduced-motion וטוקני העיצוב (אפס צבעים קשיחים). */
+   3. קריסטל-על ופיצוץ חגיגי (1.20–2.25ש׳): איחוד לקריסטל-על מלוטש + פיצוץ גדול של קונפטי צבעוני + צליל חגיגי שמח, ודעיכה נקייה.
+   מתנגן פעם אחת בלבד (~2.25ש׳), תואם prefers-reduced-motion וטוקני העיצוב (אפס צבעים קשיחים). */
 
 interface Pt { x: number; y: number }
 
 const T_PULL = 650
 const T_FUSE = 1200
 const T_HOLD = 1850
-const T_END = 2350
+const T_END = 2250
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v))
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
@@ -85,12 +84,8 @@ export default function CrystalFusion({ onDone }: { onDone: () => void }) {
   const ringMainRef = useRef<SVGCircleElement>(null)
   const ringDashRef = useRef<SVGCircleElement>(null)
   const shardRefs = useRef<(SVGGElement | null)[]>([])
-  const returnBeamRef = useRef<SVGPathElement>(null)
-  const hudRipple1Ref = useRef<SVGCircleElement>(null)
-  const hudRipple2Ref = useRef<SVGCircleElement>(null)
 
   useEffect(() => {
-    playSound('fusion')
     const finish = () => {
       if (!doneRef.current) {
         doneRef.current = true
@@ -98,9 +93,12 @@ export default function CrystalFusion({ onDone }: { onDone: () => void }) {
       }
     }
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      sounds.fusionBurst()
       const t = window.setTimeout(finish, 450)
       return () => window.clearTimeout(t)
     }
+
+    sounds.fusionCharge()
 
     const W = window.innerWidth
     const H = window.innerHeight
@@ -109,10 +107,6 @@ export default function CrystalFusion({ onDone }: { onDone: () => void }) {
     const unit = Math.min(W, H) / 760
     const orbitR = Math.round(78 * unit)
     const hudPts = measureHudGems(W)
-    const hudCenter: Pt = {
-      x: (hudPts[0].x + hudPts[1].x + hudPts[2].x) / 3,
-      y: (hudPts[0].y + hudPts[1].y + hudPts[2].y) / 3,
-    }
 
     if (svgRef.current) svgRef.current.setAttribute('viewBox', `0 0 ${W} ${H}`)
 
@@ -135,21 +129,9 @@ export default function CrystalFusion({ onDone }: { onDone: () => void }) {
       return len
     })
 
-    /* קרן החזרה ממרכז המסך חזרה לסרגל הקריסטלים */
-    const retCtrl: Pt = { x: lerp(cx, hudCenter.x, 0.55) - 36 * unit, y: lerp(cy, hudCenter.y, 0.4) }
-    let retLen = 300
-    if (returnBeamRef.current) {
-      returnBeamRef.current.setAttribute('d', `M ${cx} ${cy} Q ${retCtrl.x} ${retCtrl.y} ${hudCenter.x} ${hudCenter.y}`)
-      retLen = returnBeamRef.current.getTotalLength()
-      returnBeamRef.current.style.strokeDasharray = `${retLen}`
-      returnBeamRef.current.style.strokeDashoffset = `${retLen}`
-    }
-    for (const r of [hudRipple1Ref.current, hudRipple2Ref.current]) {
-      if (r) { r.setAttribute('cx', String(hudCenter.x)); r.setAttribute('cy', String(hudCenter.y)) }
-    }
-
     const start = performance.now()
     let raf = 0
+    let fused = false
 
     function frame(now: number) {
       const t = now - start
@@ -221,7 +203,14 @@ export default function CrystalFusion({ onDone }: { onDone: () => void }) {
           }
         }
       } else {
-        /* ── שלבים 3+4: קריסטל-על מלוטש + פריזמה וקטורית + קרן חזרה לסרגל ── */
+        /* ── שלב 3: רגע ההתחברות — קריסטל-על מלוטש + פיצוץ קונפטי צבעוני + צליל חגיגי שמח ── */
+        if (!fused) {
+          fused = true
+          sounds.fusionBurst()
+          const gentle = feelLevel() === 'gentle'
+          confettiBurst(cx, cy, gentle ? 50 : 120)
+          cannons(gentle ? 26 : 70)
+        }
         for (let i = 0; i < 3; i++) {
           const g = trioRefs.current[i]
           if (g) g.style.opacity = '0'
@@ -237,7 +226,7 @@ export default function CrystalFusion({ onDone }: { onDone: () => void }) {
         /* קריסטל-על במרכז עם קפיצת easeOutBack והברקה אלכסונית */
         if (superGroupRef.current) {
           const pop = easeOutBack(clamp(tb / 340))
-          const shrink = 1 - easeIn3(pOut) * 0.65
+          const shrink = 1 - easeIn3(pOut) * 0.5
           const s = 2.95 * unit * pop * shrink
           superGroupRef.current.style.opacity = String(1 - pOut)
           superGroupRef.current.setAttribute('transform', `translate(${cx} ${cy}) scale(${s})`)
@@ -276,28 +265,6 @@ export default function CrystalFusion({ onDone }: { onDone: () => void }) {
           el.style.opacity = String(sp > 0 ? clamp(1 - sp * 0.55) * (1 - pOut) : 0)
           el.setAttribute('transform', `translate(${sx} ${sy}) rotate(${sp * 110}) scale(${sc})`)
         })
-
-        /* שלב 4: קרן אור זהובה חוזרת ל-GemBar + שני גלי הדף על הסרגל */
-        if (returnBeamRef.current) {
-          if (pOut > 0) {
-            const draw = easeOut3(clamp(pOut * 1.45))
-            const fade = 1 - clamp((pOut - 0.5) / 0.5)
-            returnBeamRef.current.style.opacity = String(fade * 0.95)
-            returnBeamRef.current.style.strokeDashoffset = String(retLen * (1 - draw))
-          } else {
-            returnBeamRef.current.style.opacity = '0'
-          }
-        }
-        if (hudRipple1Ref.current) {
-          const r1 = easeOut3(clamp((pOut - 0.28) / 0.72))
-          hudRipple1Ref.current.setAttribute('r', String(lerp(10, 44, r1) * unit))
-          hudRipple1Ref.current.style.opacity = String(r1 > 0 ? (1 - r1) * 0.9 : 0)
-        }
-        if (hudRipple2Ref.current) {
-          const r2 = easeOut3(clamp((pOut - 0.42) / 0.58))
-          hudRipple2Ref.current.setAttribute('r', String(lerp(12, 62, r2) * unit))
-          hudRipple2Ref.current.style.opacity = String(r2 > 0 ? (1 - r2) * 0.65 : 0)
-        }
       }
 
       if (t >= T_END) { finish(); return }
@@ -320,7 +287,7 @@ export default function CrystalFusion({ onDone }: { onDone: () => void }) {
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 90,
+        zIndex: 80,
         pointerEvents: 'none',
         background: alpha('color-ink', 18),
       }}
@@ -438,17 +405,6 @@ export default function CrystalFusion({ onDone }: { onDone: () => void }) {
             <path d={GEM_PATH} fill="none" strokeWidth={GEM_STROKE} strokeLinejoin="round" style={{ stroke: 'var(--color-holo-deep)' }} />
           </g>
         </g>
-
-        {/* שלב 4: קרן אור זהובה חוזרת ל-GemBar + גלי הדף על הסרגל */}
-        <path
-          ref={returnBeamRef}
-          fill="none"
-          strokeWidth="6"
-          strokeLinecap="round"
-          style={{ stroke: 'var(--color-human)', opacity: 0 }}
-        />
-        <circle ref={hudRipple1Ref} r="10" fill="none" strokeWidth="3.5" style={{ stroke: 'var(--color-human)', opacity: 0 }} />
-        <circle ref={hudRipple2Ref} r="12" fill="none" strokeWidth="2.5" style={{ stroke: 'var(--color-human-soft)', opacity: 0 }} />
       </svg>
     </div>
   )

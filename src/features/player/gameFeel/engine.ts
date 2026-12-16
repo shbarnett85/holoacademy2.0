@@ -254,6 +254,19 @@ export const sounds = {
       sparkle([2093, 2637, 3136, 3520, 4186], 3.25, 0.07)
     }
   },
+  /* איסוף 3 קריסטלים להיתוך: משב עולה עדין ושלושה צלילי קריסטל קצרים שמכינים לרגע ההתחברות */
+  fusionCharge(): void {
+    swish(0.45, 700, 2600, 0.75, 0, 1.0, 0.55)
+    ;[523.25, 659.25, 783.99].forEach((f, i) => chime(f, 0.22, 0.24, 0.14 + i * 0.16))
+  },
+  /* רגע ההתחברות של קריסטל-העל: פיצוץ שמח ומיידי — אקורד מז'ור בהיר, פופ קונפטי, עלייה חגיגית ונצנוץ גבוה */
+  fusionBurst(): void {
+    swish(0.14, 900, 3800, 0.9, 0, 1.1, 0.25)
+    ;[523.25, 659.25, 783.99, 1046.5].forEach((f) => chime(f, 0.55, 0.34, 0))
+    ;[659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => chime(f, 0.28, 0.32, 0.08 + i * 0.075))
+    ;[783.99, 1046.5, 1318.5, 1568].forEach((f) => chime(f, 0.95, 0.22, 0.38))
+    sparkle([1568, 2093, 2637, 3136], 0.36, 0.055, 0.25)
+  },
 }
 function vibrate(ms: number): void {
   try { if (cfg().haptic && navigator.vibrate) navigator.vibrate(ms) } catch { /* ignore */ }
@@ -390,6 +403,21 @@ export function party(x: number, y: number, n: number): void {
     addPart({
       x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 1.5, g: 0.2, drag: 0.975,
       life: 0, max: 46 + Math.random() * 30, size: 4 + Math.random() * 4, color: CCOL[i % CCOL.length], shape: CONFETTI_SHAPES[i % CONFETTI_SHAPES.length], rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.5,
+    })
+  }
+}
+/* פיצוץ קונפטי צבעוני ב-360° ממרכז ההיתוך — מפזר הרבה חלקיקים צבעוניים שמרחפים לאט אחרי ההדף */
+export function confettiBurst(x: number, y: number, n: number): void {
+  if (prefersReducedMotion() || n <= 0 || !ensureCanvas()) return
+  const CCOL = confettiColors()
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2
+    const sp = 4 + Math.random() * 11
+    addPart({
+      x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 2.2, g: 0.14, drag: 0.968,
+      life: 0, max: 95 + Math.random() * 65, size: 5 + Math.random() * 6,
+      color: CCOL[i % CCOL.length], shape: CONFETTI_SHAPES[i % CONFETTI_SHAPES.length],
+      rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.45,
     })
   }
 }
