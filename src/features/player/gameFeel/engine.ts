@@ -210,13 +210,15 @@ function swish(dur: number, from: number, to: number, vol = 1, when = 0, q = 0.9
 export const sounds = {
   /* צעד-ביניים באתגר: זוג שנמצא, אות נכונה, אריח במקום. "בלופ" קטן שעולה */
   step(): void { tone(660, 0.1, 'sine', 0.3, 0, 990); tone(1320, 0.08, 'sine', 0.1, 0.05) },
-  /* תשובה נכונה: שלושה צלילים עולים (יסוד, טרצה, קווינטה) ונצנוץ בסוף. ברצף הצלחות הגובה עולה */
+  /* תשובה נכונה: שלושה צלילים עולים (יסוד, טרצה, קווינטה) + פופ קונפטי עדין + אוקטבה ונצנוץ בסוף. ברצף הצלחות הגובה עולה */
   correct(n: number): void {
     const f = cfg().ladder ? LADDER[Math.min(Math.max(n - 1, 0), LADDER.length - 1)] : 659.25
-    chime(f, 0.2, 0.5)
-    chime(f * 1.26, 0.2, 0.42, 0.085)
-    chime(f * 1.5, 0.36, 0.42, 0.17)
-    tone(f * 3, 0.2, 'sine', 0.12, 0.27)
+    swish(0.09, 1100, 3400, 0.55, 0, 1.1, 0.25)
+    chime(f, 0.2, 0.52)
+    chime(f * 1.26, 0.2, 0.45, 0.08)
+    chime(f * 1.5, 0.36, 0.45, 0.16)
+    chime(f * 2, 0.32, 0.26, 0.23)
+    tone(f * 3, 0.22, 'sine', 0.14, 0.28)
   },
   /* מעבר בין עמודים: דף שמתהפך — רשרוש קצר שעולה (בחזרה לעמוד קודם: יורד), רפרוף קטן ונחיתה רכה. שליש שנייה.
      החליף במעברים בין עמודים את קובץ ה"פורטל" (1.3 שניות, וחזק פי כמה משאר הצלילים); שקט יותר מצליל של תשובה נכונה, כי הוא מתנגן בכל עמוד */
@@ -393,16 +395,16 @@ export function confetti(n: number): void {
     })
   }
 }
-/* פיצוץ חגיגי קטן מנקודה (תשובה נכונה): קונפטי צבעוני שנזרק למעלה ולצדדים ונופל */
+/* פיצוץ חגיגי מנקודה (הצלחה באתגר): קונפטי צבעוני שנזרק גבוה ולצדדים ומרחף בכיף */
 export function party(x: number, y: number, n: number): void {
   if (prefersReducedMotion() || n <= 0 || !ensureCanvas()) return
   const CCOL = confettiColors()
   for (let i = 0; i < n; i++) {
-    const a = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.5
-    const sp = 3 + Math.random() * 6
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.75
+    const sp = 4 + Math.random() * 8.5
     addPart({
-      x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 1.5, g: 0.2, drag: 0.975,
-      life: 0, max: 46 + Math.random() * 30, size: 4 + Math.random() * 4, color: CCOL[i % CCOL.length], shape: CONFETTI_SHAPES[i % CONFETTI_SHAPES.length], rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.5,
+      x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 2.6, g: 0.16, drag: 0.972,
+      life: 0, max: 72 + Math.random() * 44, size: 5 + Math.random() * 5, color: CCOL[i % CCOL.length], shape: CONFETTI_SHAPES[i % CONFETTI_SHAPES.length], rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.5,
     })
   }
 }
@@ -562,22 +564,40 @@ export function gemCompleted(socket: Element | null): void {
 const STREAK_MIN = 3
 export const STREAK_EVENT = 'holo-streak'
 
+/* קפיצת שמחה עדינה לאלמנט שהצליח (לא חוסמת, שומרת על קריאות) */
+export function celebratePop(el: Element | null): void {
+  if (!el || !cfg().squash || prefersReducedMotion() || typeof el.animate !== 'function') return
+  try {
+    el.animate(
+      [{ transform: 'scale(1)' }, { transform: 'scale(1.038)' }, { transform: 'scale(0.992)' }, { transform: 'scale(1)' }],
+      { duration: 300, easing: 'cubic-bezier(.2,1.4,.4,1)' },
+    )
+  } catch { /* ignore */ }
+}
+
 /* תשובה נכונה. clean=false: הצלחה אחרי טעות — לא מאריך רצף. gain: כמה גבישים נוספו (0 = בלי מעוף) */
 export function feelCorrect(opts: { from?: Element | null; gain: number; clean: boolean }): void {
   const streak = opts.clean ? state.streak + 1 : 0
   set({ streak })
   sounds.correct(opts.clean ? streak : 1)
+  vibrate(14)
   setMood('happy')
-  /* פיצוץ קונפטי קטן מהמקום שבו נענתה התשובה */
+  /* פיצוץ קונפטי חגיגי מהמקום שבו נענתה התשובה (או ממרכז המסך) + מטר קונפטי קל מלמעלה */
+  const c = cfg()
   const origin = opts.from ?? document.querySelector('[data-puzzle-panel]')
-  if (origin && cfg().particles && !prefersReducedMotion()) {
-    const r = origin.getBoundingClientRect()
-    party(r.left + r.width / 2, r.top + Math.min(r.height / 2, 120), Math.round(cfg().particles * (opts.clean ? 1.6 : 0.8)))
+  celebratePop(origin)
+  if (c.particles && !prefersReducedMotion()) {
+    const r = origin?.getBoundingClientRect()
+    const ox = r ? r.left + r.width / 2 : (isBrowser ? window.innerWidth / 2 : 0)
+    const oy = r ? r.top + Math.min(r.height / 2, 120) : (isBrowser ? window.innerHeight * 0.45 : 0)
+    party(ox, oy, Math.round(c.particles * (opts.clean ? 2.5 : 1.5)))
+    if (opts.clean) confetti(Math.round(c.particles * 0.7))
   }
   if (opts.gain > 0) flyGem(opts.from ?? null, opts.gain)
-  if (cfg().streak && opts.clean && streak >= STREAK_MIN) {
+  if (c.streak && opts.clean && streak >= STREAK_MIN) {
     window.dispatchEvent(new CustomEvent(STREAK_EVENT, { detail: { streak } }))
     sounds.streak()
+    if (c.particles && !prefersReducedMotion()) cannons(Math.round(c.particles * 0.8))
     shakeScreen()
   }
 }

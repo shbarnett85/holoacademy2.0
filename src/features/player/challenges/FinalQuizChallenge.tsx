@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import type { Puzzle } from '../useGameEngine'
 import { triggerErrorFlash } from './errorFlash'
 import { presentQuizQuestion, quizOptionId, PUZZLE_READY_DELAY_MS, type PuzzleTelemetry } from '../../../shared/lib/answerTelemetry'
-import { flyGem, revealEl, sounds, setMood } from '../gameFeel/engine'
+import { celebratePop, cfg, flyGem, party, prefersReducedMotion, revealEl, sounds, setMood } from '../gameFeel/engine'
 import { RETRY_TEXT, retryHint } from '../gameFeel/text'
 import { MathText } from '../../../shared/ui/MathText'
 import { panelCorrect, panelWrong, progressFill, progressTrack } from '../../../styles/ui'
@@ -62,6 +62,11 @@ export default function FinalQuizChallenge({ puzzle, onResult, tel, onLivePoints
       streakRef.current = secondAttempt ? 0 : streakRef.current + 1
       sounds.correct(secondAttempt ? 1 : streakRef.current)
       setMood('happy')
+      celebratePop(el)
+      if (cfg().particles && !prefersReducedMotion()) {
+        const r = el.getBoundingClientRect()
+        party(r.left + r.width / 2, r.top + r.height / 2, Math.round(cfg().particles * (secondAttempt ? 0.9 : 1.5)))
+      }
       onLivePoints?.(attemptsRef.current.reduce((a, n) => a + (n === 1 ? 1 : n === 2 ? 0.5 : 0), 0) / Math.max(1, total))
       flyGem(el, 0.5)
       return
