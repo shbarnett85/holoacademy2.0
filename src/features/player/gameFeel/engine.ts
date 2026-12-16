@@ -61,6 +61,7 @@ export function setFeelLevel(level: EffectLevel): void {
   set({ requested: level, level: state.autoLowered ? 'gentle' : level })
 }
 export function resetFeel(): void {
+  clearFx(false)
   set({ streak: 0, mood: 'neutral', reading: false })
 }
 /* שלב הקריאה: אלמנטים "חיים" (כמו הבהוב ההולוגרמה) נעצרים בזמן קריאת טקסט */
@@ -504,6 +505,23 @@ function arrive(): void {
 
 /* הגביש שעף: קריסטל תכול מלא, באותה צורה כמו ברכיב Gem */
 const GEM_SVG = gemSvgMarkup()
+const activeFlyers = new Set<(syncHud: boolean) => void>()
+
+/* ניקוי מיידי של כל הקונפטי, החלקיקים והקריסטלים המעופפים (במעבר לדף הבא או ביציאה מהשיעור) */
+export function clearFx(syncHud = false): void {
+  parts.length = 0
+  if (raf) { cancelAnimationFrame(raf); raf = 0 }
+  if (ctx) {
+    const dpr = canvas ? canvas.width / Math.max(1, W) : 1
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, W, H)
+  }
+  for (const cancel of [...activeFlyers]) cancel(syncHud)
+  activeFlyers.clear()
+  if (isBrowser) {
+    document.querySelectorAll('[data-gem-flyer]').forEach((el) => el.remove())
+  }
+}
 
 /* מעוף הגביש מהתשובה אל השקע שמתמלא. לא חוסם: המשחק ממשיך בלעדיו */
 export function flyGem(from: Element | null, gain: number): void {
@@ -531,12 +549,27 @@ export function flyGem(from: Element | null, gain: number): void {
   if (c.particles) burst(sx, sy, Math.round(c.particles * 0.4), 'dot')
   const t0 = performance.now()
   let done = false
+  let flyRaf = 0
+  let fallbackTimer = 0
+  const cancel = (syncHud: boolean) => {
+    if (done) return
+    done = true
+    activeFlyers.delete(cancel)
+    cancelAnimationFrame(flyRaf)
+    window.clearTimeout(fallbackTimer)
+    el.remove()
+    if (syncHud) window.dispatchEvent(new Event(GEM_ARRIVED))
+  }
   const finish = () => {
     if (done) return
     done = true
+    activeFlyers.delete(cancel)
+    cancelAnimationFrame(flyRaf)
+    window.clearTimeout(fallbackTimer)
     el.remove()
     arrive()
   }
+  activeFlyers.add(cancel)
   const step = (now: number) => {
     if (done) return
     const t = Math.min(1, (now - t0) / c.flightMs)
@@ -549,12 +582,12 @@ export function flyGem(from: Element | null, gain: number): void {
     el.style.transform = `translate(${x - w / 2}px,${y - h / 2}px) scale(${sc}) rotate(${rot}deg)`
     if (c.trail && t < 0.97 && ensureCanvas()) trailDot(x, y)
     frameLog?.push(now)
-    if (t < 1) requestAnimationFrame(step)
+    if (t < 1) flyRaf = requestAnimationFrame(step)
     else finish()
   }
-  requestAnimationFrame(step)
+  flyRaf = requestAnimationFrame(step)
   /* לשונית ברקע: requestAnimationFrame קופא. המילוי לא מחכה לו */
-  window.setTimeout(finish, c.flightMs + 400)
+  fallbackTimer = window.setTimeout(finish, c.flightMs + 400)
 }
 
 /* גביש שמתמלא עד הסוף: הבזק, שברי גביש וצליל */

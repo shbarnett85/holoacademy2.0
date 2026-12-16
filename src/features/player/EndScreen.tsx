@@ -11,7 +11,7 @@ import { usesStoryFont } from '../../shared/lib/storyFont'
 import LabStage from './lab/LabStage'
 import { lessonHasNarration } from './drHoloClips'
 import { labPortalImages } from './lab/labComposition'
-import { cannons, confetti, cfg, prefersReducedMotion, sounds } from './gameFeel/engine'
+import { cannons, clearFx, confetti, cfg, prefersReducedMotion, sounds } from './gameFeel/engine'
 import { growthCounts } from './gameFeel/points'
 import { END_TEXT } from './gameFeel/text'
 import { SubjectJourney } from './Journey'
@@ -98,9 +98,10 @@ export default function EndScreen({ gameData, questId, questTitle, results, gemP
     confetti(state === 'radiant' ? n * 2 : n)
     const wave = Math.ceil((state === 'radiant' ? n : n * 0.6) / 3)
     const t = window.setInterval(() => { if (!document.hidden) confetti(wave) }, 1400)
-    return () => window.clearInterval(t)
+    return () => { window.clearInterval(t); clearFx(false) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [go])
+  useEffect(() => () => clearFx(false), [])
 
   useEffect(() => {
     if (!hasSession || !questId) return

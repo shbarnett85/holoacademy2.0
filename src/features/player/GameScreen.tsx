@@ -33,7 +33,7 @@ import { initSound } from '../../shared/lib/sound'
 import { useNarration } from './useNarration'
 import NarrationHeader from './NarrationHeader'
 import HoloSpeechBubble from './HoloSpeechBubble'
-import { feelLevel, resetFeel, setFeelLevel, setReading, sounds, startFpsProbe } from './gameFeel/engine'
+import { clearFx, feelLevel, resetFeel, setFeelLevel, setReading, sounds, startFpsProbe } from './gameFeel/engine'
 import { BOOK_TEXT } from './gameFeel/text'
 import { pageMarks, pageNumberOf } from '../../shared/lib/bookPages'
 import { STORY_FONT_FAMILY, usesStoryFont } from '../../shared/lib/storyFont'
@@ -373,12 +373,16 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sceneId, engine.challengeResults, engine.inventory])
   useEffect(() => {
+    clearFx(true)
     live?.setScene(sceneId)
     advancingRef.current = false /* סצנה חדשה — מאפסים את נעילת המעבר-האוטומטי */
     setAdvancing(false)
     setContentVisible(true) /* סצנה חדשה מתחילה גלויה (לא באמצע fade של החלפת אתגר) */
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sceneId])
+  /* במעבר למסך הסיום או ביציאה מהשיעור (unmount) — ניקוי מיידי של כל הקונפטי והקריסטלים */
+  useEffect(() => { if (engine.finished) clearFx(false) }, [engine.finished])
+  useEffect(() => () => clearFx(false), [])
 
   /* רצף ההופעה המדורג — מופעל מ-revealTick (בסיום המעבר): panel → (אחרי PANEL_MAT_MS) → typing.
      ההקלדה מדווחת onDone → buttons. ביקור חוזר/reduced-motion → מיד buttons.
@@ -431,6 +435,8 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
   /* פונקציה רגילה (לא useCallback) כדי לתפוס את ה-engine העדכני בכל render — לא stale closure */
   function handleExit() {
     if (exitingRef.current) return
+    clearFx(false)
+    setFusionTier(null)
     let paused: Promise<void> = Promise.resolve()
     if (!completedRef.current) {
       completedRef.current = true
