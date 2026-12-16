@@ -12,6 +12,8 @@ import {
   scaleTileSwap,
   scaleWordSearch,
   scaleMemory,
+  isRectangularMemoryPairCount,
+  fitRectangularMemoryPairs,
   scaleMatchPairs,
   scaleWordCompletion,
   scaleSequenceOrder,
@@ -74,10 +76,20 @@ describe('עקרון המנעד הענק — קצוות רחוקים ומורג�
     for (const l of ALL_LEVELS) expect(scaleMatchPairs(l).maxMistakes).toBe(FAIL_BUDGET.matchPairsMistakes)
   })
 
-  it('memory: זוגות 2→14, פסילות קבועות (FAIL_BUDGET)', () => {
+  it('memory: זוגות 2→14, פסילות קבועות (FAIL_BUDGET), ותמיד יוצרים ריבוע או מלבן שלם ומאוזן', () => {
     expect(scaleMemory(1).pairCount).toBe(2)
     expect(scaleMemory(20).pairCount).toBe(14)
-    for (const l of ALL_LEVELS) expect(scaleMemory(l).maxMistakes).toBe(FAIL_BUDGET.memoryMistakes)
+    let prev = 0
+    for (const l of ALL_LEVELS) {
+      const m = scaleMemory(l)
+      expect(m.maxMistakes).toBe(FAIL_BUDGET.memoryMistakes)
+      expect(m.pairCount).toBeGreaterThanOrEqual(prev)
+      expect(isRectangularMemoryPairCount(m.pairCount)).toBe(true)
+      prev = m.pairCount
+    }
+    expect(fitRectangularMemoryPairs([1, 2, 3, 4, 5, 6, 7])).toHaveLength(6)
+    expect(fitRectangularMemoryPairs([1, 2, 3, 4, 5])).toHaveLength(4)
+    expect(fitRectangularMemoryPairs([1, 2, 3, 4, 5, 6, 7, 8])).toHaveLength(8)
   })
 
   it('wordCompletion: בנק 8→ללא, חללים 1→3', () => {

@@ -116,13 +116,22 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
     startFpsProbe()
   }, [effectsLevel])
   const [puzzleOpen, setPuzzleOpen] = useState(false)
-  const [fusion, setFusion] = useState(false)
-  const fusionFiredRef = useRef(engine.crystalsFull >= 3)
+  const [fusionTier, setFusionTier] = useState<null | 3 | 5>(null)
+  const fusion3FiredRef = useRef(engine.crystalsFull >= 3)
+  const fusion5FiredRef = useRef(engine.crystalsFull >= 5)
   const pendingAdvanceRef = useRef<null | (() => void)>(null)
-  const triggerFusion = useCallback(() => {
-    if (fusionFiredRef.current || prefersReducedMotion() || feelLevel() === 'gentle') return
-    fusionFiredRef.current = true
-    setFusion(true)
+  const triggerFusion = useCallback((tier: 3 | 5) => {
+    if (prefersReducedMotion() || feelLevel() === 'gentle') return
+    if (tier === 5) {
+      if (fusion5FiredRef.current) return
+      fusion3FiredRef.current = true
+      fusion5FiredRef.current = true
+      setFusionTier(5)
+      return
+    }
+    if (fusion3FiredRef.current) return
+    fusion3FiredRef.current = true
+    setFusionTier(3)
   }, [])
   /* גופן הסיפור: מרמת טקסט 8 ומעלה. נטען מראש, כדי שהעמוד הראשון לא יוצג לרגע בגופן אחר */
   const storyFont = usesStoryFont(gameData.readingScale)
@@ -562,13 +571,20 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
               setPuzzleOpen(false)
               engine.advance() /* מעבר סצנה */
             }
-            /* הגעה ל-3 קריסטלים מלאים: ממתינים לסיום אנימציית היתוך הקריסטלים לפני מעבר סצנה */
-            if ((fusion || (engine.crystalsFull >= 3 && !fusionFiredRef.current)) && !prefersReducedMotion() && feelLevel() !== 'gentle') {
+            /* הגעה ל-3 או 5 קריסטלים מלאים: ממתינים לסיום אנימציית ההישג לפני מעבר סצנה/סיום */
+            const pendingTier: null | 3 | 5 =
+              fusionTier ??
+              (engine.crystalsFull >= 5 && !fusion5FiredRef.current
+                ? 5
+                : engine.crystalsFull >= 3 && !fusion3FiredRef.current
+                  ? 3
+                  : null)
+            if (pendingTier && !prefersReducedMotion() && feelLevel() !== 'gentle') {
               pendingAdvanceRef.current = advanceNow
-              if (!fusion) triggerFusion()
+              if (!fusionTier) triggerFusion(pendingTier)
               window.setTimeout(() => {
                 const p = pendingAdvanceRef.current
-                if (p) { pendingAdvanceRef.current = null; setFusion(false); p() }
+                if (p) { pendingAdvanceRef.current = null; setFusionTier(null); p() }
               }, 5000)
             } else {
               advanceNow()
@@ -896,11 +912,13 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
           (SceneImageStage). בסיום כל אחד (onComplete) מתחיל הרצף המדורג (DigitalEntrance). */}
       {/* המעבר עבר אל תוך עמוד התמונה — ראו .holo-image-page */}
 
-      {/* היתוך קריסטלים — מופעל פעם אחת כשהקריסטל השלישי מתמלא לגמרי */}
-      {fusion && (
+      {/* אנימציית הישג קריסטלים — ב-3 קריסטלים מלאים (היתוך) וב-5 קריסטלים מלאים (הישג שיא) */}
+      {fusionTier && (
         <CrystalFusion
+          key={`fusion-${fusionTier}`}
+          count={fusionTier}
           onDone={() => {
-            setFusion(false)
+            setFusionTier(null)
             const pend = pendingAdvanceRef.current
             pendingAdvanceRef.current = null
             pend?.()
@@ -924,7 +942,7 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
         page={{ current: pageNumberOf(gameData.scenes, scene.id) ?? 0, total: gameData.scenes.length }}
         pageMarks={pageMarks(gameData.scenes, engine.visitedScenes, scene.id)}
         hudSlot={<>
-          <GemBar value={engine.gemValue} onThirdGem={triggerFusion} />
+          <GemBar value={engine.gemValue} onThirdGem={() => triggerFusion(3)} onFifthGem={() => triggerFusion(5)} />
           <ItemSlots inventory={engine.inventory} justCollected={engine.justCollected} onUseItem={engine.useItem} />
         </>}
       />

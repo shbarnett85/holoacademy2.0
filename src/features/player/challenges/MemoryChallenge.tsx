@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { sounds } from '../gameFeel/engine'
 import type { Puzzle } from '../useGameEngine'
-import { scaleMemory } from '../../../shared/lib/difficultyScaling'
+import { fitRectangularMemoryPairs, scaleMemory } from '../../../shared/lib/difficultyScaling'
 import { memoryGrid } from './memoryGrid'
 import { FailPips } from './failUi'
 import { triggerErrorFlash } from './errorFlash'
@@ -92,7 +92,7 @@ function fitFontSize(texts: string[], innerW: number, innerH: number, family: st
 
 /* משחק זיכרון — התאמת זוגות (מושג↔הגדרה). תקציב טעויות מוגבל = אתגר אמיתי */
 export default function MemoryChallenge({ puzzle, onResult, tel }: Props) {
-  const deck = useMemo(() => buildDeck(puzzle.pairs ?? []), [puzzle.pairs])
+  const deck = useMemo(() => buildDeck(fitRectangularMemoryPairs(puzzle.pairs ?? [])), [puzzle.pairs])
   /* תקציב הפסילות נקבע לפי רמת הקושי של אתגר הזיכרון (per_puzzle_level.memory) */
   const mistakeBudget = scaleMemory(puzzle.difficulty ?? 5).maxMistakes
 

@@ -175,13 +175,34 @@ export function scaleWordSearch(level: number): WordSearchScale {
   return { gridSize, wordCount, directions, timeSec, decoyBias, guidance }
 }
 
-/* ── זיכרון (ליניארי): 2 זוגות + 12 פסילות → 14 זוגות + פסילה 1 ── */
+/* ── זיכרון: רק כמויות זוגות שיוצרות ריבוע או מלבן שלם ומאוזן (יחס צלעות ≤ 2, בלי שורה חלקית) ──
+   2→2×2, 3→3×2, 4→4×2, 6→4×3, 8→4×4, 9→6×3, 10→5×4, 12→6×4, 14→7×4 */
+export const VALID_MEMORY_PAIR_COUNTS = [2, 3, 4, 6, 8, 9, 10, 12, 14] as const
+
+export function isRectangularMemoryPairCount(pairCount: number): boolean {
+  if (pairCount <= 1) return pairCount >= 0
+  const cards = pairCount * 2
+  let short = 1
+  for (let d = 1; d * d <= cards; d++) if (cards % d === 0) short = d
+  return (cards / short) / short <= 2
+}
+
+/* בשיעורים קיימים עם מספר זוגות שיוצר שורה חלקית (למשל 7→14 קלפים, 5→10 קלפים) —
+   מצמצמים בזוג אחד למלבן השלם הקרוב כדי שהלוח תמיד יהיה מלבן או ריבוע מלא */
+export function fitRectangularMemoryPairs<T>(pairs: readonly T[]): T[] {
+  let n = pairs.length
+  while (n > 2 && !isRectangularMemoryPairCount(n)) n--
+  return n === pairs.length ? [...pairs] : pairs.slice(0, n)
+}
+
 export function scaleMemory(level: number): { pairCount: number; maxMistakes: number; guidance: string } {
   const l = clampLevel(level)
-  const raw = Math.round(lerp20(l, 2, 14)) /* 2 → 14 — הרמה משנה רק את מספר הזוגות */
-  /* הרשת חייבת ליצור מלבן שלם (עמודות ≤ 7): 11 זוגות (22 קלפים) ו-13 (26) הם היחידים
-     שאין להם מחלק מאוזן — מצמידים אותם למספר הזוגי הקרוב מעלה */
-  const pairCount = raw === 11 ? 12 : raw === 13 ? 14 : raw
+  const target = lerp20(l, 2, 14) /* 2 → 14 — הרמה משנה רק את מספר הזוגות */
+  /* הצמדה לערך הקרוב ביותר שיוצר ריבוע או מלבן שלם ומאוזן */
+  let pairCount: number = VALID_MEMORY_PAIR_COUNTS[0]
+  for (const cand of VALID_MEMORY_PAIR_COUNTS) {
+    if (Math.abs(cand - target) < Math.abs(pairCount - target)) pairCount = cand
+  }
   const maxMistakes = FAIL_BUDGET.memoryMistakes /* פסילות קבועות */
   const guidance =
     l <= 6
