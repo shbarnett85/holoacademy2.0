@@ -9,6 +9,7 @@ import { gemTier } from '../../shared/lib/gemTier'
 import { labMoodsOf } from '../../shared/lib/holoMoods'
 import { usesStoryFont } from '../../shared/lib/storyFont'
 import LabStage from './lab/LabStage'
+import { lessonHasNarration } from './drHoloClips'
 import { labPortalImages } from './lab/labComposition'
 import { cannons, confetti, cfg, prefersReducedMotion, sounds } from './gameFeel/engine'
 import { growthCounts } from './gameFeel/points'
@@ -64,6 +65,7 @@ export default function EndScreen({ gameData, questId, questTitle, results, gemP
   const portalSrc = labPortalImages(gameData.scenes, gameData.entrySceneId).opening
   const radiant = state === 'radiant'
   const moods = labMoodsOf(gameData.holoMoods)
+  const hasNarration = useMemo(() => lessonHasNarration(gameData), [gameData])
   /* go: הבמה מוכנה (LabStage: onSettled), ורק עכשיו הכיסוי הלבן מתחיל לרדת, המצלמה נסוגה, נשמעת התרועה, נורה הקונפטי
      והחלון והגבישים קופצים. עד אז הכול נבנה מתחת לכיסוי אטום, כך שהעבודה הכבדה של ההחלפה לא נראית כקרטוע.
      בתנועה מופחתת אין כיסוי ואין תנועה, ולכן מתחילים מיד */
@@ -173,7 +175,7 @@ export default function EndScreen({ gameData, questId, questTitle, results, gemP
       `}</style>
       <div className="holo-summary-whiteout" aria-hidden />
       <div style={{ position: 'fixed', inset: 0 }}>
-        <LabStage hold={!go} onSettled={() => setGo(true)} state={closed ? 'closed' : 'open'} portalSrc={portalSrc} mood={closed ? moods.closed : moods.open} human={radiant} onPortalClick={closed ? onHome : onPlayAgain} portalLabel={closed ? END_TEXT.back : END_TEXT.playAgain} />
+        <LabStage hold={!go} onSettled={() => setGo(true)} state={closed ? 'closed' : 'open'} portalSrc={portalSrc} mood={closed ? moods.closed : moods.open} allowTalking={hasNarration} human={radiant} onPortalClick={closed ? onHome : onPlayAgain} portalLabel={closed ? END_TEXT.back : END_TEXT.playAgain} />
       </div>
 
       {/* חלון לבן צף מעל המעבדה (קו דיו, פינות עגולות וצל), מורחב לכיוון מרכז המסך לטובת קריאות טקסט הסיכום */}

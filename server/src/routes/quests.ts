@@ -6,6 +6,7 @@ import { assertCanCreate, assertCanShareCopy, billingEnforced } from '../lib/bil
 import {
   buildQuestPrompt,
   buildRetryMessage,
+  buildStoryAlignmentRetryMessage,
   buildStructureRetryMessage,
   requiredKeyCount,
   resolveDifficultyLevels,
@@ -43,6 +44,7 @@ import { applyLabPolicy, extractJson, validateGameData, restoreGameDataSchema, r
 import { callClaude, callHaiku, generationModel } from '../lib/claudeCalls.js'
 import { runInputSafetyCheck, runOutputSafetyCheck, logContentSafety, SAFETY_BLOCK_MESSAGE, SAFETY_TECH_MESSAGE } from '../lib/contentSafety.js'
 import { refineGameData, factCheckInBackground, type FactCheckMeta } from '../lib/factCheck.js'
+import { checkStoryTopicAlignment } from '../lib/storyAlignment.js'
 import { rephraseForAddress } from '../lib/questVariants.js'
 import { prepareVariant, type VariantResult } from '../lib/variantShare.js'
 import { bucketClassProfiles } from '../lib/variantBuckets.js'
@@ -1463,6 +1465,46 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
         warnings = [...warnings, ...softWarnings(first)]
       } else {
         throw new AppError(502, second.fatal ?? 'יצירת הקווסט נכשלה לאחר ניסיון תיקון')
+      }
+    }
+
+    /* בדיקת התאמת עלילת ההרפתקה לנושא השיעור (למשל מניעת שיעור על הקואליציה בכנסת עם עלילת בחירות לעירייה).
+       זיהוי אי-התאמה → retry ממוקד אחד לשכתוב הסיפור בזירה הנכונה תוך שמירת המבנה והחידות. */
+    if (gameData && params.questType !== 'tour') {
+      const tAlign = Date.now()
+      const align = await checkStoryTopicAlignment(gameData, {
+        title: gparams.title,
+        subjectName: gparams.subjectName,
+        curriculum: gparams.curriculum,
+      })
+      if (align.ok && !align.aligned) {
+        retryCount++
+        warn(`[gen] אי-התאמה בין עלילת ההרפתקה לנושא השיעור (${secs(tAlign)}ש׳): ${align.reason} → retry ממוקד`)
+        try {
+          const tAlignRetry = Date.now()
+          const alignedText = await genModelCall([
+            { role: 'user', content: prompt },
+            { role: 'assistant', content: JSON.stringify(gameData) },
+            { role: 'user', content: buildStoryAlignmentRetryMessage(align.reason ?? '', align.suggestedSetting, expectedKeys) },
+          ], genSystem)
+          info(`[gen] retry-alignment (${engineFor('generation')}): ${secs(tAlignRetry)} שניות`)
+          const alignedRaw = extractJson(alignedText)
+          await recoverMissingQuestions(alignedRaw, warnings)
+          const alignedCheck = fullValidate(alignedRaw)
+          if (alignedCheck.data) {
+            gameData = alignedCheck.data
+            hubInfo = alignedCheck.hub
+            if (alignedCheck.consistencyErrors?.length) {
+              warnings = [...warnings, ...alignedCheck.consistencyErrors.map((e) => `⚠ בדיקת תשובות: ${e}`)]
+            }
+          } else {
+            warn(`[gen] retry-alignment נכשל בולידציה (${alignedCheck.fatal ?? 'מבנה'}) — נשמרת הגרסה הקודמת עם אזהרה`)
+            warnings.push(`⚠ התאמת עלילה לנושא: ${align.reason} — כדאי לעבור על העלילה בעורך`)
+          }
+        } catch (err) {
+          warn('[gen] retry-alignment נכשל — נשמרת הגרסה הקודמת עם אזהרה:', err instanceof Error ? err.message : err)
+          warnings.push(`⚠ התאמת עלילה לנושא: ${align.reason} — כדאי לעבור על העלילה בעורך`)
+        }
       }
     }
     } /* ── סוף הנתיב הסדרתי ── */

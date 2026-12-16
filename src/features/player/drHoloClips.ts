@@ -31,30 +31,51 @@ export type HoloAnimation =
   | 'thinking' | 'happy' | 'celebrating' | 'amused' | 'surprised'
   | 'sad' | 'worried' | 'scared' | 'troubled' | 'confused' | 'startled'
 
-/* איזו אנימציה לכל מצב רוח. מצב רוח בלי אנימציה משלו משתמש ב"ברוכים הבאים". אנימציה חדשה למצב רוח = שורה כאן */
+/* אנימציות דיבור (פה נע) — מותרות אך ורק בשיעור עם קריינות; ללא קריינות מוחלפות ב-idle (פה סגור) */
+export const TALKING_ANIMATIONS: ReadonlySet<HoloAnimation> = new Set<HoloAnimation>(['welcome'])
+
+/* האם השיעור כולל קריינות מוקלטת (TTS) — לפחות סצנה או סיום אחד עם audioUrl */
+export function lessonHasNarration(gameData?: {
+  scenes?: readonly { audioUrl?: string }[]
+  endingGood?: { audioUrl?: string }
+  endingBad?: { audioUrl?: string }
+}): boolean {
+  if (!gameData) return false
+  return Boolean(
+    gameData.scenes?.some((s) => Boolean(s.audioUrl))
+    || gameData.endingGood?.audioUrl
+    || gameData.endingBad?.audioUrl,
+  )
+}
+
+/* איזו אנימציה לכל מצב רוח. מצב רוח בלי אנימציה משלו משתמש ב"ברוכים הבאים" רק כשמותר דיבור (שיעור עם קריינות), ואחרת ב-idle */
 const ANIMATION_OF: Partial<Record<HoloMood, HoloAnimation>> = {
   scared: 'scared', angry: 'troubled', sad: 'sad',
   thinking: 'thinking', happy: 'happy', celebrating: 'celebrating', amused: 'amused', surprised: 'surprised',
 }
-/* animation: אנימציה שהמסך ביקש במפורש; גוברת על מצב הרוח */
-const animationOf = (mood: HoloMood, animation?: HoloAnimation): HoloAnimation => animation ?? ANIMATION_OF[mood] ?? 'welcome'
-
-export function holoClipFor(mood: HoloMood, animation?: HoloAnimation): string {
-  return `/dr-holo/v2/${animationOf(mood, animation)}.mp4`
+/* animation: אנימציה שהמסך ביקש במפורש; גוברת על מצב הרוח (חוץ מאנימציות דיבור כשהשיעור ללא קריינות) */
+export function resolveHoloAnimation(mood: HoloMood, animation?: HoloAnimation, allowTalking = false): HoloAnimation {
+  const chosen = animation ?? ANIMATION_OF[mood] ?? (allowTalking ? 'welcome' : 'idle')
+  if (!allowTalking && TALKING_ANIMATIONS.has(chosen)) return 'idle'
+  return chosen
 }
 
-export function holoStillFor(mood: HoloMood, animation?: HoloAnimation): string {
-  return `/dr-holo/v2/${animationOf(mood, animation)}.webp`
+export function holoClipFor(mood: HoloMood, animation?: HoloAnimation, allowTalking = false): string {
+  return `/dr-holo/v2/${resolveHoloAnimation(mood, animation, allowTalking)}.mp4`
+}
+
+export function holoStillFor(mood: HoloMood, animation?: HoloAnimation, allowTalking = false): string {
+  return `/dr-holo/v2/${resolveHoloAnimation(mood, animation, allowTalking)}.webp`
 }
 
 /* מסך הסיכום מתחיל להיטען כשמתחיל האתגר האחרון, כדי שיהיה מוכן כשהוא מופיע: הרקעים של שני מצבי הסיפור (תמונה, וידאו כשמותר לזוז)
    ונכסי ד"ר הולו של שני המצבים */
-export function preloadSummary(moods: readonly HoloMood[], stages: readonly { src: string; video?: string }[]): void {
+export function preloadSummary(moods: readonly HoloMood[], stages: readonly { src: string; video?: string }[], allowTalking = false): void {
   if (typeof document === 'undefined') return
-  for (const m of moods) new Image().src = holoStillFor(m)
+  for (const m of moods) new Image().src = holoStillFor(m, undefined, allowTalking)
   for (const st of stages) new Image().src = st.src
   if (prefersReducedMotion() || feelLevel() === 'gentle') return
-  const videos = [...stages.flatMap((st) => (st.video ? [st.video] : [])), ...moods.map((m) => holoClipFor(m))]
+  const videos = [...stages.flatMap((st) => (st.video ? [st.video] : [])), ...moods.map((m) => holoClipFor(m, undefined, allowTalking))]
   for (const src of new Set(videos)) {
     if (document.querySelector(`video[data-holo-preload="${src}"]`)) continue
     const el = document.createElement('video')

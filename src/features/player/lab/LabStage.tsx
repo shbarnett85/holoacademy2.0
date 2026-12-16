@@ -237,7 +237,7 @@ function PortalImage({ src }: { src: string }) {
   )
 }
 
-export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAnimation, human = false, leaving, onDiveEnd, onRevealEnd, onPortalClick, onPortalPrev, onPortalNext, onPortalHover, onRingNavHover, portalLit, portalLabel, focalY, hold = false, onSettled, holoBuild = true, emerge = false }: {
+export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAnimation, allowTalking = false, human = false, leaving, onDiveEnd, onRevealEnd, onPortalClick, onPortalPrev, onPortalNext, onPortalHover, onRingNavHover, portalLit, portalLabel, focalY, hold = false, onSettled, holoBuild = true, emerge = false }: {
   state: 'opening' | 'closed' | 'open'
   portalSrc?: string
   /* כשהתמונה שבפורטל מתחלפת: 1 קדימה, -1 אחורה (כיוון קו האור של המעבר) */
@@ -245,6 +245,8 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
   mood: HoloMood
   /* אנימציה מסוימת של ד"ר הולו במקום זו של מצב הרוח */
   holoAnimation?: HoloAnimation
+  /* אנימציות דיבור של ד"ר הולו מותרות רק בשיעור עם קריינות */
+  allowTalking?: boolean
   human?: boolean
   /* יציאה מהפתיחה: dive = צלילה לפורטל, reveal = דהייה אל הסצנה הראשונה */
   leaving?: 'dive' | 'reveal'
@@ -489,7 +491,7 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
           </div>
           <div className="lab-holo" data-lab-holo style={{ left: comp.holo.centerX - holoWidth / 2, top: comp.holo.top }}>
             {/* בדסקטופ האנימציה מתנגנת גם מעל רקע וידאו; במובייל אופקי משתמשים בתמונת WebP חדה כדי שהכניסה לפורטל תרוץ חלק ב-60fps */}
-            <DrHoloHologram mood={mood} animation={holoAnimation} build={holoBuild && !hold} video={!mobileLite} human={human} height={`${comp.holo.height}px`} />
+            <DrHoloHologram mood={mood} animation={holoAnimation} allowTalking={allowTalking} build={holoBuild && !hold} video={!mobileLite} human={human} height={`${comp.holo.height}px`} />
           </div>
           </div>
         </div>

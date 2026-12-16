@@ -88,10 +88,12 @@ const CSS = `
 }
 `
 
-export default function DrHoloHologram({ mood, animation, build = false, height, className = '', video = false, still = false, human = false }: {
+export default function DrHoloHologram({ mood, animation, allowTalking = false, build = false, height, className = '', video = false, still = false, human = false }: {
   mood?: HoloMood
   /* אנימציה מסוימת במקום זו של מצב הרוח (למשל idle, כשהוא ממתין ולא מדבר) */
   animation?: HoloAnimation
+  /* אנימציות דיבור (פה נע) מותרות רק בשיעור עם קריינות */
+  allowTalking?: boolean
   build?: boolean
   /* גובה הדמות (CSS). בלי ערך: ממלאה את גובה ההורה */
   height?: string
@@ -120,14 +122,14 @@ export default function DrHoloHologram({ mood, animation, build = false, height,
 
   const animateBuild = build && !built && !mobileLite && feel.level !== 'gentle' && !feel.reduced
   /* armed: עוצמת הכיתה נקבעת ב-effect של ההורה, ובמעבר ראשון עוד לא ידועה. לא טוענים וידאו לפני שיודעים */
-  const clip = armed && probeDone && video && !still && !mobileLite && !clipFailed && feel.level !== 'gentle' && !feel.reduced ? holoClipFor(current, animation) : null
+  const clip = armed && probeDone && video && !still && !mobileLite && !clipFailed && feel.level !== 'gentle' && !feel.reduced ? holoClipFor(current, animation, allowTalking) : null
   const fallbackFloat = armed && probeDone && video && !clip && !mobileLite && !feel.reduced
   const humanOn = human && (feel.reduced || mobileLite || (armed && !animateBuild))
   const live = !feel.reading && !feel.reduced && !animateBuild && !mobileLite
   const effects = !feel.reduced && !animateBuild && !mobileLite && feel.level !== 'gentle' && !imageFailed
   const glitch = effects && !humanOn
   const showingVideo = !!clip && playingClip === clip
-  const stillSrc = holoStillFor(current, animation)
+  const stillSrc = holoStillFor(current, animation, allowTalking)
 
   /* בפריים הבא: ה-effect של ההורה (שמתחיל את המדידה) רץ אחרי זה של הילד */
   useEffect(() => {

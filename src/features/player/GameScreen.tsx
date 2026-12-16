@@ -13,7 +13,7 @@ import LoadingQuest from './LoadingQuest'
 import SceneImageStage from './SceneImageStage'
 import WormholeTransition from './WormholeTransition'
 import EndScreen from './EndScreen'
-import { holoStillFor, preloadSummary } from './drHoloClips'
+import { holoStillFor, lessonHasNarration, preloadSummary } from './drHoloClips'
 import LabStage from './lab/LabStage'
 import ResumeCover from './lab/ResumeCover'
 import { useScreenSwap } from './lab/useScreenSwap'
@@ -293,7 +293,8 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
     return () => window.clearTimeout(t)
   }, [labExit])
   /* נכסי ההולוגרמה: טעינה מראש, כדי שהחלפת הבעה לא תהבהב */
-  useEffect(() => { for (const m of [labMoods.opening, labMoods.closed, labMoods.open]) new Image().src = holoStillFor(m) }, [labMoods])
+  const hasNarration = useMemo(() => lessonHasNarration(gameData), [gameData])
+  useEffect(() => { for (const m of [labMoods.opening, labMoods.closed, labMoods.open]) new Image().src = holoStillFor(m, undefined, hasNarration) }, [labMoods, hasNarration])
 
 
   /* transitioning=true כל עוד מעבר (סריקה/חור-תולעת) פעיל. בזמן הזה הסצנה החדשה כבר הוחלפה במנוע, ופאנל הטקסט מוסתר.
@@ -343,7 +344,7 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
   useEffect(() => () => setReading(false), [])
   /* האתגר האחרון התחיל: מסך הסיכום קרוב, ומתחילים לטעון את הרקעים ואת ד"ר הולו שלו */
   const lastChallengeOpen = puzzleOpen && !!scene.puzzle && [...gameData.scenes].reverse().find((s) => s.puzzle)?.id === scene.id
-  useEffect(() => { if (lastChallengeOpen) { preloadSummary([labMoods.closed, labMoods.open], [stageFor('closed'), stageFor('open')]) } }, [lastChallengeOpen, labMoods])
+  useEffect(() => { if (lastChallengeOpen) { preloadSummary([labMoods.closed, labMoods.open], [stageFor('closed'), stageFor('open')], hasNarration) } }, [lastChallengeOpen, labMoods, hasNarration])
 
   /* פתיחת שער: מפתח מסתובב, שער נפתח, וצליל */
   useEffect(() => { if (engine.unlockBubble) sounds.gate() }, [engine.unlockBubble])
@@ -821,6 +822,7 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
               state="opening"
               portalSrc={labPortalImages(gameData.scenes, gameData.entrySceneId).opening}
               mood={labMoods.opening}
+              allowTalking={hasNarration}
               holoBuild={!instantStart}
               leaving={labExit ?? undefined}
               onDiveEnd={() => setLabExit('reveal')}
