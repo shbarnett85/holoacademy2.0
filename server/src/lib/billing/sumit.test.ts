@@ -98,6 +98,8 @@ describe('sumit — טוקן חתום, יצירת דף תשלום, אימות ו
       amount: 39,
       documentNumber: '1001',
       recurringItemId: '777',
+      externalIdentifier: null,
+      customerExternalIdentifier: null,
     })
   })
 

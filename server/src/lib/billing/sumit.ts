@@ -118,6 +118,7 @@ async function sumitPost<T>(path: string, body: Record<string, unknown>): Promis
   const res = await fetch(`${cfg.baseUrl}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(15_000),
     body: JSON.stringify({
       Credentials: { CompanyID: cfg.companyId, APIKey: cfg.apiKey },
       ...body,
@@ -190,9 +191,11 @@ export interface VerifiedSumitPayment {
   amount: number
   documentNumber: string | null
   recurringItemId: string | null
+  externalIdentifier: string | null
+  customerExternalIdentifier: string | null
 }
 
-/* אימות תשלום שרת-לשרת מול סאמיט (חוסם זיוף של פרמטרי Redirect/IPN) */
+/* אימות תשלום שרת-לשרת מול סאמיט (חוסם זיוף של פרמטרי Redirect/IPN ושיוך תשלום בין חשבונות) */
 export async function getSumitPayment(paymentId: string): Promise<VerifiedSumitPayment> {
   const numId = Number(paymentId)
   const data = await sumitPost<{
@@ -203,6 +206,8 @@ export async function getSumitPayment(paymentId: string): Promise<VerifiedSumitP
       CustomerID?: number | string
       DocumentNumber?: number | string
       RecurringCustomerItemID?: number | string
+      ExternalIdentifier?: string | null
+      Customer?: { ExternalIdentifier?: string | null } | null
     }
   }>('/billing/payments/get/', {
     PaymentID: Number.isFinite(numId) ? numId : paymentId,
@@ -215,6 +220,11 @@ export async function getSumitPayment(paymentId: string): Promise<VerifiedSumitP
     amount: typeof p?.Amount === 'number' ? p.Amount : 0,
     documentNumber: p?.DocumentNumber != null ? String(p.DocumentNumber) : null,
     recurringItemId: p?.RecurringCustomerItemID != null ? String(p.RecurringCustomerItemID) : null,
+    externalIdentifier: typeof p?.ExternalIdentifier === 'string' && p.ExternalIdentifier.trim() ? p.ExternalIdentifier.trim() : null,
+    customerExternalIdentifier:
+      typeof p?.Customer?.ExternalIdentifier === 'string' && p.Customer.ExternalIdentifier.trim()
+        ? p.Customer.ExternalIdentifier.trim()
+        : null,
   }
 }
 

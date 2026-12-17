@@ -125,7 +125,7 @@ export const BILLING_TEXT = {
   paymentsSoon: 'התשלום באתר עוד לא נפתח. נעדכן כאן כשאפשר יהיה לבחור מנוי.',
   refundYearly: (r: YearlyRefund): string =>
     r.refund > 0
-      ? `שילמתם ${money(r.paid)} לשנה. ${r.months === 1 ? 'עבר חודש אחד' : `עברו ${r.months} חודשים`} (גם חלק מחודש נחשב חודש), שמחושבים לפי המחיר החודשי (${money(r.charged)}), ולכן ההחזר הוא ${money(r.refund)}. המנוי יסתיים מיד.`
+      ? `שילמתם ${money(r.paid)} לשנה. ${r.months === 1 ? 'עבר חודש אחד' : `עברו ${r.months} חודשים`} (גם חלק מחודש נחשב חודש), שמחושבים לפי המחיר החודשי (${money(r.charged)}), ולכן בקשת ההחזר בסך ${money(r.refund)} תירשם ותבוצע לחשבון התשלום תוך עד 5 ימי עסקים יחד עם מסמך זיכוי למייל. המנוי יסתיים מיד.`
       : `שילמתם ${money(r.paid)} לשנה. עברו ${r.months} חודשים (גם חלק מחודש נחשב חודש), שמחושבים לפי המחיר החודשי (${money(r.charged)}), ולכן אין החזר. המנוי יסתיים מיד.`,
   refundMonthly: (dateText: string): string => `במנוי חודשי אין החזר. המנוי יישאר בתוקף עד ${dateText}, ולא יחודש.`,
   canceledMonthly: (dateText: string): string => `המנוי בוטל ולא יחודש. הוא בתוקף עד ${dateText}.`,

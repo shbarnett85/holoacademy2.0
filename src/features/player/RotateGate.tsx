@@ -16,7 +16,13 @@ const canFullscreen = () =>
   !!document.documentElement.requestFullscreen &&
   !document.fullscreenElement
 
-export default function RotateGate() {
+/* שער הסיבוב מוצג כהמלצה חוסמת-ניתנת-לדילוג אך ורק בנגן השיעור (/play/:questId).
+   עמוד הבית, הרשמה, סליקה, הצטרפות ומסמכים משפטיים נשארים פתוחים תמיד במובייל אנכי. */
+export function isLandscapePreferredRoute(pathname: string): boolean {
+  return pathname.startsWith('/play/')
+}
+
+export default function RotateGate({ onDismiss }: { onDismiss?: () => void }) {
   const [fsAsked, setFsAsked] = useState(false)
 
   async function goFullscreen() {
@@ -102,22 +108,39 @@ export default function RotateGate() {
           margin: '.7rem 0 0', fontSize: 'clamp(.92rem, 3.8vw, 1.05rem)', fontWeight: 500,
           color: 'var(--color-ink)', lineHeight: 1.6, maxWidth: '22rem',
         }}>
-          האתר והשיעורים בנויים למסך רחב — סובבו את המכשיר לרוחב כדי לראות את HoloAcademy במלואו.
+          השיעורים בנויים לחוויה הטובה ביותר במסך רחב — מומלץ לסובב את המכשיר לרוחב.
         </p>
       </div>
 
-      {canFullscreen() && !fsAsked && (
-        <button
-          className="holo-button"
-          onClick={goFullscreen}
-          style={{
-            minHeight: 44, padding: '.7rem 1.4rem',
-            fontFamily: 'var(--font-display)', fontSize: '.95rem', fontWeight: 700,
-          }}
-        >
-          ⛶ מסך מלא
-        </button>
-      )}
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+        {canFullscreen() && !fsAsked && (
+          <button
+            type="button"
+            className="holo-button"
+            onClick={goFullscreen}
+            style={{
+              minHeight: 44, padding: '.7rem 1.4rem',
+              fontFamily: 'var(--font-display)', fontSize: '.95rem', fontWeight: 700,
+            }}
+          >
+            ⛶ מסך מלא
+          </button>
+        )}
+        {onDismiss && (
+          <button
+            type="button"
+            onClick={onDismiss}
+            style={{
+              minHeight: 44, padding: '.55rem 1.1rem',
+              background: 'transparent', border: 'none', cursor: 'pointer',
+              color: 'var(--color-muted)', textDecoration: 'underline',
+              fontFamily: 'var(--font-body)', fontSize: '.92rem', fontWeight: 600,
+            }}
+          >
+            המשיכו במצב אנכי בכל זאת
+          </button>
+        )}
+      </div>
     </div>
   )
 }

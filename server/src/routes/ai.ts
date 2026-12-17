@@ -12,6 +12,7 @@ import { warn } from '../lib/log.js'
 import { requireCreator } from '../lib/creatorAccess.js'
 import { rateLimitByUser } from '../middleware/rateLimit.js'
 import { chargePaid } from '../lib/paidBudget.js'
+import { assertCanCreate } from '../lib/billing/subscriptions.js'
 import { LESSON_TITLE_MAX, LESSON_CONTENT_MAX, TITLE_TOO_LONG, CONTENT_TOO_LONG } from '../../../src/shared/lib/lessonLimits.js'
 import { levelToGradeLabel } from '../../../src/shared/lib/difficultyCalibration.js'
 import { clampLevel, narrativeStyleSpec } from '../../../src/shared/lib/difficultyScaling.js'
@@ -77,6 +78,7 @@ aiRouter.post('/enhance-content', requireCreator, rateLimitByUser('enhance-conte
   try {
     const parsed = enhanceSchema.safeParse(req.body)
     if (!parsed.success) throw badRequest(parsed.error)
+    await assertCanCreate(req)
     const prompt = buildEnhancePrompt(parsed.data)
     await chargePaid(req, 'enhance')
 
@@ -120,6 +122,7 @@ aiRouter.post('/extract-objectives', requireStaff, rateLimitByUser('extract-obje
     if (!parsed.success) throw badRequest(parsed.error)
     const { title, curriculum } = parsed.data
     if (!title?.trim() && !curriculum.trim()) throw new AppError(400, 'נדרש נושא או תוכן לימוד')
+    await assertCanCreate(req)
     await chargePaid(req, 'objectives')
 
     const instruction = `אתה יועץ פדגוגי. חלץ מהנושא ותוכן הלימוד הבאים 3-5 יעדי למידה מדידים.
@@ -182,6 +185,7 @@ aiRouter.post('/extract-source', requireCreator, rateLimitByUser('extract-source
     const parsed = extractSourceSchema.safeParse(req.body)
     if (!parsed.success) throw new AppError(400, parsed.error.issues[0]?.message ?? 'קובץ לא תקין')
     const { mimeType, dataBase64, writingLevel } = parsed.data
+    await assertCanCreate(req)
     await chargePaid(req, 'enhance')
 
     const cleanBase64 = dataBase64.replace(/^data:[^;]+;base64,/, '').trim()

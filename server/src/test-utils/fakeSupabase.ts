@@ -49,17 +49,17 @@ class Query implements PromiseLike<Result> {
 
   private run(): Result {
     const rows = (this.db.tables[this.table] ??= [])
-    const fail = (message: string): Result => ({ data: null, error: { message } })
+    const fail = (message: string, code?: string): Result => ({ data: null, error: code ? { message, code } : { message } })
     let out: Row[]
     if (this.op === 'insert') {
       const bad = this.missing(Object.keys(this.payload!))
-      if (bad) return fail(`column ${this.table}.${bad} does not exist`)
+      if (bad) return fail(`column ${this.table}.${bad} does not exist`, '42703')
       const row: Row = { id: randomUUID(), created_at: new Date().toISOString(), ...(this.table === 'users' && !this.db.missingColumns.has('users.is_active') ? { is_active: true } : {}), ...this.payload }
       rows.push(row)
       out = [row]
     } else if (this.op === 'update') {
       const bad = this.missing(Object.keys(this.payload!))
-      if (bad) return fail(`column ${this.table}.${bad} does not exist`)
+      if (bad) return fail(`column ${this.table}.${bad} does not exist`, '42703')
       out = rows.filter((r) => this.filters.every((f) => f(r)))
       for (const r of out) Object.assign(r, this.payload)
     } else if (this.op === 'delete') {
@@ -68,7 +68,7 @@ class Query implements PromiseLike<Result> {
     } else {
       const names = this.cols.split(',').map((c) => c.trim()).filter((c) => c && c !== '*')
       const bad = this.missing(names)
-      if (bad) return fail(`column ${this.table}.${bad} does not exist`)
+      if (bad) return fail(`column ${this.table}.${bad} does not exist`, '42703')
       out = rows.filter((r) => this.filters.every((f) => f(r))).slice(0, this.max)
       if (names.length) out = out.map((r) => Object.fromEntries(names.map((n) => [n, r[n]])))
     }

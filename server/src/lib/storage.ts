@@ -74,13 +74,46 @@ export async function getExistingImageUrl(folder: string, publicId: string): Pro
   }
 }
 
+const MAX_DOWNLOAD_BYTES = 15 * 1024 * 1024
+
+/* אימות קשיח למניעת SSRF: מתירים הורדת תמונה מהשרת אך ורק מ-HTTPS מדומיין ה-Storage של Supabase או Cloudinary */
+export function isAllowedImageUrl(raw: string): boolean {
+  if (!raw || typeof raw !== 'string') return false
+  let parsed: URL
+  try {
+    parsed = new URL(raw)
+  } catch {
+    return false
+  }
+  if (parsed.protocol !== 'https:') return false
+  const host = parsed.hostname.toLowerCase()
+  if (host === 'res.cloudinary.com') return true
+  const supaRaw = process.env.SUPABASE_URL?.trim()
+  if (supaRaw) {
+    try {
+      if (host === new URL(supaRaw).hostname.toLowerCase()) return true
+    } catch { /* ignore */ }
+  }
+  return false
+}
+
+/* אימות URL של תמונה שנשמר דרך restore (מותר גם נתיב יחסי בטוח של נכסי השרת כמו /lab/...) */
+export function isSafeStoredImageUrl(raw: string): boolean {
+  if (!raw || typeof raw !== 'string') return false
+  if (raw.startsWith('/') && !raw.startsWith('//') && !raw.includes('..')) return true
+  return isAllowedImageUrl(raw)
+}
+
 /* הורדת תמונה מ-URL ל-base64 + mimeType (לרפרנס דמות או עריכת תמונה בעברית) */
 export async function downloadImageAsBase64(url: string): Promise<{ data: string; mimeType: string } | null> {
+  if (!isAllowedImageUrl(url)) return null
   try {
-    const res = await fetch(url)
+    const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) })
     if (!res.ok) return null
-    const mimeType = (res.headers.get('content-type') || 'image/png').split(';')[0].trim()
+    const mimeType = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
+    if (!mimeType.startsWith('image/')) return null
     const buf = Buffer.from(await res.arrayBuffer())
+    if (buf.length === 0 || buf.length > MAX_DOWNLOAD_BYTES) return null
     return { data: buf.toString('base64'), mimeType }
   } catch {
     return null

@@ -394,8 +394,7 @@ function Studio() {
             <div style={{ marginBottom: 14 }}>
               <label style={fieldLabel}>נושא השיעור</label>
               <Tooltip text={TT.title} block>
-                {/* שינוי הנושא מנקה את תוכן הלימוד — כדי שתוכן (מועשר) על נושא ישן לא יישאר ויבלבל */}
-                <input className="cf-in" style={inputBase} maxLength={LESSON_TITLE_MAX} value={s.title} onChange={(e) => s.set({ title: e.target.value, curriculum: '', focusedMisconceptionId: null, focusedNote: null })} placeholder="למשל: מסע אל מערכת השמש" />
+                <input className="cf-in" style={inputBase} maxLength={LESSON_TITLE_MAX} value={s.title} onChange={(e) => s.set({ title: e.target.value })} placeholder="למשל: מסע אל מערכת השמש" />
               </Tooltip>
             </div>
 

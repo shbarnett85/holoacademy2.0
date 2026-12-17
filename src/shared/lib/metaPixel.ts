@@ -1,7 +1,11 @@
-/* Meta Pixel (פייסבוק ואינסטגרם) — טעינה עצלה, מאובטחת ונטולת PII.
+/* Meta Pixel (פייסבוק ואינסטגרם) — טעינה עצלה, מאובטחת, נטולת PII וכפופה להסכמת עוגיות (Opt-in).
    - מופעל רק אם הוגדר מזהה פיקסל תקין (ספרות בלבד) ב-VITE_META_PIXEL_ID או ב-META_PIXEL_ID בשרת (/api/config/public).
-   - חסום במכוון במסכי תלמידים (/class, /join, /student) לשמירה על פרטיות תלמידים בבתי ספר.
+   - חסום באופן מוחלט במסכי תלמידים ובנגן השיעור (/class, /join, /student, /play) וכן בכל דפדפן שבו פעיל סשן תלמיד או חדר חי.
+   - לא נטען ולא יורה שום בקשה אל connect.facebook.net לפני הסכמה מפורשת (Opt-in) של מבוגר/מורה.
    - best-effort מוחלט: חוסם פרסומות, אופליין או חוסר הגדרה לעולם לא זורקים שגיאה ולא מפריעים לחוויה. */
+
+import { getStudentToken } from './studentSession'
+import { getLiveRoomSession } from './liveRoomSession'
 
 export type MetaStandardEvent =
   | 'PageView'
@@ -10,6 +14,8 @@ export type MetaStandardEvent =
   | 'InitiateCheckout'
   | 'Subscribe'
   | 'Purchase'
+
+export type MarketingConsent = 'granted' | 'denied'
 
 type FbqFn = ((...args: unknown[]) => void) & {
   callMethod?: (...args: unknown[]) => void
@@ -27,7 +33,11 @@ declare global {
 }
 
 const PIXEL_ID_RE = /^\d{5,25}$/
-const STUDENT_PREFIXES = ['/class', '/join', '/student']
+const STUDENT_PREFIXES = ['/class', '/join', '/student', '/play']
+const CONSENT_KEY = 'holo_marketing_consent'
+const GUEST_STUDENT_FLAG = 'holo_guest_student'
+
+const consentListeners = new Set<() => void>()
 
 export function normalizePixelId(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
@@ -35,9 +45,55 @@ export function normalizePixelId(raw: unknown): string | null {
   return PIXEL_ID_RE.test(clean) ? clean : null
 }
 
-/* מסכי תלמידים מוחרגים תמיד ממעקב פרסומי */
+/* מסכי תלמידים ומסך המשחק מוחרגים תמיד ממעקב פרסומי */
 export function isStudentRoute(pathname: string): boolean {
   return STUDENT_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + '/'))
+}
+
+/* זיהוי סשן תלמיד/חדר-חי פעיל בדפדפן — חוסם פיקסל גם אם תלמיד ניווט לעמוד הבית */
+export function hasActiveStudentSession(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    if (getStudentToken()) return true
+    if (getLiveRoomSession()) return true
+    if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(GUEST_STUDENT_FLAG) === '1') return true
+  } catch { /* ignore */ }
+  return false
+}
+
+export function getMarketingConsent(): MarketingConsent | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const v = localStorage.getItem(CONSENT_KEY)
+    return v === 'granted' || v === 'denied' ? v : null
+  } catch {
+    return null
+  }
+}
+
+export function setMarketingConsent(choice: MarketingConsent | null): void {
+  if (typeof window === 'undefined') return
+  try {
+    if (choice === null) localStorage.removeItem(CONSENT_KEY)
+    else localStorage.setItem(CONSENT_KEY, choice)
+  } catch { /* ignore */ }
+  consentListeners.forEach((cb) => cb())
+  if (choice === 'granted') {
+    lastPageViewPath = null
+    trackMetaPageView(window.location.pathname)
+  }
+}
+
+export function subscribeMarketingConsent(cb: () => void): () => void {
+  consentListeners.add(cb)
+  return () => { consentListeners.delete(cb) }
+}
+
+export function isMarketingTrackingAllowed(pathname: string): boolean {
+  if (typeof window === 'undefined') return false
+  if (isStudentRoute(pathname)) return false
+  if (hasActiveStudentSession()) return false
+  return getMarketingConsent() === 'granted'
 }
 
 let initializedId: string | null = null
@@ -72,7 +128,7 @@ function installStubAndScript(pixelId: string): void {
   window.fbq('init', pixelId)
 }
 
-async function resolvePixelId(): Promise<string | null> {
+export async function resolveMetaPixelId(): Promise<string | null> {
   const buildId = normalizePixelId(import.meta.env.VITE_META_PIXEL_ID)
   if (buildId) return buildId
   if (!configPromise) {
@@ -86,8 +142,8 @@ async function resolvePixelId(): Promise<string | null> {
 
 export async function ensureMetaPixel(pathname: string): Promise<boolean> {
   try {
-    if (typeof window === 'undefined' || isStudentRoute(pathname)) return false
-    const id = await resolvePixelId()
+    if (!isMarketingTrackingAllowed(pathname)) return false
+    const id = await resolveMetaPixelId()
     if (!id) return false
     installStubAndScript(id)
     return true
@@ -97,7 +153,7 @@ export async function ensureMetaPixel(pathname: string): Promise<boolean> {
 }
 
 export function trackMetaPageView(pathname: string): void {
-  if (typeof window === 'undefined' || isStudentRoute(pathname)) return
+  if (!isMarketingTrackingAllowed(pathname)) return
   if (lastPageViewPath === pathname) return
   lastPageViewPath = pathname
   void ensureMetaPixel(pathname).then((ready) => {
@@ -107,7 +163,7 @@ export function trackMetaPageView(pathname: string): void {
 }
 
 export function trackMetaEvent(event: Exclude<MetaStandardEvent, 'PageView'>, params?: Record<string, string | number | boolean>): void {
-  if (typeof window === 'undefined' || isStudentRoute(window.location.pathname)) return
+  if (typeof window === 'undefined' || !isMarketingTrackingAllowed(window.location.pathname)) return
   void ensureMetaPixel(window.location.pathname).then((ready) => {
     if (!ready) return
     try {

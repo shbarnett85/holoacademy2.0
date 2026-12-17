@@ -14,7 +14,10 @@ import { accessOf, BILLING, BILLING_TEXT, periodEndOf, trialEnd, yearlyRefund, t
 import { AppError } from '../../middleware/errors.js'
 import { isSchemaMissingError } from '../schemaErrors.js'
 import { supabaseAdmin } from '../supabase.js'
+import { notifyCost } from '../genGuard.js'
+import { info as logInfo, warn as logWarn } from '../log.js'
 import {
+  cancelSumitRecurring,
   encodeSumitRef,
   isSumitConfigured,
   listSumitRecurringForCustomer,
@@ -105,8 +108,6 @@ export async function syncSumitRenewalIfNeeded(userId: string, row: Row, now = D
   if (!isSumitConfigured() || process.env.VITEST) return row
   const endMs = row.period_end ? Date.parse(row.period_end) : NaN
   if (!Number.isFinite(endMs) || endMs > now) return row
-  /* בודקים רק עד 14 יום אחרי תום התקופה (מעבר לזה ההוראה כנראה בוטלה/נכשלה) */
-  if (now - endMs > 14 * 86_400_000) return row
   const last = renewalCheckAt.get(userId) ?? 0
   if (now - last < 5 * 60_000) return row
   renewalCheckAt.set(userId, now)
@@ -193,29 +194,84 @@ export async function cancel(userId: string, now: number): Promise<CancelPreview
   const { error } = await supabaseAdmin.from('subscriptions').update(patch).eq('user_id', userId).eq('status', 'active')
   if (error) throw new AppError(503, BILLING_TEXT.errUnavailable)
   void logEvent(userId, 'canceled', { plan: row.plan, provider: row.provider, providerRef: row.provider_ref })
-  if (preview.plan === 'yearly' && preview.refund.refund > 0) void logEvent(userId, 'refund', { plan: 'yearly', amount: preview.refund.refund, provider: row.provider, providerRef: row.provider_ref })
+  if (preview.plan === 'yearly' && preview.refund.refund > 0) {
+    const parsedRef = parseSumitRef(row.provider_ref)
+    const refundMeta = parsedRef
+      ? JSON.stringify({ ...parsedRef, refundStatus: 'pending_manual', refundAmount: preview.refund.refund })
+      : row.provider_ref
+    void logEvent(userId, 'refund', { plan: 'yearly', amount: preview.refund.refund, provider: row.provider, providerRef: refundMeta })
+    if (row.provider === 'sumit') {
+      const msg = `HoloAcademy: בקשת החזר שנתי לטיפול בסאמיט — userId=${userId}, סכום=₪${preview.refund.refund}, paymentId=${parsedRef?.paymentId ?? 'unknown'}, doc=${parsedRef?.documentNumber ?? 'none'}`
+      logInfo(`[billing] ${msg}`)
+      notifyCost(msg)
+    }
+  }
   return preview
 }
 
-/* הפעלת מנוי אידמפוטנטית מסאמיט: מונעת הפעלה כפולה כשה-IPN והחזרה מהדפדפן מגיעים שניהם עם אותו paymentId */
+/* נעילה בזיכרון למניעת race condition בין IPN ל-RedirectURL על אותו paymentId */
+const inflightSumitPayments = new Set<string>()
+
+/* הפעלת מנוי אידמפוטנטית מסאמיט:
+   1) מונעת race condition מקבילי בין IPN לחזרת דפדפן.
+   2) מונעת שימוש חוזר באותו paymentId בחשבון אחר (אידמפוטנטיות חוצת-חשבונות מול billing_events).
+   3) בשדרוג מחודשי לשנתי — מבטלת קודם את הוראת הקבע החודשית בסאמיט כדי למנוע גבייה כפולה. */
 export async function activateSumitPaymentIdempotent(
   userId: string,
   plan: BillingPlan,
   opts: { now: number; amount: number; ref: SumitProviderRef },
 ): Promise<{ activated: boolean }> {
-  const row = await loadSubscription(userId, opts.now)
-  const existingRef = parseSumitRef(row.provider_ref)
-  if (existingRef?.paymentId === opts.ref.paymentId) {
+  const pid = opts.ref.paymentId
+  if (inflightSumitPayments.has(pid)) {
     return { activated: false }
   }
-  await activate(userId, plan, {
-    now: opts.now,
-    provider: 'sumit',
-    providerRef: encodeSumitRef(opts.ref),
-    amount: opts.amount,
-  })
-  return { activated: true }
+  inflightSumitPayments.add(pid)
+  try {
+    const row = await loadSubscription(userId, opts.now)
+    const existingRef = parseSumitRef(row.provider_ref)
+    if (existingRef?.paymentId === pid) {
+      return { activated: false }
+    }
+
+    /* בדיקת אידמפוטנטיות גלובלית מול יומן התשלומים — מונעת שיוך אותו paymentId למשתמש אחר */
+    const { data: priorEvents } = await supabaseAdmin
+      .from('billing_events')
+      .select('user_id, provider_ref')
+      .eq('provider', 'sumit')
+      .eq('type', 'paid')
+    if (Array.isArray(priorEvents)) {
+      const matched = (priorEvents as { user_id?: string; provider_ref?: string | null }[]).find(
+        (ev) => parseSumitRef(ev.provider_ref)?.paymentId === pid,
+      )
+      if (matched) {
+        if (matched.user_id && matched.user_id !== userId) {
+          throw new AppError(409, 'מזהה תשלום זה כבר שויך לחשבון אחר')
+        }
+        return { activated: false }
+      }
+    }
+
+    /* שדרוג ממנוי חודשי פעיל לשנתי: עוצרים את הוראת הקבע הקודמת לפני דריסת provider_ref */
+    if (row.provider === 'sumit' && row.status === 'active' && row.plan === 'monthly' && plan === 'yearly' && existingRef) {
+      try {
+        await cancelSumitRecurring(existingRef)
+      } catch (err) {
+        logWarn(`[billing] ביטול הוראת קבע חודשית בשדרוג לשנתי נכשל (user=${userId}):`, err instanceof Error ? err.message : err)
+        notifyCost(`HoloAcademy: נדרש ביטול ידני של הוראת קבע חודשית אחרי שדרוג לשנתי — userId=${userId}, oldPaymentId=${existingRef.paymentId}`)
+      }
+    }
+
+    await activate(userId, plan, {
+      now: opts.now,
+      provider: 'sumit',
+      providerRef: encodeSumitRef(opts.ref),
+      amount: opts.amount,
+    })
+    return { activated: true }
+  } finally {
+    inflightSumitPayments.delete(pid)
+  }
 }
 
 /* בדיקות בלבד */
-export function resetBillingState(): void { tablesReady = false; demoOrg.clear(); renewalCheckAt.clear() }
+export function resetBillingState(): void { tablesReady = false; demoOrg.clear(); renewalCheckAt.clear(); inflightSumitPayments.clear() }

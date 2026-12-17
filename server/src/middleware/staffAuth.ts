@@ -2,7 +2,7 @@ import type { Request, Response, NextFunction } from 'express'
 import { supabaseAdmin } from '../lib/supabase.js'
 import { ensureDemoMonth } from '../lib/demoMonth.js'
 import { AppError } from './errors.js'
-import { hasCanShare, hasApprovalStatus } from '../lib/activeColumn.js'
+import { hasCanShare, hasApprovalStatus, isSchemaMissingError } from '../lib/activeColumn.js'
 
 /* municipal_admin — מנהל עירוני מוגבל-ארגון: מנהל מורים/כיתות/תלמידים ואנליטיקה
    של הארגון שלו בלבד; אין לו גישה להדמיות של אחרים ולא לשינוי תפקידים/הרשאות. */
@@ -56,7 +56,10 @@ export function isSuperAdminEmail(email: string | undefined | null): boolean {
    נחשב את המשתמש פעיל — כדי שהאפליקציה לא תישבר לפני הרצת schema.sql. */
 export async function isUserActive(userId: string): Promise<boolean> {
   const { data, error } = await supabaseAdmin.from('users').select('is_active').eq('id', userId).maybeSingle()
-  if (error) return true /* העמודה חסרה (טרם migration) → פעיל */
+  if (error) {
+    if (isSchemaMissingError(error)) return true /* העמודה חסרה (טרם migration) → פעיל */
+    throw new AppError(503, 'שירות האימות אינו זמין כרגע — נסו שוב בעוד רגע')
+  }
   return (data as { is_active?: boolean } | null)?.is_active !== false
 }
 
@@ -179,12 +182,14 @@ export function adminMayManageCreator(staffSchoolId: string | null | undefined, 
   return !!staffSchoolId && !!creatorSchoolId && staffSchoolId === creatorSchoolId
 }
 
-/* עזר: ודא שהמשתמש הוא הבעלים של ההדמיה, או מנהל של אותו בית ספר. הדמיות ישנות ללא created_by — מותרות לכל צוות.
-   (בעבר role=admin עקף בעלות על *כל* הדמיה בכל בית ספר; מאחר שהרשמה עצמית אפשרה להפוך למנהל, זו הייתה גישה גלובלית.) */
+/* עזר: ודא שהמשתמש הוא הבעלים של ההדמיה, מנהל של אותו בית ספר, או מנהל-על.
+   שיעורים ללא created_by (רשמיים/ישנים) מותרים לעריכה רק ל-super_admin — לעולם לא למורה רגיל או לאורח. */
 export async function ensureOwner(req: Request, createdBy: string | null | undefined): Promise<void> {
   const s = req.staff
   if (!s) throw new AppError(401, 'נדרשת התחברות צוות')
-  if (!createdBy || createdBy === s.userId) return
+  if (s.role === 'super_admin') return
+  if (!createdBy) throw new AppError(403, 'אין לך הרשאה לערוך שיעור זה')
+  if (createdBy === s.userId) return
   if (s.role === 'admin' && s.schoolId) {
     const { data } = await supabaseAdmin.from('users').select('school_id').eq('id', createdBy).maybeSingle()
     if (adminMayManageCreator(s.schoolId, (data as { school_id?: string | null } | null)?.school_id)) return

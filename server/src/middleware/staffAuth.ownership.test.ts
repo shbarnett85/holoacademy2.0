@@ -41,10 +41,22 @@ describe('ensureOwner / ensureQuestAccess — מנהל כבר לא עוקף בע
     return { victimTeacher, A, B, staff, adminSameSchool, adminOtherSchool, adminNoSchool }
   }
 
-  it('בעלים תמיד; הדמיה ללא בעלים (ישנה) — כל צוות', async () => {
+  it('בעלים ו-super_admin מורשים; שיעור ללא created_by חסום למורה רגיל ולאורח', async () => {
     const s = setup()
     await expect(ensureOwner(s.staff(s.victimTeacher, 'teacher', s.A), s.victimTeacher.userId)).resolves.toBeUndefined()
-    await expect(ensureOwner(s.staff(s.victimTeacher, 'teacher', s.A), null)).resolves.toBeUndefined()
+    await expect(ensureOwner(s.staff(s.victimTeacher, 'teacher', s.A), null)).rejects.toMatchObject({ status: 403 })
+    await expect(ensureOwner(asReq({ userId: 'sa-1', role: 'super_admin', schoolId: null }), null)).resolves.toBeUndefined()
+  })
+
+  it('מורה או אורח מחובר אינו יכול לחטוף שיעור אנונימי של דפדפן אחר', async () => {
+    const s = setup()
+    const staffReq = { staff: { userId: s.victimTeacher.userId, role: 'teacher', schoolId: s.A }, headers: {} } as unknown as Request
+    await expect(ensureQuestAccess(staffReq, { created_by: null, anon_id: 'anon-victim' })).rejects.toMatchObject({ status: 403 })
+    const guestReq = { staff: { userId: 'guest-1', role: 'teacher', schoolId: null, isGuest: true }, headers: {} } as unknown as Request
+    await expect(ensureQuestAccess(guestReq, { created_by: null, anon_id: 'anon-victim' })).rejects.toMatchObject({ status: 403 })
+    /* אותו דפדפן עם עוגיית holo_anon תואמת — עדיין מורשה */
+    const sameBrowser = { staff: { userId: s.victimTeacher.userId, role: 'teacher', schoolId: s.A }, headers: { cookie: 'holo_anon=11111111-1111-4111-8111-111111111111' } } as unknown as Request
+    await expect(ensureQuestAccess(sameBrowser, { created_by: null, anon_id: '11111111-1111-4111-8111-111111111111' })).resolves.toBeUndefined()
   })
 
   it('מורה אחר — 403', async () => {

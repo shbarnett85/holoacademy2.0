@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isSafeStoredImageUrl } from './storage.js'
 import { labMoodsOf } from '../../../src/shared/lib/holoMoods.js'
 import { isSubjectCode, MAX_LESSON_SUBJECTS } from '../../../src/shared/lib/subjects.js'
 import { LESSON_TITLE_MAX, LESSON_CONTENT_MAX, LESSON_LENGTH_MAX, TITLE_TOO_LONG, CONTENT_TOO_LONG } from '../../../src/shared/lib/lessonLimits.js'
@@ -114,16 +115,31 @@ const endingSchema = z.object({
 })
 
 /* ולידציה לשחזור סנאפשוט (PATCH /:id/restore): מאמתת את מבנה הסצנות, החידות והסיומים
-   תוך שימור שדות-מטא שהוזרקו בזמן ריצה (factCheck, genMeta, readingScale, narration וכו'). */
+   תוך שימור שדות-מטא שהוזרקו בזמן ריצה (factCheck, genMeta, readingScale, narration וכו'),
+   וחוסמת כתובות imageUrl זרות/פנימיות (הגנת SSRF). */
+const safeImageUrlField = z.string().refine(
+  (u) => !u || isSafeStoredImageUrl(u),
+  'כתובת תמונה אינה מורשית',
+).optional()
+
+const restoreSceneSchema = sceneSchema.extend({
+  imageUrl: safeImageUrlField,
+  collectableItem: collectableItemSchema.extend({ imageUrl: safeImageUrlField }).optional(),
+}).passthrough()
+
+const restoreEndingSchema = endingSchema.extend({
+  imageUrl: safeImageUrlField,
+}).passthrough()
+
 export const restoreGameDataSchema = z
   .object({
-    scenes: z.array(sceneSchema.passthrough()).min(1).max(30),
+    scenes: z.array(restoreSceneSchema).min(1).max(30),
     entrySceneId: z.string().min(1),
     isHistorical: z.boolean().optional(),
-    endingGood: endingSchema.passthrough().optional(),
-    endingBad: endingSchema.passthrough().optional(),
+    endingGood: restoreEndingSchema.optional(),
+    endingBad: restoreEndingSchema.optional(),
     holoMoods: z.unknown().optional(),
-    cover: z.object({ imagePrompt: z.string().optional(), imageUrl: z.string().optional() }).passthrough().optional(),
+    cover: z.object({ imagePrompt: z.string().optional(), imageUrl: safeImageUrlField }).passthrough().optional(),
     subjectCodes: z.array(z.string()).optional(),
   })
   .passthrough()

@@ -99,9 +99,14 @@ authRouter.post('/auth/staff-signup', rateLimitByIp('staff-signup', 5), async (r
       if (plan.kind === 'new_school') {
         const base = newSchoolName!.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
         const slug = (base || 'school') + '-' + Math.random().toString(36).slice(2, 7)
+        /* מרחב אישי של מורה עצמאי (ללא מנהל) מוסתר מרשימת בתי הספר הציבורית כדי שלא יזהם אותה */
+        const schoolInsert: Record<string, unknown> = { name: newSchoolName!.trim(), slug }
+        if (plan.role === 'teacher' && (await hasRestrictedOrgColumn())) {
+          schoolInsert.is_restricted_org = true
+        }
         const { data: school, error: schoolErr } = await supabaseAdmin
           .from('schools')
-          .insert({ name: newSchoolName!.trim(), slug })
+          .insert(schoolInsert)
           .select('id')
           .single()
         if (schoolErr || !school) throw new AppError(500, 'יצירת בית הספר נכשלה: ' + (schoolErr?.message ?? ''))

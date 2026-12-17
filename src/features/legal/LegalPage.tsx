@@ -1,5 +1,7 @@
+import { useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import BrandLogo from '../../shared/ui/BrandLogo'
+import { getMarketingConsent, setMarketingConsent, subscribeMarketingConsent } from '../../shared/lib/metaPixel'
 
 export type LegalDocKind = 'privacy' | 'terms' | 'accessibility'
 
@@ -24,7 +26,8 @@ const DOCS: Record<LegalDocKind, { title: string; subtitle: string; updated: str
       {
         heading: '2. פרטיות קטינים וללא פרסומות',
         body: [
-          'HoloAcademy מיועדת לשימוש חינוכי בלבד. איננו מציגים פרסומות לתלמידים, איננו מוכרים או משתפים מידע אישי עם צדדים שלישיים לצורכי שיווק, ואיננו משתמשים בתוצאות תלמידים לאימון מודלי בינה מלאכותית חיצוניים.',
+          'HoloAcademy מיועדת לשימוש חינוכי בלבד. במסכי התלמידים ובנגן השיעורים (/class, /join, /student, /play) איננו מציגים פרסומות ואיננו טוענים שום פיקסל או כלי מעקב פרסומי. איננו מוכרים מידע אישי ואיננו משתמשים בתוצאות תלמידים לאימון מודלי בינה מלאכותית חיצוניים.',
+          'בעמודי השיווק וההרשמה למורים בוגרים בלבד, עשויות להיטען עוגיות מדידת פרסום (Meta Pixel) אך ורק לאחר אישור מפורש של המשתמש בבאנר ההסכמה. ניתן לשנות או לבטל את ההסכמה בכל עת בתחתית עמוד זה.',
         ],
       },
       {
@@ -107,6 +110,7 @@ const TABS: { kind: LegalDocKind; path: string; label: string }[] = [
 
 export default function LegalPage({ kind }: { kind: LegalDocKind }) {
   const doc = DOCS[kind]
+  const consent = useSyncExternalStore(subscribeMarketingConsent, getMarketingConsent, () => null)
 
   return (
     <div
@@ -223,6 +227,62 @@ export default function LegalPage({ kind }: { kind: LegalDocKind }) {
               </section>
             ))}
           </div>
+
+          {kind === 'privacy' && (
+            <div
+              style={{
+                marginTop: 28,
+                paddingTop: 20,
+                borderTop: '1px solid var(--color-line)',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+              }}
+            >
+              <span style={{ fontSize: 14, color: 'var(--color-muted)' }}>
+                העדפת עוגיות מדידה (מורים/מבקרים):{' '}
+                <strong style={{ color: 'var(--color-ink)' }}>
+                  {consent === 'granted' ? 'מאושר' : consent === 'denied' ? 'הכרחיות בלבד' : 'טרם נבחר (כבוי)'}
+                </strong>
+              </span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => setMarketingConsent('denied')}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: 8,
+                    fontSize: 13,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    background: 'var(--color-surface)',
+                    color: 'var(--color-ink)',
+                    border: '1px solid var(--color-line-strong)',
+                  }}
+                >
+                  הכרחיות בלבד
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMarketingConsent('granted')}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: 8,
+                    fontSize: 13,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    background: 'var(--color-machine-deep)',
+                    color: 'var(--color-surface)',
+                    border: '1px solid var(--color-machine-deep)',
+                  }}
+                >
+                  אישור עוגיות מדידה
+                </button>
+              </div>
+            </div>
+          )}
         </main>
       </div>
     </div>

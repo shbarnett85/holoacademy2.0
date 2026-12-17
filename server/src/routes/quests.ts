@@ -1028,6 +1028,7 @@ questsRouter.post('/:id/scene/:sceneId/shorten', requireCreator, rateLimitByUser
     const { data: quest, error } = await supabaseAdmin.from('quests').select('id, game_data, created_by, anon_id').eq('id', req.params.id).single()
     if (error || !quest?.game_data) throw new AppError(404, 'שיעור לא נמצא')
     await ensureQuestAccess(req, quest as { created_by?: string | null; anon_id?: string | null })
+    await assertCanCreate(req)
     const gd = quest.game_data as GameData & { readingScale?: number }
     const scene = gd.scenes?.find((s) => s.id === req.params.sceneId)
     if (!scene) throw new AppError(404, 'סצנה לא נמצאה')
@@ -1208,6 +1209,7 @@ questsRouter.post('/:id/refine', requireCreator, rateLimitByUser('refine', 6), a
       .single()
     if (error || !quest?.game_data) throw new AppError(404, 'שיעור לא נמצא')
     await ensureQuestAccess(req, quest as { created_by?: string | null; anon_id?: string | null })
+    await assertCanCreate(req)
 
     await chargePaid(req, 'refine', { questId: quest.id })
     const gameData = quest.game_data as GameData

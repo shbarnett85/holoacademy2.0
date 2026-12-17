@@ -404,11 +404,11 @@ export default function CrystalFusion({ count = 3, onDone }: { count?: 3 | 5; on
               <path ref={(el) => { gemWarmRefs.current[i] = el }} d={GEM_PATH} fill={`url(#${warmGrad})`} opacity="0" />
               <g clipPath={`url(#${clipId})`}>
                 <polygon points="13.4,1.5 34.6,1.5 29,17.6 19,17.6" style={{ fill: 'var(--color-surface)' }} opacity="0.52" />
-                <polygon points="1.5,17.6 19,17.6 24,41" style={{ fill: 'var(--color-holo-deep)' }} opacity="0.14" />
-                <polygon points="29,17.6 46.5,17.6 24,41" style={{ fill: 'var(--color-holo-deep)' }} opacity="0.2" />
+                <polygon points="1.5,17.6 19,17.6 24,41" style={{ fill: 'var(--color-ink)' }} opacity="0.14" />
+                <polygon points="29,17.6 46.5,17.6 24,41" style={{ fill: 'var(--color-ink)' }} opacity="0.2" />
                 <line x1="1.5" y1="17.6" x2="46.5" y2="17.6" style={{ stroke: 'var(--color-surface)' }} strokeWidth="1.4" opacity="0.8" />
               </g>
-              <path d={GEM_PATH} fill="none" strokeWidth={GEM_STROKE} strokeLinejoin="round" style={{ stroke: 'var(--color-holo-deep)' }} />
+              <path d={GEM_PATH} fill="none" strokeWidth={GEM_STROKE} strokeLinejoin="round" style={{ stroke: 'var(--color-ink)' }} />
             </g>
           </g>
         ))}
@@ -435,7 +435,7 @@ export default function CrystalFusion({ count = 3, onDone }: { count?: 3 | 5; on
                 points={`0,${-sh.size} ${sh.size * 0.78},0 0,${sh.size} ${-sh.size * 0.78},0`}
                 strokeWidth="1.8"
                 strokeLinejoin="round"
-                style={{ fill: sh.fill, stroke: 'var(--color-holo-deep)' }}
+                style={{ fill: sh.fill, stroke: 'var(--color-ink)' }}
               />
             </g>
           ))}
@@ -448,8 +448,8 @@ export default function CrystalFusion({ count = 3, onDone }: { count?: 3 | 5; on
             <path d={GEM_PATH} fill={`url(#${warmGrad})`} />
             <g clipPath={`url(#${clipId})`}>
               <polygon points="13.4,1.5 34.6,1.5 29,17.6 19,17.6" style={{ fill: 'var(--color-surface)' }} opacity="0.56" />
-              <polygon points="1.5,17.6 19,17.6 24,41" style={{ fill: 'var(--color-holo-deep)' }} opacity="0.14" />
-              <polygon points="29,17.6 46.5,17.6 24,41" style={{ fill: 'var(--color-holo-deep)' }} opacity="0.2" />
+              <polygon points="1.5,17.6 19,17.6 24,41" style={{ fill: 'var(--color-ink)' }} opacity="0.14" />
+              <polygon points="29,17.6 46.5,17.6 24,41" style={{ fill: 'var(--color-ink)' }} opacity="0.2" />
               <line x1="1.5" y1="17.6" x2="46.5" y2="17.6" style={{ stroke: 'var(--color-surface)' }} strokeWidth="1.4" opacity="0.85" />
               <line x1="19" y1="17.6" x2="24" y2="41" style={{ stroke: 'var(--color-surface)' }} strokeWidth="1" opacity="0.55" />
               <line x1="29" y1="17.6" x2="24" y2="41" style={{ stroke: 'var(--color-surface)' }} strokeWidth="1" opacity="0.55" />
@@ -460,7 +460,7 @@ export default function CrystalFusion({ count = 3, onDone }: { count?: 3 | 5; on
                 opacity="0"
               />
             </g>
-            <path d={GEM_PATH} fill="none" strokeWidth={GEM_STROKE} strokeLinejoin="round" style={{ stroke: 'var(--color-holo-deep)' }} />
+            <path d={GEM_PATH} fill="none" strokeWidth={GEM_STROKE} strokeLinejoin="round" style={{ stroke: 'var(--color-ink)' }} />
           </g>
         </g>
 
@@ -473,7 +473,7 @@ export default function CrystalFusion({ count = 3, onDone }: { count?: 3 | 5; on
               strokeLinejoin="round"
               style={{
                 fill: i === 2 ? 'var(--color-surface)' : 'var(--color-crystal-full-top)',
-                stroke: 'var(--color-holo-deep)',
+                stroke: 'var(--color-ink)',
               }}
             />
           </g>

@@ -41,13 +41,19 @@ export function requireCreator(req: Request, res: Response, next: NextFunction):
   next()
 }
 
-/* בדיקת בעלות על הדמיה בהקשר יוצר: מורה — הכלל הקיים (בעלים/מנהל);
-   אנונימי — התאמת anon_id בלבד. הדמיות ישנות ללא בעלים מותרות לצוות בלבד. */
+/* בדיקת בעלות על הדמיה בהקשר יוצר:
+   - כשיש created_by: מורה בעלים / מנהל אותו בית ספר / super_admin בלבד.
+   - כשמדובר בשיעור אנונימי (created_by=null ויש anon_id): רק הדפדפן היוצר (עוגיית anon_id תואמת) או super_admin —
+     לעולם לא מורה אחר או חשבון אורח.
+   - שיעור ללא בעלים כלל (רשמי/ישן): super_admin בלבד. */
 export async function ensureQuestAccess(req: Request, quest: { created_by?: string | null; anon_id?: string | null }): Promise<void> {
-  if (req.staff) {
+  if (req.staff?.role === 'super_admin') return
+  if (quest.created_by) {
+    if (!req.staff) throw new AppError(403, 'השיעור הזה שייך לחשבון אחר — התחברו כדי לערוך אותו')
     await ensureOwner(req, quest.created_by)
     return
   }
-  if (req.anonId && quest.anon_id && quest.anon_id === req.anonId) return
+  const cookieAnon = req.anonId ?? readAnonId(req)
+  if (cookieAnon && quest.anon_id && quest.anon_id === cookieAnon) return
   throw new AppError(403, 'השיעור הזה לא נוצר בדפדפן הזה — התחברו כדי לערוך אותו')
 }

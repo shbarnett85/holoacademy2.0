@@ -3,7 +3,8 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { supabaseAdmin } from '../lib/supabase.js'
 import { AppError } from '../middleware/errors.js'
-import { requireStaff, isDemoGuest } from '../middleware/staffAuth.js'
+import { requireStaff, requireCanShare, isDemoGuest } from '../middleware/staffAuth.js'
+import { assertCanShareCopy } from '../lib/billing/subscriptions.js'
 import { rateLimitByIp } from '../middleware/rateLimit.js'
 
 /* ── שיתוף מהיר לכיתה (קוד 6 ספרות + קישור /join/:code + לוח חי למורה) ────
@@ -31,7 +32,7 @@ const createRoomSchema = z.object({
 })
 
 /* POST /api/live-rooms — יצירה (או החזרת חדר פעיל קיים) לשיתוף מהיר של שיעור */
-liveRoomsRouter.post('/', requireStaff, async (req, res, next) => {
+liveRoomsRouter.post('/', requireStaff, requireCanShare, async (req, res, next) => {
   try {
     if (isDemoGuest(req)) {
       throw new AppError(403, 'כדי לשתף שיעור לכיתה יש להתחבר עם חשבון מורה')
@@ -43,12 +44,18 @@ liveRoomsRouter.post('/', requireStaff, async (req, res, next) => {
 
     const { data: quest, error: qErr } = await supabaseAdmin
       .from('quests')
-      .select('id, title, game_data, created_by, is_public')
+      .select('id, title, game_data, created_by, original_author_id, is_public')
       .eq('id', questId)
       .single()
     if (qErr || !quest) throw new AppError(404, 'שיעור לא נמצא')
     const canUse = quest.created_by === userId || quest.is_public === true || req.staff!.role === 'super_admin'
     if (!canUse) throw new AppError(403, 'אין הרשאה לשתף שיעור זה')
+    /* שיתוף שיעור מהספרייה הציבורית או עותק שלה דורש מנוי פעיל / ניסיון (מונע עקיפת paywall דרך קוד חי) */
+    const qRow = quest as { created_by?: string | null; original_author_id?: string | null }
+    await assertCanShareCopy(req, {
+      created_by: userId,
+      original_author_id: qRow.original_author_id ?? (qRow.created_by !== userId ? qRow.created_by : null),
+    })
 
     const scenes = (quest.game_data as { scenes?: unknown[] } | null)?.scenes
     const sceneCount = Array.isArray(scenes) ? scenes.length : 0

@@ -17,6 +17,7 @@ import { realResultsProvider } from '../lib/results/realResults.js'
 import { AppError } from '../middleware/errors.js'
 import { rateLimitByIp, rateLimitByUser } from '../middleware/rateLimit.js'
 import { isDemoGuest, requireStaff } from '../middleware/staffAuth.js'
+import { chargePaid } from '../lib/paidBudget.js'
 
 /* תקרות לדקה. מסך תוצאות רגיל = בקשה אחת למסך; מעבר בין תלמידים בכיתה של 35 = כ-35 בקשות. */
 export const RESULTS_RATE = { perIp: 600, perUser: 120 } as const
@@ -85,6 +86,7 @@ resultsRouter.post('/submission/:id/discussion', async (req, res, next) => {
     const view = await providerFor(req).classView(req, req.params.id)
     const err = view.commonErrors.find((e) => e.id === body.data.errorId)
     if (!err?.question || !err.wrongText) throw new AppError(404, ERR_DISCUSSION_NOT_FOUND)
+    await chargePaid(req, 'analysis')
     const out = await discussionQuestions(
       { question: err.question, wrongText: err.wrongText, correctText: err.correctText ?? null, lessonTitle: view.head.title, challengeTitle: err.challengeTitle ?? null, subject: view.head.subject?.nameHe ?? null, grade: view.head.gradeLabel ?? null },
       { userKey: req.staff?.userId ?? 'anon', fresh: body.data.fresh === true },
@@ -100,6 +102,7 @@ resultsRouter.post('/submission/:id/misconceptions', misconceptionsLimit, async 
   try {
     const view = await providerFor(req).classView(req, String(req.params.id))
     const fresh = (req.body as { fresh?: unknown } | undefined)?.fresh === true
+    if (!isDemoGuest(req)) await chargePaid(req, 'analysis')
     const data = await analyzeSubmissionMisconceptions(view, { demo: isDemoGuest(req), fresh })
     res.set('Cache-Control', 'private, no-store')
     res.json({ data })

@@ -28,9 +28,10 @@ export default function StaffSignup() {
   const [password, setPassword] = useState('')
   const [password2, setPassword2] = useState('')
   const [newSchoolName, setNewSchoolName] = useState('')
-  const [role, setRole] = useState<'teacher' | 'admin'>('teacher')
   const [schools, setSchools] = useState<School[]>([])
-  const [schoolId, setSchoolId] = useState('')
+  /* ברירת מחדל: מורה עצמאי (כניסה מיידית בסביבת עבודה אישית ללא המתנה לאישור מנהל) */
+  const [schoolId, setSchoolId] = useState('__personal__')
+  const [acceptedTerms, setAcceptedTerms] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /* אחרי הרשמה מוצלחת: מסך "בדקו את המייל" */
@@ -39,30 +40,31 @@ export default function StaffSignup() {
 
   useEffect(() => {
     apiJson<{ schools: School[] }>('/api/schools')
-      .then((b) => {
-        setSchools(b.schools)
-        if (b.schools[0]) setSchoolId(b.schools[0].id)
-      })
-      .catch(() => setError('שגיאה בטעינת רשימת בתי הספר'))
+      .then((b) => setSchools(b.schools))
+      .catch(() => { /* מורה עצמאי לא תלוי ברשימת בתי הספר */ })
   }, [])
 
+  const isPersonal = schoolId === '__personal__'
   const isNewSchool = schoolId === '__new__'
   const passwordsMatch = password === password2
-  const canSubmit = name.trim() && /\S+@\S+/.test(email) && password.length >= 6 && passwordsMatch &&
-    (isNewSchool ? newSchoolName.trim().length >= 2 : !!schoolId)
+  const canSubmit = name.trim() && /\S+@\S+/.test(email) && password.length >= 6 && passwordsMatch && acceptedTerms &&
+    (isPersonal ? true : isNewSchool ? newSchoolName.trim().length >= 2 : !!schoolId)
 
   async function submit() {
     if (busy || !canSubmit) return
     setBusy(true)
     setError(null)
     try {
+      const workspaceName = isPersonal
+        ? (newSchoolName.trim() || `הכיתות של ${name.trim()}`)
+        : newSchoolName.trim()
       const res = await apiJson<SignupResponse>('/api/auth/staff-signup', {
         method: 'POST',
         body: JSON.stringify({
           name: name.trim(), email: email.trim(), password,
           /* כרגע ההרשמה העצמית והמנוי פתוחים למורים בלבד (מנהל מושבת עד פתיחת מסלול בתי ספר) */
           role: 'teacher',
-          ...(isNewSchool ? { newSchoolName: newSchoolName.trim() } : { schoolId }),
+          ...(isPersonal || isNewSchool ? { newSchoolName: workspaceName } : { schoolId }),
         }),
       })
       trackMetaEvent('CompleteRegistration', { content_name: 'teacher_signup', status: true })
@@ -145,49 +147,48 @@ export default function StaffSignup() {
           style={{ ...inputStyle, ...(password2 && !passwordsMatch ? { border: '2px solid var(--color-wrong)' } : {}) }} />
         <p className="text-xs mb-3" style={{ color: password2 && !passwordsMatch ? 'var(--color-wrong)' : 'transparent', minHeight: 16 }}>הסיסמאות אינן תואמות</p>
 
-        <label className="block mb-1 text-sm" style={{ color: 'var(--color-muted)' }}>בית ספר</label>
+        <label className="block mb-1 text-sm" style={{ color: 'var(--color-muted)' }}>מסגרת הוראה</label>
         <select value={schoolId} onChange={(e) => setSchoolId(e.target.value)} className="mb-2" style={{ ...inputStyle, cursor: 'pointer' }}>
-          {schools.length === 0 && <option value="">טוען…</option>}
+          <option value="__personal__">🧑‍🏫 מורה עצמאי (כניסה מיידית — מומלץ)</option>
           {schools.map((s) => (
-            <option key={s.id} value={s.id}>{s.name}</option>
+            <option key={s.id} value={s.id}>🏫 הצטרפות ל־{s.name}</option>
           ))}
-          <option value="__new__">➕ בית הספר שלי לא ברשימה…</option>
+          <option value="__new__">➕ הקמת מרחב חדש לבית ספר…</option>
         </select>
+        {isPersonal && (
+          <p className="text-xs mb-3" style={{ color: 'var(--color-muted)', lineHeight: 1.6 }}>
+            יוצר עבורכם סביבת עבודה אישית מיידית ליצירת שיעורים, כיתות ודוחות — ללא המתנה לאישור מנהל.
+          </p>
+        )}
         {isNewSchool && (
           <>
             <input value={newSchoolName} onChange={(e) => setNewSchoolName(e.target.value)} placeholder="שם בית הספר החדש"
-              className="mb-4" style={inputStyle} autoFocus />
-            <label className="block mb-1 text-sm" style={{ color: 'var(--color-muted)' }}>תפקיד בבית הספר החדש</label>
-            <div className="grid grid-cols-2 gap-3 mb-2">
-              <button
-                type="button"
-                onClick={() => setRole('teacher')}
-                className={`holo-button holo-button--staff text-center${role === 'teacher' ? ' is-selected' : ''}`}
-                style={{ padding: '0.7rem', fontFamily: 'inherit', fontWeight: 'inherit' }}
-              >
-                🧑‍🏫 מורה
-              </button>
-              <button
-                type="button"
-                disabled
-                aria-disabled="true"
-                title="הרשמת מנהל בית ספר תיפתח בקרוב — כרגע ההרשמה והמנוי זמינים למורים בלבד"
-                className="holo-button holo-button--staff text-center"
-                style={{ padding: '0.7rem', fontFamily: 'inherit', fontWeight: 'inherit', opacity: 0.55 }}
-              >
-                🛡️ מנהל (בקרוב)
-              </button>
-            </div>
-            <p className="text-xs mb-4" style={{ color: 'var(--color-muted)', lineHeight: 1.6 }}>
-              מורה בודד — יוצר שיעורים וכיתות ומקבל דוחות תלמידים. חשבונות מנהל בית ספר ייפתחו בקרוב.
+              className="mb-3" style={inputStyle} autoFocus />
+            <p className="text-xs mb-3" style={{ color: 'var(--color-muted)', lineHeight: 1.6 }}>
+              חשבונות מנהל בית ספר ייפתחו בקרוב — כרגע נפתח חשבון מורה אישי מיידי.
             </p>
           </>
         )}
-        {!isNewSchool && (
-          <p className="text-xs mb-4" style={{ color: 'var(--color-muted)', lineHeight: 1.6 }}>
-            🛡️ הצטרפות לבית ספר קיים נרשמת כמורה, ומנהל בית הספר צריך לאשר אותה לפני שתקבלו גישה.
+        {!isPersonal && !isNewSchool && (
+          <p className="text-xs mb-3" style={{ color: 'var(--color-muted)', lineHeight: 1.6 }}>
+            🛡️ הצטרפות לבית ספר קיים דורשת אישור של מנהל בית הספר לפני שתקבלו גישה.
           </p>
         )}
+
+        <label className="flex items-start gap-2 mb-4 text-xs cursor-pointer" style={{ color: 'var(--color-ink)', lineHeight: 1.55 }}>
+          <input
+            type="checkbox"
+            checked={acceptedTerms}
+            onChange={(e) => setAcceptedTerms(e.target.checked)}
+            style={{ marginTop: 2, accentColor: 'var(--color-machine-deep)' }}
+          />
+          <span>
+            קראתי ואני מאשר/ת את{' '}
+            <Link to="/terms" target="_blank" className="holo-link">תנאי השימוש</Link>
+            {' '}ואת{' '}
+            <Link to="/privacy" target="_blank" className="holo-link">מדיניות הפרטיות</Link>.
+          </span>
+        </label>
 
         {error && <p className="text-sm mb-3" style={{ color: 'var(--color-wrong)' }}>⚠️ {error}</p>}
 

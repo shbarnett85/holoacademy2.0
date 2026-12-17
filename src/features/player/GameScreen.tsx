@@ -521,7 +521,7 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
               מתארים את חומר הלימוד במשפט-שניים, וד״ר הולו יוצר שיעור שלם — סצנות, אתגרים ותמונות — תוך דקות.
             </div>
             <div style={{ display: 'flex', justifyContent: 'center', marginTop: 10 }}>
-              <button className="holo-button" style={{ fontSize: '0.82rem' }} onClick={() => { trackFunnel('cta_create'); navigate('/staff/login') }}>
+              <button className="holo-button" style={{ fontSize: '0.82rem' }} onClick={() => { trackFunnel('cta_create'); navigate('/creator') }}>
                 צרו שיעור משלכם — חינם ✨
               </button>
             </div>

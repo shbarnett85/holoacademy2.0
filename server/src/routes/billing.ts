@@ -29,6 +29,7 @@ import {
   verifySumitCheckoutToken,
 } from '../lib/billing/sumit.js'
 import { supabaseAdmin } from '../lib/supabase.js'
+import { error as logError } from '../lib/log.js'
 import { AppError } from '../middleware/errors.js'
 import { rateLimitByIp, rateLimitByUser } from '../middleware/rateLimit.js'
 import { requireStaff } from '../middleware/staffAuth.js'
@@ -45,7 +46,7 @@ function resolvePublicBaseUrl(req: Request): string {
   return `${proto}://${host}`
 }
 
-/* אימות תשלום משותף ל-IPN ולחזרת דפדפן (RedirectURL): בודק שרת-לשרת מול סאמיט ומפעיל אידמפוטנטית */
+/* אימות תשלום משותף ל-IPN ולחזרת דפדפן (RedirectURL): בודק שרת-לשרת מול סאמיט, מצליב משתמש+תוכנית+סכום מלא ומפעיל אידמפוטנטית */
 async function verifyAndActivateSumit(params: {
   userId: string
   plan: BillingPlan
@@ -56,12 +57,21 @@ async function verifyAndActivateSumit(params: {
   const expected = params.plan === 'yearly' ? BILLING.yearly : BILLING.monthly
   const verified = await getSumitPayment(params.paymentId)
   if (!verified.valid) throw new AppError(400, 'התשלום טרם אושר בסאמיט')
-  if (verified.amount > 0 && verified.amount < expected - 1) {
+  /* חובה סכום מלא — חוסם גם סכום 0 או חסר */
+  if (!Number.isFinite(verified.amount) || verified.amount < expected - 1) {
     throw new AppError(400, 'סכום התשלום אינו תואם את מחיר התוכנית')
+  }
+  /* הצלבת בעלות התשלום מול המשתמש והתוכנית (מונע שיוך תשלום של חשבון אחר) */
+  const expectedExt = `holo:${params.userId}:${params.plan}`
+  if (verified.externalIdentifier && verified.externalIdentifier !== expectedExt) {
+    throw new AppError(403, 'התשלום אינו שייך לחשבון או לתוכנית המבוקשים')
+  }
+  if (verified.customerExternalIdentifier && verified.customerExternalIdentifier !== params.userId) {
+    throw new AppError(403, 'מזהה הלקוח בתשלום אינו תואם לחשבון זה')
   }
   const { activated } = await activateSumitPaymentIdempotent(params.userId, params.plan, {
     now: Date.now(),
-    amount: verified.amount > 0 ? verified.amount : expected,
+    amount: verified.amount,
     ref: {
       paymentId: verified.paymentId,
       customerId: verified.customerId ?? params.fallbackCustomerId ?? null,
@@ -106,8 +116,13 @@ billingRouter.post(
       })
       res.status(200).json({ ok: true, ...out })
     } catch (err) {
-      console.error('[billing:sumit-ipn] error:', err instanceof Error ? err.message : err)
-      res.status(200).json({ ok: false })
+      logError('[billing:sumit-ipn] error:', err instanceof Error ? err.message : err)
+      if (err instanceof AppError && err.status >= 400 && err.status < 500) {
+        res.status(err.status).json({ ok: false, error: err.message })
+        return
+      }
+      /* שגיאת שרת/DB/סאמיט זמנית → 500 כדי שסאמיט ינסה שוב את ה-IPN */
+      res.status(500).json({ ok: false })
     }
   },
 )
@@ -202,8 +217,11 @@ billingRouter.post('/cancel', async (req, res, next) => {
     if (!provider) throw new AppError(503, BILLING_TEXT.errNoPayments)
     const now = Date.now()
     const row = await loadSubscription(userId, now)
-    if (row.provider === 'sumit' && row.plan === 'monthly') {
-      await cancelSumitRecurring(parseSumitRef(row.provider_ref))
+    if (row.provider === 'sumit') {
+      const ref = parseSumitRef(row.provider_ref)
+      if (row.plan === 'monthly' || ref?.recurringItemId) {
+        await cancelSumitRecurring(ref)
+      }
     }
     const done = await cancel(userId, now)
     res.json({ data: { ...(await billingStatus(req)), canceled: done } })

@@ -24,21 +24,22 @@ import { israelDay, israelLocalToUtc } from '../../../src/shared/lib/lessonState
 
    כיבוי: PAID_BUDGET=0 (סופרים ורושמים, לא חוסמים). */
 
-export type PaidOp = 'lesson' | 'image' | 'audio' | 'variant' | 'refine' | 'enhance' | 'shorten' | 'objectives'
+export type PaidOp = 'lesson' | 'image' | 'imageEdit' | 'audio' | 'variant' | 'refine' | 'enhance' | 'shorten' | 'objectives' | 'analysis'
 
 /* הערכת עלות לפעולה אחת, באגורות. אלה הערכות ולא מדידה: שיעור = הטקסט בלבד (היצירה,
-   הבטיחות, העובדות והניסוח); תמונה = יצירה, בקרת ראייה וניסיון נוסף אחד לפעמים (היה 8, כשהבקרה רצה על Sonnet
-   ועלתה יותר מהתמונה; עם הבקרה על Haiku 5.5 נמדדו כ-3 אגורות לתמונה).
+   הבטיחות, העובדות והניסוח); תמונה = יצירה ובקרת ראייה; imageEdit = עריכת תמונה ב-Gemini Hero (~$0.067 ≈ 25 אג׳).
    variant = יחידה אחת של גרסה אישית (ראו VARIANT_UNITS): מחויב רק מה שנכתב בפועל. */
 export const PAID_COST: Record<PaidOp, number> = {
   lesson: 80,
   image: 4,
+  imageEdit: 25,
   audio: 1,
   variant: 5,
   refine: 15,
   enhance: 8,
   shorten: 3,
   objectives: 2,
+  analysis: 5,
 }
 
 /* גרסה אישית מורכבת מחלקים שנכתבים פעם אחת לכל רמה ומשותפים בין התלמידים (lib/variantShare.ts).
@@ -52,7 +53,7 @@ export function variantUnits(toMake: { text: boolean; puzzles: number }): number
 
 /* שם האירוע ביומן. 'generate' נשאר לשיעור חדש, כדי שהספירה של מסך מנהל-העל לא תשתנה */
 const LEDGER_EVENT: Record<PaidOp, string> = {
-  lesson: 'generate', image: 'image', audio: 'audio', variant: 'variant', refine: 'refine', enhance: 'enhance', shorten: 'shorten', objectives: 'objectives',
+  lesson: 'generate', image: 'image', imageEdit: 'image_edit', audio: 'audio', variant: 'variant', refine: 'refine', enhance: 'enhance', shorten: 'shorten', objectives: 'objectives', analysis: 'analysis',
 }
 
 export interface BudgetLimits {
@@ -62,7 +63,17 @@ export interface BudgetLimits {
   total: number          /* כל המערכת, ליום */
 }
 
-export const DEFAULT_LIMITS: BudgetLimits = { staff: 8000, visitor: 2000, visitorsTotal: 6000, total: 50000 }
+/* תקרות יומיות מותאמות לכלכלת יחידה (₪15/יום למורה, ₪3/יום למבקר, ₪15/יום לכל המבקרים, ₪150/יום מערכת) */
+export const DEFAULT_LIMITS: BudgetLimits = { staff: 1500, visitor: 300, visitorsTotal: 1500, total: 15000 }
+/* תקרה חודשית למורה רשום (₪20/חודש — שומר על רווחיות גולמית מול מנוי ₪29–₪39) */
+export const DEFAULT_STAFF_MONTHLY_AGOROT = 2000
+
+export function staffMonthlyLimitFromEnv(env: Record<string, string | undefined> = process.env): number {
+  const raw = env.BUDGET_STAFF_MONTHLY_AGOROT?.trim()
+  if (!raw) return DEFAULT_STAFF_MONTHLY_AGOROT
+  const n = Number(raw)
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : DEFAULT_STAFF_MONTHLY_AGOROT
+}
 
 const LIMIT_ENV: Record<keyof BudgetLimits, string> = {
   staff: 'BUDGET_STAFF_DAILY_AGOROT',
@@ -321,6 +332,43 @@ export interface PaidCharge {
   record(questId?: string | null): void
 }
 
+/* תקרה חודשית פר-מורה רשום (נטענת מ-gen_log לחודש הישראלי הנוכחי ומקוששת ל-10 דקות) */
+const monthlyCache = new Map<string, { month: string; spent: number; at: number }>()
+const MONTHLY_CACHE_TTL_MS = 600_000
+const MONTHLY_LIMIT_MSG = 'הגעתם לתקרת השימוש החודשית בחשבון. התקרה מתאפסת בתחילת החודש הבא — לתיאום הגדלה פנו לתמיכה.'
+
+async function checkStaffMonthlyBudget(userId: string, cost: number): Promise<void> {
+  if (underTest() || process.env.PAID_BUDGET === '0' || cost <= 0) return
+  const limit = staffMonthlyLimitFromEnv()
+  if (limit === 0) throw new AppError(429, MONTHLY_LIMIT_MSG, BUDGET_CODE)
+  const month = israelDay(new Date()).slice(0, 7)
+  const hit = monthlyCache.get(userId)
+  let spent = 0
+  if (hit && hit.month === month && Date.now() - hit.at < MONTHLY_CACHE_TTL_MS) {
+    spent = hit.spent
+  } else {
+    try {
+      const [yy, mm] = month.split('-').map(Number)
+      const monthStartIso = israelLocalToUtc(yy, mm, 1, 0, 0).toISOString()
+      const { data, error } = await supabaseAdmin
+        .from('gen_log')
+        .select('est_cost_agorot')
+        .eq('actor_type', 'staff')
+        .eq('actor_id', userId)
+        .gte('created_at', monthStartIso)
+        .limit(5000)
+      if (!error && Array.isArray(data)) {
+        spent = data.reduce((sum, r) => sum + (Number((r as { est_cost_agorot?: number | null }).est_cost_agorot) || 0), 0)
+      }
+      monthlyCache.set(userId, { month, spent, at: Date.now() })
+    } catch { /* fail-open if ledger temporarily unavailable; daily cap still enforces */ }
+  }
+  if (spent + cost > limit) {
+    throw new AppError(429, MONTHLY_LIMIT_MSG, BUDGET_CODE)
+  }
+  monthlyCache.set(userId, { month, spent: spent + cost, at: Date.now() })
+}
+
 /* חיוב לפני פעולה בתשלום בנתיב. זורק 429 (code: DAILY_LIMIT) כשהתקרה מלאה, ואז שום קריאה בתשלום לא יוצאת.
    בלי defer החיוב נרשם ביומן מיד; עם defer הנתיב קורא ל-record כשמזהה השיעור ידוע. */
 export async function chargePaid(
@@ -329,6 +377,10 @@ export async function chargePaid(
   opts: { units?: number; headroom?: number; questId?: string | null; defer?: boolean } = {},
 ): Promise<PaidCharge> {
   const actor = budgetActorOf(req)
+  const units = Math.floor(opts.units ?? 1)
+  if (actor.kind === 'staff' && req.staff?.userId && units > 0) {
+    await checkStaffMonthlyBudget(req.staff.userId, PAID_COST[op] * units)
+  }
   const cost = await live.charge(actor, op, opts)
   let recorded = false
   const record = (questId?: string | null): void => {

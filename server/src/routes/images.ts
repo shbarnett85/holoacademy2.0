@@ -25,6 +25,7 @@ import { isEstablishingScene, needsSceneImage } from '../lib/questSchemas.js'
 import { requireCreator, ensureQuestAccess } from '../lib/creatorAccess.js'
 import { rateLimitByUser } from '../middleware/rateLimit.js'
 import { chargePaid } from '../lib/paidBudget.js'
+import { assertCanCreate } from '../lib/billing/subscriptions.js'
 import { COVER_SCENE_ID, COVER_SUFFIX, writeCoverPrompt } from '../lib/lessonCover.js'
 
 export const imagesRouter = Router()
@@ -346,6 +347,7 @@ imagesRouter.post('/:id/regenerate-image', requireCreator, rateLimitByUser('rege
 
     if (error || !quest?.game_data) throw new AppError(404, 'שיעור לא נמצא')
     await ensureQuestAccess(req, quest as { created_by?: string | null; anon_id?: string | null })
+    await assertCanCreate(req)
 
     const gameData = quest.game_data as GameDataRef
 
@@ -441,6 +443,7 @@ imagesRouter.post('/:id/generate-images', requireCreator, rateLimitByUser('gener
 
     if (error || !quest?.game_data) throw new AppError(404, 'שיעור לא נמצא')
     await ensureQuestAccess(req, quest as { created_by?: string | null; anon_id?: string | null })
+    await assertCanCreate(req)
 
     const gameData = quest.game_data as GameDataRef
     const artStyle = (style || quest.art_style) as string | undefined
@@ -728,6 +731,7 @@ imagesRouter.post('/:id/edit-image', requireCreator, rateLimitByUser('edit-image
 
     if (error || !quest?.game_data) throw new AppError(404, 'שיעור לא נמצא')
     await ensureQuestAccess(req, quest as { created_by?: string | null; anon_id?: string | null })
+    await assertCanCreate(req)
 
     const gameData = quest.game_data as GameDataRef
     if (sceneId === ENDING_SCENE_ID.good || sceneId === ENDING_SCENE_ID.bad) {
@@ -736,7 +740,7 @@ imagesRouter.post('/:id/edit-image', requireCreator, rateLimitByUser('edit-image
 
     /* עדכון תמונת העטיפה בהוראה חופשית בעברית (מחלון העריכה של שקופית 1) */
     if (sceneId === COVER_SCENE_ID) {
-      await chargePaid(req, 'image', { questId: quest.id })
+      await chargePaid(req, 'imageEdit', { questId: quest.id })
       const result = await editOrRegenerateImage({
         existingUrl: gameData.cover?.imageUrl,
         currentPrompt: gameData.cover?.imagePrompt ?? '',
@@ -767,7 +771,7 @@ imagesRouter.post('/:id/edit-image', requireCreator, rateLimitByUser('edit-image
     if (!scene) throw new AppError(404, 'סצנה לא נמצאה')
     if (isFixedLabScene(scene, gameData)) throw new AppError(400, FIXED_LAB_MESSAGE)
 
-    await chargePaid(req, 'image', { questId: quest.id })
+    await chargePaid(req, 'imageEdit', { questId: quest.id })
 
     const establishing = isEstablishingScene(scene, gameData)
     const result = await editOrRegenerateImage({
@@ -834,6 +838,7 @@ imagesRouter.post('/:id/generate-audio', requireCreator, rateLimitByUser('genera
 
     if (error || !quest?.game_data) throw new AppError(404, 'שיעור לא נמצא')
     await ensureQuestAccess(req, quest as { created_by?: string | null; anon_id?: string | null })
+    await assertCanCreate(req)
 
     const gameData = quest.game_data as GameDataRef
     const uniq = regenerateAll ? `_${uniqueSuffix()}` : ''

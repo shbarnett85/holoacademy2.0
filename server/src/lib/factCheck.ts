@@ -406,10 +406,79 @@ export function factWarning(e: FactError): string {
    יחד עם healStaleFactCheck — ה-watchdog לריצה שנקטעה. מיוצא מכאן לתאימות. */
 export type { FactCheckMeta } from './questSchemas.js'
 
+type TextRecord = {
+  title?: string
+  narrative?: string
+  drHoloDialog?: string
+  takeaway?: string
+  puzzle?: {
+    question?: string
+    explanationCorrect?: string
+    explanationIncorrect?: string
+    choices?: { id: string; text: string; isCorrect?: boolean }[]
+    pairs?: { a: string; b: string }[]
+  }
+}
+
+/* מיזוג בטוח של תיקוני הרקע אל game_data טרי מה-DB:
+   מעדכן רק שדות טקסט ש-factCheck שינה בפועל ושלא נערכו במקביל על-ידי המורה,
+   ותמיד משמר imageUrl, audioUrl, cover וכל שינוי מקביל אחר שנשמר בזמן ריצת הרקע. */
+export function mergeFactCheckResult(fresh: GameData, before: GameData, after: GameData): GameData {
+  const out = structuredClone(fresh)
+  const beforeMap = new Map(before.scenes.map((s) => [s.id, s as unknown as TextRecord]))
+  const afterMap = new Map(after.scenes.map((s) => [s.id, s as unknown as TextRecord]))
+
+  const pick = <T,>(cur: T, orig: T, next: T): T =>
+    next !== orig && cur === orig ? next : cur
+
+  for (const sc of out.scenes) {
+    const f = sc as unknown as TextRecord
+    const b = beforeMap.get(sc.id)
+    const a = afterMap.get(sc.id)
+    if (!b || !a) continue
+    if (a.title !== undefined) f.title = pick(f.title, b.title, a.title)
+    if (a.narrative !== undefined) f.narrative = pick(f.narrative, b.narrative, a.narrative)
+    if (a.drHoloDialog !== undefined) f.drHoloDialog = pick(f.drHoloDialog, b.drHoloDialog, a.drHoloDialog)
+    if (f.puzzle && b.puzzle && a.puzzle) {
+      if (a.puzzle.question !== undefined) f.puzzle.question = pick(f.puzzle.question, b.puzzle.question, a.puzzle.question)
+      if (a.puzzle.explanationCorrect !== undefined) f.puzzle.explanationCorrect = pick(f.puzzle.explanationCorrect, b.puzzle.explanationCorrect, a.puzzle.explanationCorrect)
+      if (a.puzzle.explanationIncorrect !== undefined) f.puzzle.explanationIncorrect = pick(f.puzzle.explanationIncorrect, b.puzzle.explanationIncorrect, a.puzzle.explanationIncorrect)
+      if (f.puzzle.choices && b.puzzle.choices && a.puzzle.choices) {
+        const bById = new Map(b.puzzle.choices.map((c) => [c.id, c.text]))
+        const aById = new Map(a.puzzle.choices.map((c) => [c.id, c.text]))
+        for (const ch of f.puzzle.choices) {
+          const origTxt = bById.get(ch.id)
+          const nextTxt = aById.get(ch.id)
+          if (origTxt !== undefined && nextTxt !== undefined) ch.text = pick(ch.text, origTxt, nextTxt)
+        }
+      }
+      if (f.puzzle.pairs && b.puzzle.pairs && a.puzzle.pairs && JSON.stringify(f.puzzle.pairs) === JSON.stringify(b.puzzle.pairs) && JSON.stringify(a.puzzle.pairs) !== JSON.stringify(b.puzzle.pairs)) {
+        f.puzzle.pairs = structuredClone(a.puzzle.pairs)
+      }
+    }
+  }
+
+  const outE = out as unknown as { endingGood?: TextRecord; endingBad?: TextRecord; factCheck?: FactCheckMeta }
+  const befE = before as unknown as { endingGood?: TextRecord; endingBad?: TextRecord }
+  const aftE = after as unknown as { endingGood?: TextRecord; endingBad?: TextRecord; factCheck?: FactCheckMeta }
+  for (const key of ['endingGood', 'endingBad'] as const) {
+    const f = outE[key], b = befE[key], a = aftE[key]
+    if (!f || !b || !a) continue
+    if (a.title !== undefined) f.title = pick(f.title, b.title, a.title)
+    if (a.narrative !== undefined) f.narrative = pick(f.narrative, b.narrative, a.narrative)
+    if (a.drHoloDialog !== undefined) f.drHoloDialog = pick(f.drHoloDialog, b.drHoloDialog, a.drHoloDialog)
+    if (key === 'endingGood' && a.takeaway !== undefined) f.takeaway = pick(f.takeaway, b.takeaway, a.takeaway)
+  }
+  outE.factCheck = aftE.factCheck
+  return out
+}
+
 /* בדיקת העובדות המלאה (זיהוי → תיקון ממוקד → בדיקה חוזרת) — רצה ברקע ומעדכנת את ה-DB.
-   best-effort: כל כשל נבלע, ה-status תמיד מסומן 'done' בסוף כדי שהקליינט יפסיק לחכות. */
+   best-effort: כל כשל נבלע, ה-status תמיד מסומן 'done' בסוף כדי שהקליינט יפסיק לחכות.
+   שומרת במיזוג על game_data טרי מה-DB כדי לעולם לא לדרוס תמונות, קריינות או עריכות מורה. */
 export async function factCheckInBackground(questId: string, gameData: GameData, baseWarnings: string[], level: number, form: FormOfAddress, factBrief?: string): Promise<void> {
   const t = Date.now()
+  const beforeSnapshot = structuredClone(gameData)
   const meta = gameData as unknown as { factCheck?: FactCheckMeta }
   let warnings = [...baseWarnings]
   let correctedSceneIds: string[] = []
@@ -443,6 +512,15 @@ export async function factCheckInBackground(questId: string, gameData: GameData,
     logError('[fact-check] רקע נכשל טכנית:', err instanceof Error ? err.message : err)
     meta.factCheck = { status: 'done', warnings, correctedSceneIds, error: true }
   }
-  const { error } = await supabaseAdmin.from('quests').update({ game_data: gameData }).eq('id', questId)
+  /* טעינת game_data טרי ומיזוג ממוקד — מונע דריסת תמונות, קריינות או עריכות מורה */
+  const { data: freshRow, error: freshErr } = await supabaseAdmin
+    .from('quests')
+    .select('game_data')
+    .eq('id', questId)
+    .single()
+  const payload = !freshErr && freshRow?.game_data
+    ? mergeFactCheckResult(freshRow.game_data as GameData, beforeSnapshot, gameData)
+    : gameData
+  const { error } = await supabaseAdmin.from('quests').update({ game_data: payload }).eq('id', questId)
   if (error) logError('[fact-check] שמירת תיקוני הרקע נכשלה:', error.message)
 }

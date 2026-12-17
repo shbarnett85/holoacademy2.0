@@ -5,16 +5,17 @@ import StaffLogin from './features/auth/StaffLogin'
 import { HomeBgContext } from './shared/ui/EntryShell'
 import LeaveTransition from './shared/ui/LeaveTransition'
 import { loadPlayer, loadedPlayer } from './shared/lib/playerChunk'
-import MemoryDevHarness from './features/player/MemoryDevHarness'
-import SecretDeck from './features/deck/SecretDeck'
 import ErrorBoundary from './shared/ui/ErrorBoundary'
 import { HoloDialogHost } from './shared/ui/dialog'
+import CookieConsentBanner from './shared/ui/CookieConsentBanner'
 import { initSound, installGlobalClickSound } from './shared/lib/sound'
 import { trackMetaPageView } from './shared/lib/metaPixel'
 import { useMobileMode } from './shared/lib/mobileViewport'
-import RotateGate from './features/player/RotateGate'
+import RotateGate, { isLandscapePreferredRoute } from './features/player/RotateGate'
 
 /* טעינה עצלה לכל feature */
+const MemoryDevHarness = import.meta.env.DEV ? lazy(() => import('./features/player/MemoryDevHarness')) : null
+const SecretDeck = lazy(() => import('./features/deck/SecretDeck'))
 const Home       = lazy(() => import('./features/home'))
 const ClassEntry = lazy(() => import('./features/auth'))
 const Forgot = lazy(() => import('./features/auth/PasswordReset').then((m) => ({ default: m.ForgotPassword })))
@@ -98,10 +99,24 @@ function MetaPixelTracker() {
   return null
 }
 
-export default function App() {
+function PlayerRotateGate() {
+  const { pathname } = useLocation()
   const mobileMode = useMobileMode()
-  const isPortraitBlocked = mobileMode === 'mobile-portrait'
+  const [dismissed, setDismissed] = useState(() => {
+    try { return sessionStorage.getItem('holo_rotate_dismissed') === '1' } catch { return false }
+  })
+  if (mobileMode !== 'mobile-portrait' || dismissed || !isLandscapePreferredRoute(pathname)) return null
+  return (
+    <RotateGate
+      onDismiss={() => {
+        try { sessionStorage.setItem('holo_rotate_dismissed', '1') } catch { /* ignore */ }
+        setDismissed(true)
+      }}
+    />
+  )
+}
 
+export default function App() {
   /* ספלאש פתיחה — פעם אחת לכל טעינת לשונית (sessionStorage), לא בכל ניווט.
      קישור ישיר לשיעור (/play/:id, למשל מוואטסאפ) או למסמך משפטי נפתח ישר, בלי הספלאש. */
   const [splashDone, setSplashDone] = useState(() =>
@@ -116,12 +131,12 @@ export default function App() {
 
   return (
     <BrowserRouter>
+      <ErrorBoundary>
       <MetaPixelTracker />
-      {isPortraitBlocked && <RotateGate />}
-      {!splashDone && !isPortraitBlocked && (
+      <PlayerRotateGate />
+      {!splashDone && (
         <Splash onDone={() => { sessionStorage.setItem('holo_splash_seen', '1'); setSplashDone(true) }} />
       )}
-      <ErrorBoundary>
       <Suspense fallback={<Loader />}>
         {/* בלי דהייה אחרי הספלאש: הספלאש נפתח כמו פורטל וחושף את העמוד שכבר מרונדר מתחתיו */}
         <div>
@@ -157,7 +172,7 @@ export default function App() {
           <Route path="/analytics/student/:studentId" element={<ProtectedRoute><Analytics /></ProtectedRoute>} />
           <Route path="/play/:questId"   element={<Player />} />
           {/* גלריית עיצוב לשקעי הקריסטלים — DEV בלבד */}
-          {import.meta.env.DEV && <Route path="/dev/memory" element={<MemoryDevHarness />} />}
+          {import.meta.env.DEV && MemoryDevHarness && <Route path="/dev/memory" element={<MemoryDevHarness />} />}
           {/* גלריית ערכת הממשק למסכי מורה (בהיר + כהה) — DEV בלבד */}
           {import.meta.env.DEV && TeacherUiGallery && <Route path="/dev/teacher-ui" element={<TeacherUiGallery />} />}
           {/* עמוד סודי (לא מקושר): מצגת GESAwards 2026 */}
@@ -170,6 +185,7 @@ export default function App() {
         </div>
       </Suspense>
       <LeaveTransition />
+      <CookieConsentBanner />
       <HoloDialogHost />
       </ErrorBoundary>
     </BrowserRouter>

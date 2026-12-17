@@ -33,7 +33,7 @@ describe('כלל אנטי-ספוילר בפרומפט היצירה', () => {
         { id: 'scene_lab', title: 'מעבדה', role: 'פתיחה', characters: 'ד"ר הולו', beat: 'פתיחה', puzzleType: 'none' },
         { id: 'scene_sun', title: 'השמש', role: 'ביניים', characters: 'ד"ר תמר', beat: 'בדיקת השמש', puzzleType: 'multipleChoice' },
       ],
-      endingGood: 'סיום טוב',
+      endingGood: 'הצלחה במסע',
       endingBad: 'סיום פתוח',
     }
     expect(buildScenePrompt(sampleParams, skel, 0)).not.toContain(ANTI_SPOILER_RULE)

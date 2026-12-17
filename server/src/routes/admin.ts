@@ -6,6 +6,7 @@ import { requireSuperAdmin } from '../middleware/staffAuth.js'
 import { hasQuestReports, hasFictitious, hasApprovalStatus, hasAiUsageLog } from '../lib/activeColumn.js'
 import { paidBudgetStatus } from '../lib/paidBudget.js'
 import { billingEnforced, hasSubscriptions, paymentProvider } from '../lib/billing/subscriptions.js'
+import { cancelSumitRecurring, isSumitConfigured, parseSumitRef } from '../lib/billing/sumit.js'
 import { BILLING, periodEndOf, trialEnd } from '../../../src/shared/lib/billing.js'
 import {
   buildAccountsOverview,
@@ -677,11 +678,21 @@ adminRouter.post('/accounts/:userId/subscription', async (req, res, next) => {
     const nowIso = new Date(now).toISOString()
     const { data: existing } = await supabaseAdmin
       .from('subscriptions')
-      .select('user_id, status, plan, trial_ends_at, period_start, period_end')
+      .select('user_id, status, plan, trial_ends_at, period_start, period_end, provider, provider_ref')
       .eq('user_id', userId)
       .maybeSingle()
 
     const act = parsed.data
+    const prevSub = existing as { status?: string; plan?: 'monthly' | 'yearly' | null; provider?: string | null; provider_ref?: string | null } | null
+    /* לפני הפסקת מנוי או החלפת מנוי סאמיט חודשי — עוצרים את הוראת הקבע בסאמיט כדי למנוע גבייה ממשיכה */
+    if (
+      prevSub?.provider === 'sumit'
+      && prevSub.status === 'active'
+      && (act.action === 'expire_now' || act.action === 'grant_comp' || (act.action === 'grant_plan' && prevSub.plan === 'monthly'))
+      && isSumitConfigured()
+    ) {
+      await cancelSumitRecurring(parseSumitRef(prevSub.provider_ref))
+    }
     let upsertRow: Record<string, unknown>
     let eventType: 'trial_started' | 'paid' | 'canceled' = 'trial_started'
     let eventPlan: 'monthly' | 'yearly' | null = null
