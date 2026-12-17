@@ -9,9 +9,9 @@ import { engineFor } from './lib/modelRouter.js'
 import { hasGeminiKey } from './lib/gemini.js'
 import { getActiveImageProvider } from './lib/geminiImage.js'
 import { paymentProvider } from './lib/billing/subscriptions.js'
-import { injectPlayMeta, questToPlayMeta } from './lib/playMeta.js'
+import { injectPlayMeta, injectShowcaseBootstrap, questToPlayMeta } from './lib/playMeta.js'
 import { authRouter } from './routes/auth.js'
-import { questsRouter } from './routes/quests.js'
+import { getCachedShowcase, questsRouter, warmShowcaseCache } from './routes/quests.js'
 import { imagesRouter } from './routes/images.js'
 import { aiRouter } from './routes/ai.js'
 import { adminRouter } from './routes/admin.js'
@@ -182,22 +182,46 @@ if (process.env.NODE_ENV === 'production') {
   /* קישורי /play/:id עם תגי OG של ההדמיה (תצוגה עשירה בוואטסאפ) — חייב לבוא לפני
      ה-static וה-catch-all. best-effort: כל כשל נופל ל-index.html הרגיל. */
   let indexHtmlCache: string | null = null
+  const loadIndexHtml = async () => (indexHtmlCache ??= await fs.readFile(path.join(distPath, 'index.html'), 'utf8'))
+
+  /* דף הבית ומסכי הכניסה הצפים מעליו: הזרקת preload לתמונות הפורטל + נתוני showcase מ-RAM (0ms),
+     כך שהדפדפן מוריד את תמונת הפורטל הראשונה במקביל ל-JS בלי לחכות ל-/api/quests/showcase. */
+  const sendHomeHtml = async (res: express.Response) => {
+    try {
+      const html = await loadIndexHtml()
+      const cached = getCachedShowcase()
+      if (cached?.quests?.length) {
+        res.set('Cache-Control', 'no-cache')
+        res.type('html').send(injectShowcaseBootstrap(html, cached.quests))
+        return
+      }
+      res.type('html').send(html)
+    } catch {
+      res.sendFile(path.join(distPath, 'index.html'))
+    }
+  }
+  const HOME_OVERLAY_RE = /^\/(?:$|staff\/(?:login|signup|forgot|reset)\/?$|join(?:\/[^/]+)?\/?$|class\/[^/]+\/?$)/
+  app.get('/', (_req, res) => { void sendHomeHtml(res) })
+
   app.get('/play/:id', async (req, res) => {
     const fallback = () => res.sendFile(path.join(distPath, 'index.html'))
     try {
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id)) { fallback(); return }
-      indexHtmlCache ??= await fs.readFile(path.join(distPath, 'index.html'), 'utf8')
+      const html = await loadIndexHtml()
       const { data: quest } = await supabaseAdmin.from('quests').select('title, game_data').eq('id', req.params.id).single()
       if (!quest) { fallback(); return }
       const url = `https://${req.headers.host ?? 'holoacademy.ai'}/play/${req.params.id}`
-      res.type('html').send(injectPlayMeta(indexHtmlCache, questToPlayMeta(quest, url)))
+      res.type('html').send(injectPlayMeta(html, questToPlayMeta(quest, url)))
     } catch {
       fallback()
     }
   })
 
   serveClient(app, distPath)
-  app.get('{*path}', (_req, res) => res.sendFile(path.join(distPath, 'index.html')))
+  app.get('{*path}', (req, res) => {
+    if (HOME_OVERLAY_RE.test(req.path)) { void sendHomeHtml(res); return }
+    res.sendFile(path.join(distPath, 'index.html'))
+  })
 }
 
 /* error handler מרכזי — תמיד אחרון */
@@ -206,6 +230,9 @@ app.use(errorHandler)
 const port = Number(process.env.PORT) || 3001
 const server = app.listen(port, () => {
   info(`✦ HoloAcademy server רץ על http://localhost:${port}`)
+  /* חימום מיידי של מטמון ה-showcase (ורענון שקט כל 4.5 דקות) כדי שאף מבקר לא יחכה לשאילתת Supabase */
+  warmShowcaseCache()
+  setInterval(() => warmShowcaseCache(), 4.5 * 60_000).unref()
 })
 
 /* יצירות גדולות יכולות להימשך עד 10 דקות — מסירים את ה-timeout-ים של Node

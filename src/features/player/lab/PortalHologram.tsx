@@ -276,6 +276,10 @@ export default function PortalHologram({ src, swapDir = 1, geo, screenScale, foc
       const seq = ++loadSeq
       const img = new Image()
       img.crossOrigin = 'anonymous'
+      img.decoding = 'async'
+      if (cur < 0) {
+        try { (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = 'high' } catch { /* ignore */ }
+      }
       img.onload = () => {
         if (cancelled || seq !== loadSeq) return
         /* מעבר שעוד רץ: קופצים לסופו, והחדש מתחיל ממנו */

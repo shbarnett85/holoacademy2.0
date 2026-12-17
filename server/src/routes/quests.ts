@@ -217,17 +217,51 @@ export function alternateByNarration<T extends { hasNarration: boolean; thumbUrl
 
 /* GET /api/quests/showcase — חלון הראווה לדף הבית, **ללא הזדהות**: ההדמיות
    הרשמיות המשותפות בפורמט קל (בלי game_data מלא) — מבקר קר משחק בקליק אחד.
-   cache בזיכרון ל-5 דקות (נטען בכל ביקור בדף הבית, התוכן משתנה לעיתים רחוקות). */
-let showcaseCache: { at: number; payload: unknown } | null = null
-questsRouter.get('/showcase', async (_req, res, next) => {
-  try {
-    if (showcaseCache && Date.now() - showcaseCache.at < 5 * 60_000) { res.json(showcaseCache.payload); return }
-    if (!(await hasPublicQuests())) { res.json({ quests: [] }); return }
-    const withGrade = await hasQuestGrade()
-    const withSubject = await hasQuestSubject()
-    const withSubjectId = await hasQuestSubjectId()
-    const withThumb = await hasQuestThumb()
-    const cols = `id, title, game_data, created_at${withSubject ? ', subject' : ''}${withSubjectId ? ', subject_id' : ''}${withGrade ? ', grade_min, grade_max, is_official' : ''}${withThumb ? ', ' + THUMB_COLUMNS : ''}`
+   stale-while-revalidate בזיכרון (טרי 5 דק׳, מוגש מיידית עד שעה תוך רענון שקט ברקע) +
+   חימום בעליית השרת — כך אף מבקר לא ממתין לשאילתת game_data מ-Supabase. */
+export interface ShowcaseItem {
+  id: string
+  title: string
+  subject: string | null
+  gradeMin: number | null
+  gradeMax: number | null
+  sceneCount: number
+  thumbUrl: string | null
+  hasNarration: boolean
+}
+export interface ShowcasePayload { quests: ShowcaseItem[] }
+
+const SHOWCASE_FRESH_MS = 5 * 60_000
+const SHOWCASE_STALE_MS = 60 * 60_000
+let showcaseCache: { at: number; payload: ShowcasePayload } | null = null
+let showcaseInFlight: Promise<ShowcasePayload> | null = null
+
+export function getCachedShowcase(): ShowcasePayload | null {
+  return showcaseCache ? showcaseCache.payload : null
+}
+
+async function computeShowcasePayload(): Promise<ShowcasePayload> {
+  if (!(await hasPublicQuests())) return { quests: [] }
+  const withGrade = await hasQuestGrade()
+  const withSubject = await hasQuestSubject()
+  const withSubjectId = await hasQuestSubjectId()
+  const withThumb = await hasQuestThumb()
+  const cols = `id, title, game_data, created_at${withSubject ? ', subject' : ''}${withSubjectId ? ', subject_id' : ''}${withGrade ? ', grade_min, grade_max, is_official' : ''}${withThumb ? ', ' + THUMB_COLUMNS : ''}`
+  interface Row { id: string; title: string; game_data: unknown; subject?: string | null; subject_id?: string | null; grade_min?: number | null; grade_max?: number | null; is_official?: boolean; thumb_url?: string | null; thumb_src?: string | null }
+  let rows: Row[] = []
+  /* שולפים קודם רשמיות בלבד (מעט שורות, פחות תעבורת JSONB); רק אם אין רשמיות חוזרים לכל הציבוריות */
+  if (withGrade) {
+    const { data, error } = await supabaseAdmin
+      .from('quests')
+      .select(cols)
+      .eq('is_public', true)
+      .eq('is_official', true)
+      .order('created_at', { ascending: true })
+      .limit(24)
+    if (error) throw new AppError(500, error.message)
+    rows = (data ?? []) as unknown as Row[]
+  }
+  if (rows.length === 0) {
     const { data, error } = await supabaseAdmin
       .from('quests')
       .select(cols)
@@ -235,42 +269,78 @@ questsRouter.get('/showcase', async (_req, res, next) => {
       .order('created_at', { ascending: true })
       .limit(40)
     if (error) throw new AppError(500, error.message)
-    interface Row { id: string; title: string; game_data: unknown; subject?: string | null; subject_id?: string | null; grade_min?: number | null; grade_max?: number | null; is_official?: boolean; thumb_url?: string | null; thumb_src?: string | null }
-    const rows = (data ?? []) as unknown as Row[]
-    const subjectOf = new Map<string, string | null>()
-    for (const r of rows) subjectOf.set(r.id, (await questSubjectOut({ subject: withSubject ? r.subject : undefined, subject_id: withSubjectId ? (r.subject_id ?? null) : undefined })).subject)
-    /* רשמיות קודם; אם אין עמודת is_official/אין רשמיות — כל הציבוריות */
-    const officials = withGrade ? rows.filter((r) => r.is_official) : []
-    const pool = officials.length > 0 ? officials : rows
-    const showcaseThumbs = await thumbsFor(pool)
-    const mapped = pool.map((r) => {
-      const gd = r.game_data as { scenes?: { id: string; imageUrl?: string; audioUrl?: string }[]; entrySceneId?: string } | null
-      const scenes = gd?.scenes ?? []
-      /* התמונה הממוזערת — lib/lessonThumb (הסצנה השנייה, לא מעבדת הפתיחה) */
-      return {
-        id: r.id,
-        title: r.title,
-        subject: subjectOf.get(r.id) ?? null,
-        gradeMin: r.grade_min ?? null,
-        gradeMax: r.grade_max ?? null,
-        sceneCount: scenes.length,
-        thumbUrl: showcaseThumbs.get(r.id) ?? null,
-        hasNarration: scenes.some((s) => Boolean(s.audioUrl)),
-      }
-    }).filter((q) => q.sceneCount > 0)
-    /* גיוון מקצועות במדף: קודם החדשה-ביותר מכל מקצוע (כל מורה רואה את המקצוע שלו),
-       ואז השאר — כך הקליינט (שחותך 8) מציג את המניפה הרחבה ביותר */
-    const bySubject = new Map<string, typeof mapped[number]>()
-    for (const q of [...mapped].reverse()) if (!bySubject.has(q.subject ?? '')) bySubject.set(q.subject ?? '', q)
-    const firstPerSubject = [...bySubject.values()]
-    const rest = mapped.filter((q) => !firstPerSubject.includes(q))
-    /* סדר תצוגה מוסדר לבאנר — רץ אחרי מעבר הגיוון (שהופך את הרשימה); מיון יציב:
-       מי שלא ברשימה נשאר אחרי המוסדרים, בסדר הגיוון */
-    const SHOWCASE_ORDER = ['לאונרדו', 'מסע טיפת המים', 'דוד וג', 'ציידי ההנחות', 'לונדון', 'תעלומת כתב', 'יש לי זכות']
-    const orderOf = (t: string) => { const i = SHOWCASE_ORDER.findIndex((k) => t.includes(k)); return i === -1 ? SHOWCASE_ORDER.length : i }
-    const ordered = [...firstPerSubject, ...rest].sort((a, b) => orderOf(a.title) - orderOf(b.title))
-    const payload = { quests: alternateByNarration(ordered) }
-    showcaseCache = { at: Date.now(), payload }
+    rows = (data ?? []) as unknown as Row[]
+  }
+  const subjectEntries = await Promise.all(
+    rows.map(async (r) => [
+      r.id,
+      (await questSubjectOut({ subject: withSubject ? r.subject : undefined, subject_id: withSubjectId ? (r.subject_id ?? null) : undefined })).subject,
+    ] as const),
+  )
+  const subjectOf = new Map<string, string | null>(subjectEntries)
+  const officials = withGrade ? rows.filter((r) => r.is_official) : []
+  const pool = officials.length > 0 ? officials : rows
+  const showcaseThumbs = await thumbsFor(pool)
+  const mapped: ShowcaseItem[] = pool.map((r) => {
+    const gd = r.game_data as { scenes?: { id: string; imageUrl?: string; audioUrl?: string }[]; entrySceneId?: string } | null
+    const scenes = gd?.scenes ?? []
+    /* התמונה הממוזערת — lib/lessonThumb (הסצנה השנייה, לא מעבדת הפתיחה) */
+    return {
+      id: r.id,
+      title: r.title,
+      subject: subjectOf.get(r.id) ?? null,
+      gradeMin: r.grade_min ?? null,
+      gradeMax: r.grade_max ?? null,
+      sceneCount: scenes.length,
+      thumbUrl: showcaseThumbs.get(r.id) ?? null,
+      hasNarration: scenes.some((s) => Boolean(s.audioUrl)),
+    }
+  }).filter((q) => q.sceneCount > 0)
+  /* גיוון מקצועות במדף: קודם החדשה-ביותר מכל מקצוע (כל מורה רואה את המקצוע שלו),
+     ואז השאר — כך הקליינט (שחותך 8) מציג את המניפה הרחבה ביותר */
+  const bySubject = new Map<string, ShowcaseItem>()
+  for (const q of [...mapped].reverse()) if (!bySubject.has(q.subject ?? '')) bySubject.set(q.subject ?? '', q)
+  const firstPerSubject = [...bySubject.values()]
+  const rest = mapped.filter((q) => !firstPerSubject.includes(q))
+  /* סדר תצוגה מוסדר לבאנר — רץ אחרי מעבר הגיוון (שהופך את הרשימה); מיון יציב:
+     מי שלא ברשימה נשאר אחרי המוסדרים, בסדר הגיוון */
+  const SHOWCASE_ORDER = ['לאונרדו', 'מסע טיפת המים', 'דוד וג', 'ציידי ההנחות', 'לונדון', 'תעלומת כתב', 'יש לי זכות']
+  const orderOf = (t: string) => { const i = SHOWCASE_ORDER.findIndex((k) => t.includes(k)); return i === -1 ? SHOWCASE_ORDER.length : i }
+  const ordered = [...firstPerSubject, ...rest].sort((a, b) => orderOf(a.title) - orderOf(b.title))
+  const payload: ShowcasePayload = { quests: alternateByNarration(ordered) }
+  showcaseCache = { at: Date.now(), payload }
+  return payload
+}
+
+function refreshShowcase(): Promise<ShowcasePayload> {
+  if (!showcaseInFlight) {
+    showcaseInFlight = computeShowcasePayload().finally(() => { showcaseInFlight = null })
+  }
+  return showcaseInFlight
+}
+
+export async function getShowcasePayload(): Promise<ShowcasePayload> {
+  if (showcaseCache) {
+    const age = Date.now() - showcaseCache.at
+    if (age < SHOWCASE_FRESH_MS) return showcaseCache.payload
+    if (age < SHOWCASE_STALE_MS) {
+      void refreshShowcase().catch(() => {})
+      return showcaseCache.payload
+    }
+  }
+  return refreshShowcase()
+}
+
+export function warmShowcaseCache(): void {
+  if (process.env.NODE_ENV === 'test' || process.env.VITEST) return
+  if (!process.env.SUPABASE_URL?.trim()) return
+  void refreshShowcase().catch(() => {})
+}
+
+questsRouter.get('/showcase', async (_req, res, next) => {
+  try {
+    const payload = await getShowcasePayload()
+    res.set('Cache-Control', 'public, max-age=120, stale-while-revalidate=600')
     res.json(payload)
   } catch (err) {
     next(err)
@@ -821,6 +891,7 @@ questsRouter.post('/:id/unshare', requireStaff, async (req, res, next) => {
     await ensureQuestAccess(req, quest as { created_by?: string | null; anon_id?: string | null })
     const { error: upErr } = await supabaseAdmin.from('quests').update({ is_public: false }).eq('id', quest.id)
     if (upErr) throw new AppError(500, 'שגיאה בהסרה: ' + upErr.message)
+    showcaseCache = null
     res.json({ ok: true, is_public: false })
   } catch (err) {
     next(err)

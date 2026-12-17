@@ -82,11 +82,44 @@ export default function PortalHero({ portalSrc, portalDir, portalNext, portalLab
   panelClass?: string
   top?: ReactNode
 }) {
-  const nextKey = (portalNext ?? []).filter(Boolean).join('|')
+  const nextKey = (portalNext ?? []).filter((s): s is string => !!s && s !== portalSrc).join('|')
   useEffect(() => {
-    /* באותה צורת בקשה כמו ההולוגרמה (crossOrigin), כדי שהדפדפן ישתמש באותו עותק */
-    for (const src of nextKey ? nextKey.split('|') : []) { const img = new Image(); img.crossOrigin = 'anonymous'; img.src = src }
-  }, [nextKey])
+    /* טעינה מדורגת של התמונות הבאות (לפי סדר הקרבה), 2 במקביל — אחרי שהתמונה הנוכחית נטענה (או 300ms),
+       כדי שלא תיווצר התנפלות של 8 הורדות מקבילות שמאטה את התמונה הראשונה שבפורטל. */
+    if (!nextKey) return
+    const queue = Array.from(new Set(nextKey.split('|')))
+    let cancelled = false
+    let idx = 0
+    let active = 0
+    const pump = () => {
+      while (!cancelled && active < 2 && idx < queue.length) {
+        const src = queue[idx++]
+        active++
+        const img = new Image()
+        img.crossOrigin = 'anonymous'
+        img.decoding = 'async'
+        const done = () => { active--; pump() }
+        img.onload = done
+        img.onerror = done
+        img.src = src
+      }
+    }
+    const start = () => { if (!cancelled) pump() }
+    let timer = 0
+    if (portalSrc) {
+      /* מחכים שהתמונה הראשית תסיים להיטען (או לכל היותר 300ms) לפני טעינת השאר */
+      const lead = new Image()
+      lead.crossOrigin = 'anonymous'
+      lead.onload = () => { window.clearTimeout(timer); start() }
+      lead.onerror = () => { window.clearTimeout(timer); start() }
+      lead.src = portalSrc
+      if (lead.complete && lead.naturalWidth > 0) { start(); return () => { cancelled = true } }
+      timer = window.setTimeout(start, 300)
+    } else {
+      timer = window.setTimeout(start, 150)
+    }
+    return () => { cancelled = true; window.clearTimeout(timer) }
+  }, [nextKey, portalSrc])
   const stageRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const underRef = useRef<HTMLDivElement>(null)

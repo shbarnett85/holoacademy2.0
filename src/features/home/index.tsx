@@ -18,18 +18,7 @@ import { PORTAL_TEXT } from '../player/gameFeel/text'
 import { useLessonLaunch } from '../player/lab/useLessonLaunch'
 import { useScreenSwap } from '../player/lab/useScreenSwap'
 import { pendingPortalExit } from '../player/lab/portalExit'
-
-/* שיעור בחלון הראווה — שיעורי ההתנסות ללא הרשמה, שמוצגים בפורטל */
-interface ShowcaseQuest {
-  id: string
-  title: string
-  subject: string | null
-  gradeMin: number | null
-  gradeMax: number | null
-  sceneCount: number
-  thumbUrl: string | null
-  hasNarration?: boolean
-}
+import { fetchShowcase, readInitialShowcase, type ShowcaseQuest } from './showcaseCache'
 
 /* סימן הבית: הלוגו המלא (holoacademy-logo.svg, כמו שהוא) ומתחתיו שם המותג באותיות בדיו, כי בלוגו עצמו אין אותיות.
    הגובה מ---logo-h (index.css), והשטח הנקי סביב הלוגו הוא הריפוד של BrandLogo. */
@@ -43,8 +32,7 @@ function HomeMark() {
   )
 }
 
-/* cache מודול לחלון הראווה + מיקום השיעור הנוכחי — הבית מרונדר שוב כרקע חי של מסכי הכניסה בלי קפיצה */
-let showcaseMemo: ShowcaseQuest[] | null = null
+/* מיקום השיעור הנוכחי בפורטל — הבית מרונדר שוב כרקע חי של מסכי הכניסה בלי קפיצה */
 let showcaseCurMemo = 0
 
 const reduceMotion =
@@ -82,21 +70,29 @@ export default function Home({ staticBg = false, pausedExternally = false }: { s
   const [classCode, setClassCode] = useState('')
   const [showWhere, setShowWhere] = useState(false)
   const [shake, setShake] = useState(false)
-  const [showcase, setShowcase] = useState<ShowcaseQuest[]>(showcaseMemo ?? [])
+  const [initialShowcase] = useState(() => readInitialShowcase())
+  const [showcase, setShowcase] = useState<ShowcaseQuest[]>(initialShowcase.quests ?? [])
   /* השיעורים של הפורטל נטענו (או שלא יגיעו): המסך מוכן למעבר תזוזה אליו (screenSwap) */
-  const [showcaseReady, setShowcaseReady] = useState(!!showcaseMemo)
+  const [showcaseReady, setShowcaseReady] = useState(!!initialShowcase.quests)
   useEffect(() => {
-    if (showcaseMemo) return /* cache מודול — הבית מרונדר גם כרקע מסכי הכניסה, בלי הבהוב */
-    fetch('/api/quests/showcase')
-      .then((res) => (res.ok ? res.json() : { quests: [] }))
-      .then((body: { quests?: ShowcaseQuest[] }) => { showcaseMemo = (body.quests ?? []).filter((q) => q.thumbUrl).slice(0, 8); setShowcase(showcaseMemo); setShowcaseReady(true) })
-      .catch(() => { setShowcase([]); setShowcaseReady(true) })
-  }, [])
+    if (!initialShowcase.needsRevalidate) return
+    let live = true
+    void fetchShowcase().then((list) => {
+      if (!live) return
+      setShowcase(list)
+      setShowcaseReady(true)
+    })
+    return () => { live = false }
+  }, [initialShowcase.needsRevalidate])
 
   /* השיעור שבפורטל: מתחלף מעצמו, ונעצר בריחוף ובפוקוס על הפורטל ועל שם השיעור, בתנועה מופחתת ובזמן הצלילה.
      אין כפתור "שחקו עכשיו" (הוסר לבקשת המשתמש): על הפורטל מוקרן "נסו עכשיו", ולחיצה עליו צוללת לשיעור */
   /* אחרי יציאה מאמצע שיעור (portalExit) יוצאים מהפורטל של אותו שיעור, ולכן הוא זה שמוצג בו */
-  const [cur, setCur] = useState(() => { const id = pendingPortalExit()?.questId; return id && showcaseMemo ? Math.max(0, showcaseMemo.findIndex((q) => q.id === id)) : showcaseCurMemo })
+  const [cur, setCur] = useState(() => {
+    const id = pendingPortalExit()?.questId
+    const list = initialShowcase.quests
+    return id && list ? Math.max(0, list.findIndex((q) => q.id === id)) : showcaseCurMemo
+  })
   useEffect(() => { showcaseCurMemo = cur }, [cur])
   const [paused, setPaused] = useState(false)
   const n = showcase.length
@@ -165,7 +161,11 @@ export default function Home({ staticBg = false, pausedExternally = false }: { s
       <PortalHero
         portalSrc={featured?.thumbUrl ?? undefined}
         portalDir={dir}
-        portalNext={showcase.map((q) => q.thumbUrl)}
+        /* סדר טעינה מראש לפי קרבה: קודם הבא והקודם (להחלפה מיידית), ורק אח"כ שאר השיעורים */
+        portalNext={n > 1 ? Array.from({ length: n - 1 }, (_, i) => {
+          const offset = i === 0 ? 1 : i === 1 ? -1 : i
+          return showcase[(cur + offset + n) % n]?.thumbUrl
+        }) : []}
         portalLabel={featured ? `נסו עכשיו: ${featured.title}` : 'נסו עכשיו את שיעור ההתנסות'}
         onPortalClick={play}
         onPortalPrev={n > 1 ? () => step(-1) : undefined}

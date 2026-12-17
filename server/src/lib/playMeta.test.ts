@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { escapeHtml, injectPlayMeta, questToPlayMeta } from './playMeta.js'
+import { escapeHtml, injectPlayMeta, injectShowcaseBootstrap, questToPlayMeta } from './playMeta.js'
 
 const BASE_HTML = `<!doctype html>
 <html lang="he" dir="rtl">
@@ -74,5 +74,25 @@ describe('questToPlayMeta', () => {
     const m = questToPlayMeta({ title: 'ריק', game_data: null }, 'u')
     expect(m.title).toBe('ריק')
     expect(m.imageUrl).toBeUndefined()
+  })
+})
+
+describe('injectShowcaseBootstrap', () => {
+  it('מזריק link preload עם crossorigin ו-fetchpriority לתמונות הראשונות וסקריפט JSON מאובטח', () => {
+    const out = injectShowcaseBootstrap(BASE_HTML, [
+      { id: '1', title: 'מערכת </script> השמש', subject: 'מדעים', gradeMin: 4, gradeMax: 6, sceneCount: 5, thumbUrl: 'https://res.cloudinary.com/demo/1.jpg', hasNarration: true },
+      { id: '2', title: 'לאונרדו', subject: 'היסטוריה', gradeMin: 5, gradeMax: 7, sceneCount: 6, thumbUrl: 'https://res.cloudinary.com/demo/2.jpg', hasNarration: false },
+      { id: '3', title: 'שלישי', subject: null, gradeMin: null, gradeMax: null, sceneCount: 4, thumbUrl: 'https://res.cloudinary.com/demo/3.jpg', hasNarration: true },
+    ])
+    expect(out).toContain('<link rel="preload" as="image" href="https://res.cloudinary.com/demo/1.jpg" crossorigin="anonymous" fetchpriority="high" />')
+    expect(out).toContain('<link rel="preload" as="image" href="https://res.cloudinary.com/demo/2.jpg" crossorigin="anonymous" />')
+    expect(out).not.toContain('href="https://res.cloudinary.com/demo/3.jpg"')
+    expect(out).toContain('<script id="holo-showcase-data" type="application/json">')
+    expect(out).not.toContain('מערכת </script>')
+    expect(out).toContain('\\u003c/script\\u003e')
+  })
+
+  it('מחזיר HTML ללא שינוי כשאין שיעורים עם תמונה', () => {
+    expect(injectShowcaseBootstrap(BASE_HTML, [{ id: '1', title: 'x', subject: null, gradeMin: null, gradeMax: null, sceneCount: 3, thumbUrl: null }])).toBe(BASE_HTML)
   })
 })

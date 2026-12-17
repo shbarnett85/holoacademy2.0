@@ -225,14 +225,29 @@ function useAverageColor(src?: string): string {
 }
 
 /* התמונה של הפורטל בגרסה הקבועה (עוצמה עדינה, או בלי WebGL): כשהיא מתחלפת, החדשה נמוגה פנימה מעל הקודמת.
-   כשההולוגרמה החיה מוצגת השכבה הזאת מוסתרת, והמעבר שם הוא קו הסריקה (PortalHologram) */
-function PortalImage({ src }: { src: string }) {
+   crossOrigin="anonymous" זהה ל-PortalHologram ול-preload ב-HTML, כדי שהדפדפן יוריד כל תמונה פעם אחת בלבד
+   וישתף אותה בין <img>, WebGL וחישוב הצבע הממוצע (עם נפילה נקייה ללא CORS אם תמונה חיצונית דוחה אותו). */
+function PortalImage({ src, onLoaded }: { src: string; onLoaded?: () => void }) {
   const [pair, setPair] = useState<{ cur: string; prev: string | null }>({ cur: src, prev: null })
+  const [noCors, setNoCors] = useState<string | null>(null)
   if (pair.cur !== src) setPair({ cur: src, prev: pair.cur })
+  const useCors = noCors !== pair.cur
   return (
     <>
-      {pair.prev && <img className="lab-portal__img" src={pair.prev} alt="" draggable={false} />}
-      <img key={pair.cur} className="lab-portal__img lab-portal__img--in" src={pair.cur} alt="" draggable={false} onAnimationEnd={() => setPair((p) => ({ cur: p.cur, prev: null }))} />
+      {pair.prev && <img className="lab-portal__img" src={pair.prev} crossOrigin={noCors === pair.prev ? undefined : 'anonymous'} decoding="async" alt="" draggable={false} />}
+      <img
+        key={`${pair.cur}|${useCors ? 'c' : 'n'}`}
+        className="lab-portal__img lab-portal__img--in"
+        src={pair.cur}
+        crossOrigin={useCors ? 'anonymous' : undefined}
+        decoding="async"
+        fetchPriority="high"
+        alt=""
+        draggable={false}
+        onLoad={onLoaded}
+        onError={() => { if (useCors) setNoCors(pair.cur); else onLoaded?.() }}
+        onAnimationEnd={() => setPair((p) => ({ cur: p.cur, prev: null }))}
+      />
     </>
   )
 }
@@ -347,6 +362,14 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
   const box = comp.portal.box
   const scale = fit?.scale ?? 1
   const liveBg = !!comp.video && moving && !mobileLite
+  /* דחיית טעינת וידאו הרקע (~288KB) עד שתמונת הפורטל הראשונה נטענה (או עד 450ms):
+     library.webp כבר מוצגת מתחת, כך שהווידאו לא גוזל רוחב פס מהתמונה שבפורטל בעלייה הראשונה */
+  const [videoUnlocked, setVideoUnlocked] = useState(!portalSrc)
+  useEffect(() => {
+    if (videoUnlocked) return
+    const t = window.setTimeout(() => setVideoUnlocked(true), 450)
+    return () => window.clearTimeout(t)
+  }, [videoUnlocked])
   const geo = useMemo(() => hologramGeometry(comp), [comp])
   const [holoLive, setHoloLive] = useState(false)
   /* מוכנות לתנועה (onSettled): ההולוגרמה בפורטל סיימה להתכונן, או שלא תהיה הולוגרמה בכלל */
@@ -391,8 +414,8 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
           }}
         >
           <div ref={cameraRef} className="lab-camera">
-          <img src={comp.src} alt="" draggable={false} />
-          {liveBg && (
+          <img src={comp.src} decoding="async" alt="" draggable={false} />
+          {liveBg && videoUnlocked && (
             <video src={comp.video} poster={comp.src} muted loop playsInline autoPlay preload="auto" disablePictureInPicture data-lab-video
               data-playing={videoPlaying ? '' : undefined} onPlaying={() => setVideoPlaying(true)} onError={() => setVideoPlaying(false)} />
           )}
@@ -403,7 +426,7 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
             {geo && state === 'closed' && <PortalGlow comp={comp} tone="gold" />}
             <div className="lab-portal" data-holo-live={holoLive && portalSrc ? '' : undefined} style={{ left: box.x, top: box.y, width: box.width, height: box.height, clipPath: portalClipPath(comp) }}>
               {geo && <PortalIdleBackdrop comp={comp} />}
-              {portalSrc && <PortalImage src={portalSrc} />}
+              {portalSrc && <PortalImage src={portalSrc} onLoaded={() => setVideoUnlocked(true)} />}
               {portalSrc && geo && <PortalStaticLook comp={comp} tone="cyan" />}
               {portalSrc && geo && state === 'closed' && <PortalStaticLook comp={comp} tone="gold" />}
               {portalSrc && geo && <span className="lab-portal__scan" />}

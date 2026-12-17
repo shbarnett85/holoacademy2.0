@@ -53,3 +53,36 @@ export function questToPlayMeta(quest: { title: string; game_data: unknown }, ur
     url,
   }
 }
+
+export interface ShowcaseBootstrapItem {
+  id: string
+  title: string
+  subject: string | null
+  gradeMin: number | null
+  gradeMax: number | null
+  sceneCount: number
+  thumbUrl: string | null
+  hasNarration?: boolean
+}
+
+/* מזריק ל-index.html של דף הבית:
+   1. <link rel="preload" as="image" crossorigin="anonymous" fetchpriority="high"> לתמונות הפורטל הראשונות —
+      כך הדפדפן מוריד את התמונה הראשונה כבר במקביל ל-JS (לפני שה-React בכלל רץ).
+   2. <script id="holo-showcase-data" type="application/json"> עם רשימת השיעורים המוכנה —
+      חוסך סיבוב רשת שלם ל-/api/quests/showcase בכניסה ראשונה (0ms במקום המתנה לשרת/DB). */
+export function injectShowcaseBootstrap(html: string, quests: readonly ShowcaseBootstrapItem[]): string {
+  const withThumb = quests.filter((q) => typeof q.thumbUrl === 'string' && q.thumbUrl.length > 0).slice(0, 8)
+  if (withThumb.length === 0) return html
+  const preloads = withThumb
+    .slice(0, 2)
+    .map((q, idx) => `<link rel="preload" as="image" href="${escapeHtml(q.thumbUrl!)}" crossorigin="anonymous"${idx === 0 ? ' fetchpriority="high"' : ''} />`)
+    .join('\n    ')
+  const safeJson = JSON.stringify({ quests: withThumb })
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029')
+  const script = `<script id="holo-showcase-data" type="application/json">${safeJson}</script>`
+  return html.replace('</head>', `    ${preloads}\n    ${script}\n  </head>`)
+}
