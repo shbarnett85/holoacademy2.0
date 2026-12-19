@@ -123,38 +123,38 @@
 @keyframes leave-mark-out { from { transform: scale(1); } to { transform: scale(0); } }
 .splash { position: fixed; inset: 0; z-index: 9999; overflow: hidden; cursor: pointer; background: var(--page-background); display: grid; place-items: center; --splash-at: 50% 44%; }
 /* מדליון: עיגול לבן גדול עם קו דיו וטבעת תכלת, שהגביש והשם יושבים בתוכו. ממנו נפתח המסך */
-.splash-disc { position: absolute; left: 50%; top: 44%; width: min(82vh, 76vw); aspect-ratio: 1; border-radius: 50%; background: var(--color-surface); border: 5px solid var(--color-ink); box-shadow: 10px 12px 0 var(--color-ink); outline: 10px solid var(--color-holo); outline-offset: -22px; transform: translate(-50%, -50%); animation: splash-disc-in .55s cubic-bezier(.2, 1.35, .4, 1) both; }
+.splash-disc { position: absolute; left: 50%; top: 44%; width: min(82vh, 76vw); aspect-ratio: 1; border-radius: 50%; background: var(--color-surface); border: 5px solid var(--color-ink); box-shadow: 10px 12px 0 var(--color-ink); outline: 10px solid var(--color-holo); outline-offset: -22px; transform: translate(-50%, -50%); animation: splash-disc-in .28s cubic-bezier(.2, 1.35, .4, 1) both; }
 @keyframes splash-disc-in { from { opacity: 0; transform: translate(-50%, -50%) scale(.2); } to { opacity: 1; transform: translate(-50%, -50%); } }
 .splash-body { position: relative; display: flex; flex-direction: column; align-items: center; direction: ltr; margin-top: -12vh; }
-.splash-gem { position: relative; --splash-logo-h: clamp(130px, 23vh, 240px); line-height: 0; animation: splash-gem-in .62s cubic-bezier(.2, 1.5, .4, 1) .3s both; }
+.splash-gem { position: relative; --splash-logo-h: clamp(130px, 23vh, 240px); line-height: 0; animation: splash-gem-in .34s cubic-bezier(.2, 1.5, .4, 1) .1s both; }
 /* צל קשיח לגביש: אותה צורה בדיו, מוסטת */
 @keyframes splash-gem-in { 0% { opacity: 0; transform: translateY(-46vh) rotate(-24deg) scale(.6); } 60% { opacity: 1; } 100% { opacity: 1; transform: none; } }
 /* נצנוצים שנזרקים מהגביש כשהוא נוחת */
-.splash-spark { position: absolute; left: 50%; top: 50%; width: var(--s); height: var(--s); margin: calc(var(--s) / -2); background: var(--c); border: 2px solid var(--color-ink); border-radius: var(--rad, 0); opacity: 0; animation: splash-spark .8s cubic-bezier(.15, .7, .3, 1) .78s both; }
+.splash-spark { position: absolute; left: 50%; top: 50%; width: var(--s); height: var(--s); margin: calc(var(--s) / -2); background: var(--c); border: 2px solid var(--color-ink); border-radius: var(--rad, 0); opacity: 0; animation: splash-spark .48s cubic-bezier(.15, .7, .3, 1) .36s both; }
 @keyframes splash-spark { 0% { opacity: 1; transform: translate(0, 0) rotate(0) scale(.3); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(1); } }
 .splash-word { display: flex; font-family: var(--font-display); font-weight: 900; font-size: clamp(64px, 12vh, 124px); line-height: .95; letter-spacing: .04em; color: var(--color-ink); }
-.splash-word span { display: inline-block; animation: splash-letter .5s cubic-bezier(.2, 1.6, .4, 1) calc(.88s + var(--i) * .09s) both; }
+.splash-word span { display: inline-block; animation: splash-letter .28s cubic-bezier(.2, 1.6, .4, 1) calc(.36s + var(--i) * .045s) both; }
 @keyframes splash-letter { from { opacity: 0; transform: translateY(.55em) scale(.6); } to { opacity: 1; transform: none; } }
-.splash-sub { font-family: var(--font-display); font-weight: 700; font-size: clamp(18px, 3.4vh, 34px); line-height: 1.2; letter-spacing: .5em; margin-inline-end: -.5em; color: var(--color-machine-deep); animation: splash-sub .5s ease 1.32s both; }
+.splash-sub { font-family: var(--font-display); font-weight: 700; font-size: clamp(18px, 3.4vh, 34px); line-height: 1.2; letter-spacing: .5em; margin-inline-end: -.5em; color: var(--color-machine-deep); animation: splash-sub .26s ease .54s both; }
 @keyframes splash-sub { from { opacity: 0; letter-spacing: 1.1em; } to { opacity: 1; letter-spacing: .5em; } }
-.splash-tag { direction: rtl; margin: clamp(12px, 2.6vh, 26px) 0 0; padding: 6px 20px; border-radius: 999px; background: var(--color-surface); border: var(--border-student); box-shadow: var(--shadow-button); font-family: var(--font-display); font-size: clamp(17px, 2.6vh, 24px); font-weight: 700; color: var(--color-ink); animation: splash-letter .5s cubic-bezier(.2, 1.4, .4, 1) 1.55s both; }
+.splash-tag { direction: rtl; margin: clamp(12px, 2.6vh, 26px) 0 0; padding: 6px 20px; border-radius: 999px; background: var(--color-surface); border: var(--border-student); box-shadow: var(--shadow-button); font-family: var(--font-display); font-size: clamp(17px, 2.6vh, 24px); font-weight: 700; color: var(--color-ink); animation: splash-letter .26s cubic-bezier(.2, 1.4, .4, 1) .62s both; }
 /* הפתיחה: הפתח גדל מהגביש, טבעת דיו ותכלת בשפה שלו, והגביש והשם גדלים ונמוגים */
 .splash-ring { position: absolute; left: 50%; top: 44%; width: calc(var(--splash-r) * 2 + 28px); height: calc(var(--splash-r) * 2 + 28px); transform: translate(-50%, -50%); box-sizing: border-box; border-radius: 50%; border: 6px solid var(--color-ink); outline: 8px solid var(--color-holo); outline-offset: -14px; display: none; pointer-events: none; }
 .splash[data-phase=open], .splash[data-phase=out] {
-  animation: splash-iris .75s cubic-bezier(.6, 0, .3, 1) both;
+  animation: splash-iris .44s cubic-bezier(.6, 0, .3, 1) both;
   /* redesign-allow: מסכה (פתח עגול), לא צבע */
   mask-image: radial-gradient(circle at var(--splash-at), transparent var(--splash-r), black calc(var(--splash-r) + 1px));
   /* redesign-allow: מסכה (פתח עגול), לא צבע */
   -webkit-mask-image: radial-gradient(circle at var(--splash-at), transparent var(--splash-r), black calc(var(--splash-r) + 1px));
 }
 .splash[data-phase=open] .splash-ring, .splash[data-phase=out] .splash-ring { display: block; }
-.splash[data-phase=open] .splash-body, .splash[data-phase=out] .splash-body { animation: splash-through .4s ease-in both; }
-.splash[data-phase=open] .splash-disc, .splash[data-phase=out] .splash-disc { animation: splash-disc-out .3s ease-in both; }
+.splash[data-phase=open] .splash-body, .splash[data-phase=out] .splash-body { animation: splash-through .28s ease-in both; }
+.splash[data-phase=open] .splash-disc, .splash[data-phase=out] .splash-disc { animation: splash-disc-out .22s ease-in both; }
 @keyframes splash-disc-out { to { opacity: 0; transform: translate(-50%, -50%) scale(1.25); } }
 @keyframes splash-iris { from { --splash-r: 0px; } to { --splash-r: 125vmax; } }
 @keyframes splash-through { to { opacity: 0; transform: scale(1.5); } }
-.splash[data-phase=out] { opacity: 0; transition: opacity .25s ease; }
-.splash-skip { position: absolute; bottom: clamp(14px, 4vh, 40px); left: 0; right: 0; text-align: center; direction: rtl; font-family: var(--font-display); font-size: 15px; color: var(--color-muted); animation: splash-sub-fade .5s ease 1.8s both; }
+.splash[data-phase=out] { opacity: 0; transition: opacity .2s ease; }
+.splash-skip { position: absolute; bottom: clamp(14px, 4vh, 40px); left: 0; right: 0; text-align: center; direction: rtl; font-family: var(--font-display); font-size: 15px; color: var(--color-muted); animation: splash-sub-fade .3s ease .45s both; }
 @keyframes splash-sub-fade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   .splash-disc, .splash-gem, .splash-word span, .splash-sub, .splash-tag, .splash-skip, .splash[data-phase], .splash[data-phase] .splash-body, .splash[data-phase] .splash-disc { animation: none; }

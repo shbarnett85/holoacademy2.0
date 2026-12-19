@@ -154,9 +154,13 @@ export default function SceneEditModal({
   const [objectiveId, setObjectiveId] = useState(scene.puzzle?.objectiveId ?? '')   // תיוג יעד למידה
 
   const [saving, setSaving] = useState(false)
+  const [audioUrl, setAudioUrl] = useState<string | undefined>(scene.audioUrl)
+  const [regeneratingAudio, setRegeneratingAudio] = useState(false)
+  const [audioStatus, setAudioStatus] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [panelEl, setPanelEl] = useState<HTMLDivElement | null>(null)
+  const spokenTextChanged = narrative !== (scene.narrative ?? '') || dialog !== (scene.drHoloDialog ?? '')
 
   /* זיהוי שינויים שלא נשמרו — למניעת אובדן עבודה בלחיצה מקרית על Escape / רקע / ✕ */
   const isDirty = useMemo(() => {
@@ -190,6 +194,9 @@ export default function SceneEditModal({
 
   function updateChoice(id: string, text: string) {
     setChoices((cs) => cs.map((c) => (c.id === id ? { ...c, text } : c)))
+  }
+  function selectCorrectChoice(id: string) {
+    setChoices((cs) => cs.map((c) => ({ ...c, isCorrect: c.id === id })))
   }
   function updateList(setter: typeof setWords, idx: number, value: string) {
     setter((arr) => arr.map((v, i) => (i === idx ? value : v)))
@@ -271,6 +278,34 @@ export default function SceneEditModal({
       onRegenerateImage(imageTargetId)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'שמירת הסצנה נכשלה')
+    }
+  }
+
+  /* רענון קריינות לסצנה הבודדת — שומר קודם את הטקסט הערוך ומפיק מחדש רק את הקליפ של סצנה זו */
+  async function regenerateSceneAudio() {
+    if (saving || regeneratingAudio) return
+    setRegeneratingAudio(true)
+    setError(null)
+    setAudioStatus(null)
+    try {
+      await persist()
+      const res = await apiFetch(`/api/quests/${questId}/regenerate-audio`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sceneId: scene.id }),
+      })
+      const body = await res.json().catch(() => null)
+      if (!res.ok) throw new Error(body?.error ?? 'הפקת הקריינות נכשלה')
+      const nextUrl = typeof body?.audioUrl === 'string' ? body.audioUrl : undefined
+      if (nextUrl) {
+        setAudioUrl(nextUrl)
+        onSaved({ ...scene, title: title.trim(), narrative, drHoloDialog: dialog, audioUrl: nextUrl })
+        setAudioStatus('✓ הקריינות לסצנה עודכנה בהצלחה')
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'הפקת הקריינות נכשלה')
+    } finally {
+      setRegeneratingAudio(false)
     }
   }
 
@@ -414,6 +449,34 @@ export default function SceneEditModal({
               </div>
             </div>
           )}
+          {/* קריינות לסצנה הבודדת: האזנה והפקה מחדש אחרי עריכת נרטיב/דיאלוג */}
+          <div className="mt-3 p-3 rounded-lg" style={{ background: 'var(--color-ink-wash)', border: '1px solid var(--color-line-strong)' }}>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span style={{ ...labelStyle, marginBottom: 0 }}>🔊 קריינות הסצנה</span>
+              <button
+                type="button"
+                className="holo-button holo-button--staff holo-button--sm"
+                onClick={() => void regenerateSceneAudio()}
+                disabled={saving || regeneratingAudio || (!narrative.trim() && !dialog.trim())}
+                style={{ padding: '0.35rem 0.85rem', fontSize: '0.82rem', fontWeight: 700 }}
+              >
+                {regeneratingAudio ? 'מפיק קריינות…' : audioUrl ? 'הפק מחדש קריינות לסצנה' : 'הפק קריינות לסצנה'}
+              </button>
+            </div>
+            {audioUrl && (
+              <audio controls src={audioUrl} style={{ width: '100%', height: 34, marginTop: 8 }} />
+            )}
+            {audioUrl && spokenTextChanged && !audioStatus && (
+              <p className="text-xs mt-1.5 mb-0" style={{ color: 'var(--color-human-deep)', fontWeight: 600 }}>
+                הטקסט השתנה — לחצו על &quot;הפק מחדש קריינות לסצנה&quot; כדי שהקול יתאים לנוסח החדש.
+              </p>
+            )}
+            {audioStatus && (
+              <p role="status" className="text-xs mt-1.5 mb-0" style={{ color: 'var(--color-correct-text)', fontWeight: 700 }}>
+                {audioStatus}
+              </p>
+            )}
+          </div>
         </div>
 
         {/* חידה */}
@@ -455,16 +518,21 @@ export default function SceneEditModal({
             )}
 
             {choices.length > 0 && (
-              <div className="mt-3 flex flex-col gap-2">
-                <span style={{ ...labelStyle, marginBottom: 0 }}>תשובות</span>
+              <div className="mt-3 flex flex-col gap-2" role="radiogroup" aria-label="בחירת התשובה הנכונה">
+                <span style={{ ...labelStyle, marginBottom: 0 }}>תשובות (לחצו על הסימון כדי לקבוע מה התשובה הנכונה)</span>
                 {choices.map((c) => (
                   <div key={c.id} className="flex items-center gap-2">
-                    <span
-                      title={c.isCorrect ? 'תשובה נכונה' : 'תשובה שגויה'}
-                      style={{ fontSize: '1.1rem', width: '1.5rem', textAlign: 'center' }}
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={c.isCorrect}
+                      aria-label={c.isCorrect ? 'תשובה נכונה' : 'סמן כתשובה הנכונה'}
+                      title={c.isCorrect ? 'תשובה נכונה' : 'לחצו לסמן כתשובה הנכונה'}
+                      onClick={() => selectCorrectChoice(c.id)}
+                      style={{ fontSize: '1.15rem', width: '1.9rem', height: '1.9rem', border: 'none', background: 'transparent', cursor: 'pointer', display: 'grid', placeItems: 'center', flexShrink: 0 }}
                     >
                       {c.isCorrect ? '✅' : '⬜'}
-                    </span>
+                    </button>
                     <input
                       value={c.text}
                       onChange={(e) => updateChoice(c.id, e.target.value)}
@@ -578,13 +646,17 @@ export default function SceneEditModal({
                     />
                     {q.options.map((opt, oi) => (
                       <div key={oi} className="flex items-center gap-2">
-                        <span
-                          title={oi === q.correctIndex ? 'תשובה נכונה' : 'לחץ לסמן כנכונה'}
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={oi === q.correctIndex}
+                          aria-label={oi === q.correctIndex ? 'תשובה נכונה' : 'סמן כתשובה הנכונה'}
+                          title={oi === q.correctIndex ? 'תשובה נכונה' : 'לחצו לסמן כתשובה הנכונה'}
                           onClick={() => setQuizQuestions((arr) => arr.map((x, j) => (j === qi ? { ...x, correctIndex: oi } : x)))}
-                          style={{ fontSize: '1.1rem', width: '1.5rem', textAlign: 'center', cursor: 'pointer' }}
+                          style={{ fontSize: '1.1rem', width: '1.8rem', height: '1.8rem', border: 'none', background: 'transparent', cursor: 'pointer', display: 'grid', placeItems: 'center', flexShrink: 0 }}
                         >
                           {oi === q.correctIndex ? '✅' : '⬜'}
-                        </span>
+                        </button>
                         <input
                           value={opt}
                           onChange={(e) => setQuizQuestions((arr) => arr.map((x, j) => (j === qi ? { ...x, options: x.options.map((o, k) => (k === oi ? e.target.value : o)) } : x)))}
@@ -604,7 +676,7 @@ export default function SceneEditModal({
                 onChange={(e) => setExplCorrect(e.target.value)}
                 rows={2}
                 style={fieldStyle}
-                placeholder="explanationCorrect…"
+                placeholder="הסבר קצר שיוצג לתלמידים לאחר תשובה נכונה…"
               />
             </div>
             <div className="mt-3">
@@ -614,7 +686,7 @@ export default function SceneEditModal({
                 onChange={(e) => setExplIncorrect(e.target.value)}
                 rows={2}
                 style={fieldStyle}
-                placeholder="explanationIncorrect…"
+                placeholder="רמז או הסבר שיוצג לאחר תשובה שגויה…"
               />
             </div>
           </div>

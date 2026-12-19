@@ -7,7 +7,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import express from 'express'
-import { ASSETS_MAX_AGE_SEC, serveClient } from './staticFiles.js'
+import { ASSETS_MAX_AGE_SEC, MEDIA_MAX_AGE_SEC, serveClient } from './staticFiles.js'
 
 let server: Server
 let base = ''
@@ -44,12 +44,15 @@ describe('serveClient', () => {
     expect(r.cache).toBe(`public, max-age=${ASSETS_MAX_AGE_SEC}, immutable`)
   })
 
-  it('index.html וקובץ public בלי hash: בדיקה מול השרת בכל ביקור', async () => {
-    for (const p of ['/', '/index.html', '/sounds/portal.wav']) {
+  it('index.html נבדק מול השרת בכל ביקור (max-age=0), וקבצי מדיה סטטיים נשמרים 7 ימים במטמון', async () => {
+    for (const p of ['/', '/index.html']) {
       const r = await cacheOf(p)
       expect(r.status).toBe(200)
       expect(r.cache).toBe('public, max-age=0')
     }
+    const wav = await cacheOf('/sounds/portal.wav')
+    expect(wav.status).toBe(200)
+    expect(wav.cache).toBe(`public, max-age=${MEDIA_MAX_AGE_SEC}, stale-while-revalidate=86400`)
   })
 
   it('קובץ שלא קיים תחת /assets ממשיך ל-SPA כמו קודם, בלי מטמון ארוך', async () => {

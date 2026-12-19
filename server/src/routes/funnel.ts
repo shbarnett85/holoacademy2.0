@@ -26,8 +26,12 @@ funnelRouter.post('/', async (req, res) => {
   res.json({ ok: true })
 })
 
-/* סיכום למורה/מנהל: ספירה פר-אירוע ב-30 הימים האחרונים + פילוח הדמיות מובילות */
-funnelRouter.get('/summary', requireStaff, async (_req, res) => {
+/* סיכום למנהל-על בלבד: ספירה פר-אירוע ב-30 הימים האחרונים + פילוח הדמיות מובילות */
+funnelRouter.get('/summary', requireStaff, async (req, res) => {
+  if (req.staff?.role !== 'super_admin') {
+    res.status(403).json({ error: 'גישה למנהל-על בלבד' })
+    return
+  }
   try {
     const since = new Date(Date.now() - 30 * 24 * 3600_000).toISOString()
     const { data, error } = await supabaseAdmin

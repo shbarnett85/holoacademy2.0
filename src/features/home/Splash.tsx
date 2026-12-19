@@ -3,11 +3,11 @@ import BrandLogo from '../../shared/ui/BrandLogo'
 
 type Phase = 'in' | 'open' | 'out'
 
-/* הזמנים: הלוגו והשם נבנים (עד ~1.9 שניות), רגע של עמידה, ואז המסך נפתח כמו פורטל */
-const OPEN_AT_MS = 2500
-const IRIS_MS = 780
-const REDUCED_HOLD_MS = 1300
-const REDUCED_FADE_MS = 320
+/* הזמנים: פתיחה זריזה (~0.95 שניות) ואז פתיחת הפורטל (~0.45 שניות) — שומרת על רגע המותג בלי להבריח גולשים קרים */
+const OPEN_AT_MS = 950
+const IRIS_MS = 450
+const REDUCED_HOLD_MS = 550
+const REDUCED_FADE_MS = 220
 
 /* נצנוצים שנזרקים מהלוגו כשהוא נוחת: כיוון, מרחק, גודל, צבע (מהטוקנים) וצורה. קבועים, כדי שהרגע ייראה אותו דבר בכל כניסה */
 const SPARK_COLORS = ['var(--color-holo)', 'var(--color-human)', 'var(--color-surface)', 'var(--color-machine)', 'var(--subject-math)', 'var(--color-human-soft)']

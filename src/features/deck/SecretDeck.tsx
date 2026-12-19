@@ -33,7 +33,14 @@ export default function SecretDeck() {
     }
   }, [idx])
 
-  useEffect(() => { document.title = 'HoloAcademy — GESAwards 2026' }, [])
+  useEffect(() => {
+    document.title = 'HoloAcademy — GESAwards 2026'
+    const meta = document.createElement('meta')
+    meta.name = 'robots'
+    meta.content = 'noindex, nofollow'
+    document.head.appendChild(meta)
+    return () => { meta.remove() }
+  }, [])
 
   function toggleFull() {
     if (document.fullscreenElement) void document.exitFullscreen()

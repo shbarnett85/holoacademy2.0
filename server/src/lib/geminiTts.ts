@@ -90,6 +90,7 @@ export async function synthesizeHebrewNarration(opts: {
           model,
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
           config: {
+            abortSignal: AbortSignal.timeout(60_000),
             responseModalities: ['AUDIO'],
             speechConfig: {
               voiceConfig: {

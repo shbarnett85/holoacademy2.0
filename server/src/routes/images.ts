@@ -930,3 +930,62 @@ imagesRouter.post('/:id/generate-audio', requireCreator, rateLimitByUser('genera
     next(err)
   }
 })
+
+/* ── POST /api/quests/:id/regenerate-audio — רענון קריינות לסצנה בודדת אחרי עריכת טקסט ── */
+imagesRouter.post('/:id/regenerate-audio', requireCreator, rateLimitByUser('regenerate-audio', REGENERATE_PER_MIN), async (req, res, next) => {
+  try {
+    const { sceneId } = (req.body ?? {}) as { sceneId?: string }
+    if (!sceneId || typeof sceneId !== 'string') throw new AppError(400, 'חסר sceneId')
+
+    const { data: quest, error } = await supabaseAdmin
+      .from('quests')
+      .select('id, game_data, created_by, anon_id')
+      .eq('id', req.params.id)
+      .single()
+
+    if (error || !quest?.game_data) throw new AppError(404, 'שיעור לא נמצא')
+    await ensureQuestAccess(req, quest as { created_by?: string | null; anon_id?: string | null })
+    await assertCanCreate(req)
+
+    const gameData = quest.game_data as GameDataRef
+    const buildSpoken = (narrative?: string, dialog?: string) =>
+      [narrative?.trim(), dialog?.trim()].filter(Boolean).join('. ')
+
+    let text = ''
+    let toneHint: string | undefined
+    let publicId = ''
+
+    if (sceneId === ENDING_SCENE_ID.good && gameData.endingGood) {
+      text = [gameData.endingGood.narrative?.trim(), gameData.endingGood.drHoloDialog?.trim(), gameData.endingGood.takeaway?.trim()].filter(Boolean).join('. ')
+      toneHint = 'celebratory, proud and warm'
+      publicId = `audio_ending_closed_${uniqueSuffix()}`
+    } else if (sceneId === ENDING_SCENE_ID.bad && gameData.endingBad) {
+      text = buildSpoken(gameData.endingBad.narrative, gameData.endingBad.drHoloDialog)
+      toneHint = 'encouraging, hopeful and supportive'
+      publicId = `audio_ending_open_${uniqueSuffix()}`
+    } else {
+      const target = gameData.scenes.find((s) => s.id === sceneId)
+      if (!target) throw new AppError(404, 'סצנה לא נמצאה')
+      text = buildSpoken(target.narrative, target.drHoloDialog)
+      toneHint = target.drHoloExpression
+      publicId = `audio_${target.id}_${uniqueSuffix()}`
+    }
+
+    if (!text) throw new AppError(400, 'אין טקסט לקריינות בסצנה זו')
+
+    await chargePaid(req, 'audio', { units: 1, questId: quest.id })
+
+    const { wavBuffer, durationSec } = await synthesizeHebrewNarration({
+      text,
+      toneHint,
+      usage: { questId: quest.id },
+    })
+    const audioUrl = await uploadAudioBuffer(wavBuffer, `holoacademy/${quest.id}`, publicId, 'audio/wav')
+    const saveErr = await saveAudioUrlsFresh(quest.id, [{ sceneId, url: audioUrl }])
+    if (saveErr) throw new AppError(500, saveErr)
+
+    res.json({ sceneId, audioUrl, durationSec })
+  } catch (err) {
+    next(err)
+  }
+})

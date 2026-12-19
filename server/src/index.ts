@@ -28,6 +28,7 @@ import { libraryRouter } from './routes/library.js'
 import { funnelRouter } from './routes/funnel.js'
 import { liveRoomsRouter } from './routes/liveRooms.js'
 import { errorHandler } from './middleware/errors.js'
+import { httpCompression } from './middleware/compress.js'
 import { info, error as logError } from './lib/log.js'
 import { serveClient } from './lib/staticFiles.js'
 
@@ -39,6 +40,7 @@ process.on('unhandledRejection', (reason) => {
 
 const app = express()
 app.disable('x-powered-by')
+app.use(httpCompression)
 
 /* כותרות אבטחה (CSP, HSTS, X-Frame-Options, nosniff, Referrer-Policy) — תנאי סף לסליקה ולגופים ציבוריים */
 const CSP_DIRECTIVES = [
@@ -65,6 +67,9 @@ app.use((_req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY')
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  if (/^\/(?:ges2026(?:\/|$)|deck\/|files\/)/i.test(_req.path)) {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow')
+  }
   if (process.env.NODE_ENV === 'production') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
     res.setHeader('Content-Security-Policy', CSP_DIRECTIVES)
@@ -80,7 +85,7 @@ app.set('trust proxy', 1)
    אין לפתוח לכל origin (allow-all עם credentials = פרצה); same-origin לא צריך CORS
    בכלל, לכן origin:false בטוח. ה-fallback הפתוח נשמר לדב בלבד. */
 const allowedOrigins = process.env.CLIENT_URL
-  ? [process.env.CLIENT_URL, 'http://localhost:5173']
+  ? (process.env.NODE_ENV === 'production' ? [process.env.CLIENT_URL] : [process.env.CLIENT_URL, 'http://localhost:5173'])
   : process.env.NODE_ENV === 'production'
     ? false // same-origin בלבד — בלי CORS
     : true // allow all (dev fallback)
@@ -137,7 +142,7 @@ app.get('/robots.txt', (req, res) => {
   const host = req.headers.host ?? 'holoacademy.ai'
   const proto = process.env.NODE_ENV === 'production' ? 'https' : req.protocol
   res.type('text/plain').send(
-    `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /manage\nDisallow: /analytics\nDisallow: /results\nDisallow: /billing\nSitemap: ${proto}://${host}/sitemap.xml\n`,
+    `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /manage\nDisallow: /analytics\nDisallow: /results\nDisallow: /billing\nDisallow: /ges2026\nDisallow: /deck/\nDisallow: /files/\nSitemap: ${proto}://${host}/sitemap.xml\n`,
   )
 })
 

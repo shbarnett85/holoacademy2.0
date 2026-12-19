@@ -157,7 +157,11 @@ staffRouter.get('/teachers', async (req, res, next) => {
   try {
     requireAdminRole(req)
     const withActive = await hasIsActive('users')
-    /* מנהל-על (ללא school_id) רואה את כל המורים; מנהל רגיל — רק בבית ספרו */
+    /* מנהל-על (ללא school_id) רואה את כל המורים; מנהל רגיל — רק בבית ספרו (ללא school_id → ריק, מונע זליגה חוצת-מוסדות) */
+    if (req.staff!.role !== 'super_admin' && !req.staff!.schoolId) {
+      res.json({ teachers: [] })
+      return
+    }
     let tq = supabaseAdmin
       .from('users')
       .select(withActive ? 'id, name, role, is_active' : 'id, name, role')
@@ -357,7 +361,11 @@ staffRouter.get('/classes', async (req, res, next) => {
     const withGrade = await hasGradeLabel()
     let query = supabaseAdmin.from('classes').select('*').order('name')
     if (isAdmin(req)) {
-      /* מנהל-על (ללא school_id) → כל הכיתות; מנהל רגיל → בית ספרו */
+      /* מנהל-על (ללא school_id) → כל הכיתות; מנהל רגיל ללא school_id → ריק (בידוד דיירים) */
+      if (req.staff!.role !== 'super_admin' && !req.staff!.schoolId) {
+        res.json({ classes: [], ...link })
+        return
+      }
       if (req.staff!.schoolId) query = query.eq('school_id', req.staff!.schoolId)
     } else {
       /* מורה — רק כיתות שהוא מקושר אליהן (class_teachers / teacher_id) */
@@ -635,6 +643,10 @@ staffRouter.get('/students', async (req, res, next) => {
     /* כיתות נגישות */
     let cq = supabaseAdmin.from('classes').select('*')
     if (isAdmin(req)) {
+      if (req.staff!.role !== 'super_admin' && !req.staff!.schoolId) {
+        res.json({ students: [], ...link })
+        return
+      }
       if (req.staff!.schoolId) cq = cq.eq('school_id', req.staff!.schoolId)
     } else {
       const ids = await teacherClassIds(req.staff!.userId)

@@ -84,6 +84,7 @@ async function runGeminiImageCall(opts: {
           model,
           contents: [{ role: 'user', parts: opts.parts }],
           config: {
+            abortSignal: AbortSignal.timeout(90_000),
             responseModalities: ['IMAGE'],
             imageConfig: { aspectRatio: opts.aspectRatio },
             // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -449,9 +449,9 @@ async function accessibleClasses(req: Request): Promise<{ id: string; gradeLabel
     const { data } = await supabaseAdmin.from('classes').select('*')
     rows = (data ?? []) as Record<string, unknown>[]
   } else if (isAdmin(req)) {
-    let q = supabaseAdmin.from('classes').select('*')
-    if (s.schoolId) q = q.eq('school_id', s.schoolId)
-    const { data } = await q
+    /* מנהל רגיל ללא שיוך מוסדי לא מקבל גישה לכל הכיתות במערכת (בידוד דיירים) */
+    if (!s.schoolId) return []
+    const { data } = await supabaseAdmin.from('classes').select('*').eq('school_id', s.schoolId)
     rows = (data ?? []) as Record<string, unknown>[]
   } else {
     const ids = [...(await loadViewer(req)).grants.keys()]

@@ -36,6 +36,7 @@ export async function verifyTurnstile(token: string | undefined, ip: string): Pr
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ secret, response: token ?? '', remoteip: ip }),
+      signal: AbortSignal.timeout(5_000),
     })
     const body = (await res.json()) as { success?: boolean; 'error-codes'?: string[] }
     if (!body.success) {

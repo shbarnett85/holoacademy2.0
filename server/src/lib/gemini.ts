@@ -127,11 +127,13 @@ async function geminiCall(
       else if (system) body.systemInstruction = { parts: [{ text: system }] }
       if (useSearch) body.tools = [{ googleSearch: {} }]
 
+      const attemptTimeout = AbortSignal.timeout(120_000)
+      const fetchSignal = signal ? AbortSignal.any([signal, attemptTimeout]) : attemptTimeout
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
-        ...(signal ? { signal } : {}),
+        signal: fetchSignal,
       })
 
       if (res.ok) {
@@ -230,6 +232,7 @@ export async function getOrCreateGeminiContextCache(
           systemInstruction: { parts: [{ text: systemText }] },
           ttl: `${ttlSeconds}s`,
         }),
+        signal: AbortSignal.timeout(15_000),
       })
       if (!res.ok) {
         /* למשל תוכן מתחת לסף הטוקנים המינימלי של Gemini — זוכרים שלא לנסות שוב 30 דקות */
@@ -352,6 +355,7 @@ export async function callGeminiMultimodal(
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(90_000),
     body: JSON.stringify({
       contents: [{
         role: 'user',

@@ -300,8 +300,18 @@ authRouter.post('/auth/refresh', rateLimitByIp('auth-refresh', 30), async (req, 
     if (error || !data.session || !data.user) throw new AppError(401, 'פג תוקף ההתחברות — יש להתחבר מחדש')
 
     if (!isSuperAdminEmail(data.user.email)) {
-      const { data: userRow } = await supabaseAdmin.from('users').select('id').eq('auth_id', data.user.id).single()
-      if (!userRow || !(await isUserActive(userRow.id))) {
+      const withApproval = await hasApprovalStatus()
+      const { data: userRowRaw } = await supabaseAdmin
+        .from('users')
+        .select('id' + (withApproval ? ', approval_status' : ''))
+        .eq('auth_id', data.user.id)
+        .single()
+      const userRow = userRowRaw as unknown as { id: string; approval_status?: string | null } | null
+      if (!userRow) throw new AppError(403, 'החשבון אינו פעיל — פנה למנהל המערכת')
+      if (userRow.approval_status === 'pending') {
+        throw new AppError(403, 'ההרשמה ממתינה לאישור מנהל בית הספר', 'PENDING_APPROVAL')
+      }
+      if (!(await isUserActive(userRow.id))) {
         throw new AppError(403, 'החשבון הושבת — פנה למנהל המערכת')
       }
     }
