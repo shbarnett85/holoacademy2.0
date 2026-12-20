@@ -156,6 +156,7 @@ export const TOTAL_CRYSTALS = GEM_TOTAL
 
 /* מנוע המשחק — state ולוגיקת מעברים, חפצים ושערים */
 export function useGameEngine(gameData: GameData, options?: EngineOptions) {
+  const reachability = useMemo(() => analyzeReachability(gameData), [gameData])
   const init = options?.initialState
   const [clock] = useState(() => createVisitClock(init?.sceneTimes))
   const answersRef = useRef<AnswerRecord[]>(init?.telemetry?.answers ? [...init.telemetry.answers] : [])
@@ -174,10 +175,11 @@ export function useGameEngine(gameData: GameData, options?: EngineOptions) {
     [clock],
   )
 
-  const [currentSceneId, setCurrentSceneId] = useState(init?.currentSceneId ?? gameData.entrySceneId)
+  const [currentSceneId, setCurrentSceneId] = useState(init && reachability.reachable.has(init.currentSceneId)
+    ? init.currentSceneId : reachability.reachable.has(gameData.entrySceneId) ? gameData.entrySceneId : gameData.scenes[0].id)
   const [inventory, setInventory] = useState<CollectableItem[]>(init?.inventory ?? [])
   const [challengeResults, setChallengeResults] = useState<ChallengeResult[]>(() =>
-    restoreResults(init?.challengeResults, gameData.scenes))
+    restoreResults(init?.challengeResults, gameData.scenes.filter(s => reachability.reachable.has(s.id))))
   /* נקודות מבחן הסיכום שכבר נצברו תוך כדי השאלות, לפני שהאתגר נסגר (כדי שהגביש יתמלא שאלה-שאלה) */
   const [livePoints, setLivePoints] = useState(0)
   const [visitedScenes, setVisitedScenes] = useState<string[]>(init?.visitedScenes ?? [gameData.entrySceneId])
@@ -228,10 +230,22 @@ export function useGameEngine(gameData: GameData, options?: EngineOptions) {
 
   const sceneById = useMemo(() => {
     const map = new Map<string, GameScene>()
-    for (const s of gameData.scenes) map.set(s.id, s)
+    const { reachable, obtainableKeys, pages } = reachability
+    const byId = new Map(pages.map(s => [s.id, s]))
+    for (const s of pages) {
+      const choices = s.choices?.flatMap(c => {
+        if (c.nextSceneId && !reachable.has(c.nextSceneId)) return []
+        const required = new Set(c.requiredItemIds ?? [])
+        const targetKey = c.nextSceneId && byId.get(c.nextSceneId)?.requiresItemId
+        if (targetKey) required.add(targetKey)
+        if ([...required].some(k => !obtainableKeys.has(k))) return []
+        return [{ ...c, requiredItemIds: [...required] }]
+      })
+      const nextSceneId = !s.choices?.length && s.nextSceneId && reachable.has(s.nextSceneId) ? s.nextSceneId : undefined
+      map.set(s.id, { ...s, choices, nextSceneId })
+    }
     return map
-  }, [gameData])
-  const reachability = useMemo(() => analyzeReachability(gameData), [gameData])
+  }, [reachability])
 
   const scene = sceneById.get(currentSceneId) ?? gameData.scenes[0]
   const nextScene = scene.nextSceneId ? sceneById.get(scene.nextSceneId) : undefined
@@ -243,7 +257,9 @@ export function useGameEngine(gameData: GameData, options?: EngineOptions) {
   }
 
   /* האם המעבר הבא חסום בשער נעול שטרם נפתח */
+  // Without the key, Continue must offer a path back to the missing station.
   const gateLocked = !!nextScene?.requiresItemId && !unlockedGates.has(nextScene.id)
+    && inventory.some(item => item.id === nextScene.requiresItemId)
 
   /* scene_enter לסצנה הראשונה (כניסה / resume) — פעם אחת. גם מנגן פורטל-כניסה
      (חור תולעת) — כניסה להדמיה היא מעבר "גדול", כמו היציאה (סיום). */
@@ -345,6 +361,11 @@ export function useGameEngine(gameData: GameData, options?: EngineOptions) {
         /* בחירה נעולה — הפתיחה רק דרך לחיצה על החפץ ב-HUD */
         track('choice_made', currentSceneId, { choiceId: choice.id, blocked: true })
         const missing = required.filter((id) => !inventory.some((i) => i.id === id))
+        if (missing.length && !scene.choices?.some(c =>
+          c.nextSceneId && (c.requiredItemIds ?? []).every(k => inventory.some(i => i.id === k)))) {
+          finishQuest()
+          return
+        }
         flashMessage(
           missing.length > 0
             ? `🔒 השער נעול! חסר לכם: ${missing.map(itemNameById).join(', ')}`
@@ -362,37 +383,29 @@ export function useGameEngine(gameData: GameData, options?: EngineOptions) {
         goToScene(choice.nextSceneId)
       }
     },
-    [inventory, unlockedGates, flashMessage, itemNameById, goToScene, finishQuest, gameData.entrySceneId, track, currentSceneId],
+    [scene.choices, inventory, unlockedGates, flashMessage, itemNameById, goToScene, finishQuest, gameData.entrySceneId, track, currentSceneId],
   )
 
   /* ניסיון התקדמות לסצנה הבאה */
   const advance = useCallback(() => {
     if (!scene.nextSceneId) {
-      /* חגורת ביטחון: סצנה לינארית מנותקת (אין nextSceneId ואין choices) שאינה האחרונה
-         במערך הסצנות — קשר קדימה לסצנה הבאה במקום לסיים בטעות. מגן על הדמיות שבהן ה-AI
-         השאיר את סצנת הכניסה/ביניים ללא קישור (הבאג: scene_lab.next=null → דילוג לסיום). */
-      const idx = gameData.scenes.findIndex((s) => s.id === scene.id)
-      if (idx >= 0 && idx < gameData.scenes.length - 1 && !(scene.choices?.length)) {
-        goToScene(gameData.scenes[idx + 1].id)
-        return
-      }
+      finishQuest()
+      return
+    }
+    if (nextScene?.requiresItemId && !unlockedGates.has(nextScene.id) &&
+        !inventory.some(i => i.id === nextScene.requiresItemId)) {
       finishQuest()
       return
     }
     if (gateLocked && nextScene) {
       const requiredId = nextScene.requiresItemId!
-      const hasItem = inventory.some((i) => i.id === requiredId)
-      if (hasItem) {
-        flashMessage(`🔒 השער נעול — לחצו על ${itemNameById(requiredId)} בתיק כדי לפתוח`)
-      } else {
-        flashMessage(`🔒 השער נעול! חסר לכם: ${itemNameById(requiredId)}`)
-      }
+      flashMessage(`🔒 השער נעול — לחצו על ${itemNameById(requiredId)} בתיק כדי לפתוח`)
       setShakeGate(true)
       setTimeout(() => setShakeGate(false), 500)
       return
     }
     goToScene(scene.nextSceneId)
-  }, [scene, gateLocked, nextScene, inventory, flashMessage, itemNameById, goToScene, finishQuest, gameData])
+  }, [scene, gateLocked, nextScene, inventory, unlockedGates, flashMessage, itemNameById, goToScene, finishQuest])
 
   /* אישור פתיחת השער — נקרא אוטומטית אחרי הבועה או בדילוג */
   const confirmUnlock = useCallback(
@@ -451,9 +464,8 @@ export function useGameEngine(gameData: GameData, options?: EngineOptions) {
         requiredIds = [nextScene.requiresItemId]
         unlockText = nextScene.unlockText
       } else {
-        const lockedChoice = scene.choices?.find(
-          (c) => (c.requiredItemIds?.length ?? 0) > 0 && !unlockedGates.has(c.id),
-        )
+        const locks = scene.choices?.filter(c => c.requiredItemIds?.length && !unlockedGates.has(c.id))
+        const lockedChoice = locks?.find(c => c.requiredItemIds?.includes(itemId)) ?? locks?.[0]
         if (lockedChoice?.nextSceneId) {
           gateId = lockedChoice.id
           targetSceneId = lockedChoice.nextSceneId

@@ -65,6 +65,7 @@ beforeEach(() => {
   h.calibrate.mockClear()
   h.db.sessions = [{ id: 'session', user_id: 'student', quest_id: questId, completed_at: null, resume_revision: 0 }]
   h.db.events = []
+  h.db.quests = []
 })
 
 const send = (url: string, payload: unknown, method = 'POST') => fetch(base + url, {
@@ -94,6 +95,15 @@ const complete = {
 }
 
 describe('session checkpoint and completion', () => {
+  it('excludes a disconnected challenge from a restored score, gem total and denominator', async () => {
+    h.db.quests = [{ id: questId, game_data: { entrySceneId: 'a', scenes: [
+      { id: 'a', puzzle: {}, nextSceneId: 'c' }, { id: 'b', puzzle: {} },
+      { id: 'c', puzzle: {}, nextSceneId: 'd' }, { id: 'd', puzzle: {}, nextSceneId: 'e' }, { id: 'e', puzzle: {} },
+    ] } }]
+    await patch(progress)
+    expect((await send('/session/complete', complete)).status).toBe(200)
+    expect(session()).toMatchObject({ total_score: 2, max_score: 4, gem_points: 2, resume_state: null })
+  })
   it('restores compact results from /start and GET, ignoring stale writes and stripping private fields', async () => {
     expect((await patch(progress)).status).toBe(200)
     await patch({ ...progress, revision: 6, currentSceneId: 'a', challengeResults: [] })

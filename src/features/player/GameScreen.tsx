@@ -220,10 +220,7 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
   const preloadedRef = useRef(false)
 
   const { scene } = engine
-  /* האם זו באמת סצנת הסיום? (אין next *וגם* זו הסצנה האחרונה במערך) — אחרת "המשך"
-     משקף את חגורת הביטחון שמקשרת סצנה מנותקת לסצנה הבאה במקום לסיים */
-  const sceneIdx = gameData.scenes.findIndex((s) => s.id === scene.id)
-  const isFinalScene = !scene.nextSceneId && sceneIdx === gameData.scenes.length - 1
+  const isFinalScene = !scene.nextSceneId && !scene.choices?.length
 
   /* הגדלת כל טקסט-המשחק ב-80% — מוסיף קלאס ל-<html> שמגדיל את font-size של ה-root
      (כל מידות המשחק מבוססות rem וגדלות פרופורציונלית). מוסר ביציאה כדי שלא ישפיע על

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { analyzeReachability, findMissedStation, lessonLengthSettings, minimumBranchLength, type PuzzleSelection } from '../../../src/shared/lib/branchRules.js'
-import { buildQuestPrompt } from '../prompts/questPrompt.js'
-import { bindBranchPlan, planBranches, type BranchPlan } from './branchPlan.js'
+import { assertPlayableForRelease } from './checkLessonRoute.js'
+import { buildQuestPrompt, GENERATION_SYSTEM } from '../prompts/questPrompt.js'
+import { bindBranchPlan, recoverBranchPuzzle, planBranches, type BranchPlan } from './branchPlan.js'
 import { validateHubStructure } from './hubValidation.js'
 import { validateGameData, type GameData } from './questSchemas.js'
 
@@ -113,6 +114,7 @@ describe('lesson sections', () => {
           const gd = build(plan, k)
           const result = validateHubStructure(gd, k)
           expect(result.errors).toEqual([])
+          assertPlayableForRelease({ ...gd, genMeta: { hub: result.hub } })
           checkAllExits(gd)
         }
       }
@@ -255,6 +257,10 @@ describe('lesson sections', () => {
       targetLabel: 'שביל המפתח',
     })
 
+    const visited = ['lab', 'hub', 'key_room', 'door', 'impossible_door', 'climax']
+    expect(findMissedStation(withBroken, visited, [])?.sourceId).toBe('key_room')
+    expect(findMissedStation(withBroken, visited, ['k1'])?.sourceId).toBe('door')
+
     // Student visited every reachable scene, leaving only disconnected + impossible-key rooms → finish allowed!
     expect(
       findMissedStation(
@@ -263,5 +269,80 @@ describe('lesson sections', () => {
         ['k1'],
       ),
     ).toBeNull()
+  })
+})
+
+describe('branch review safeguards', () => {
+  it('keeps a neighbouring reading-page challenge with its context and rejects moves to mandatory stations', () => {
+    const plan = makePlan()
+    const raw = story(plan)
+    const puzzle = raw.scenes[2].puzzle!
+    expect(puzzle.type).toBe('tileSwap')
+    raw.scenes[1].narrative = 'הסבר לחידה'
+    raw.scenes[1].puzzle = puzzle
+    delete raw.scenes[2].puzzle
+    const bound = bindBranchPlan(raw, plan)
+    if ('error' in bound) throw new Error(bound.error)
+    expect((bound.data.scenes as GameData['scenes'])[1]).toMatchObject({ narrative: 'הסבר לחידה', puzzle })
+    expect(validateGameData(bound.data, 3).ok).toBe(true)
+    delete raw.scenes[1].puzzle
+    raw.scenes[3].puzzle = puzzle
+    expect(bindBranchPlan(raw, plan)).toHaveProperty('error')
+    raw.scenes[2].puzzle = puzzle
+    expect(bindBranchPlan(raw, plan)).toHaveProperty('error')
+  })
+
+  it('requests just one missing challenge and ignores unrelated model output', async () => {
+    const plan = makePlan()
+    const raw = story(plan)
+    const key = raw.scenes[4]
+    const puzzle = key.puzzle!
+    delete key.puzzle
+    const result = await recoverBranchPuzzle(raw, plan, async (sceneId, type, context) => {
+      expect(sceneId).toBe(key.id)
+      expect(type).toBe(puzzle.type)
+      expect(context).toContain(key.narrative)
+      return { sceneId, puzzle, nextSceneId: 'skip', collectableItem: null }
+    })
+    expect(result).toEqual(story(plan))
+    expect(bindBranchPlan(result, plan)).toHaveProperty('data')
+    expect(await recoverBranchPuzzle(raw, plan, async () => ({ sceneId: 'wrong', puzzle }))).toBe(raw)
+    expect(await recoverBranchPuzzle(raw, plan, async sceneId => ({ sceneId, puzzle: { type: 'wrong', question: '?' } }))).toBe(raw)
+    delete raw.scenes[2].puzzle
+    expect(await recoverBranchPuzzle(raw, plan, async () => { throw Error('unneeded call') })).toBe(raw)
+  })
+
+  it('selects the matching legacy lock and gives consistent prompt instructions', () => {
+    expect(GENERATION_SYSTEM).toContain('"doorAction"')
+    expect(GENERATION_SYSTEM).not.toContain('"nav_b"')
+    expect(GENERATION_SYSTEM).not.toContain('או על הבחירה הנעולה')
+    const plan = makePlan()
+    const raw = story(plan)
+    Object.assign(raw.scenes[5], { choices: [
+      { text: 'שגוי', requiredItemIds: ['key_2'], unlockText: 'אחר' },
+      { text: 'הצגת חותם', requiredItemIds: ['key_1'], unlockText: 'השומר פותח את השער' },
+    ] })
+    const result = bindBranchPlan(raw, plan)
+    if ('error' in result) throw new Error(result.error)
+    expect((result.data.scenes as GameData['scenes'])[5].choices![0])
+      .toMatchObject({ text: 'הצגת חותם', unlockText: 'השומר פותח את השער' })
+  })
+
+  it('supports order-only books, ignores stale next links and rejects trapped or broken releases', () => {
+    const linear = { entrySceneId: 'a', scenes: [{ id: 'a' }, { id: 'b' }] }
+    expect(analyzeReachability(linear).reachable.size).toBe(2)
+    expect(findMissedStation(linear, ['a'], [])?.targetLabel).toBe('b')
+    assertPlayableForRelease(linear)
+    const stale = { entrySceneId: 'a', scenes: [
+      { id: 'a', nextSceneId: 'hidden', choices: [{ nextSceneId: 'b' }] }, { id: 'b' }, { id: 'hidden' },
+    ] }
+    expect(analyzeReachability(stale).unreachable.map(s => s.id)).toEqual(['hidden'])
+    expect(() => assertPlayableForRelease(stale)).toThrow(/hidden/)
+    for (const target of ['missing', 'b']) {
+      expect(() => assertPlayableForRelease({ entrySceneId: 'a', scenes: [
+        { id: 'a', choices: [{ nextSceneId: 'b' }, { nextSceneId: 'end' }] },
+        { id: 'b', nextSceneId: target }, { id: 'end' },
+      ] })).toThrow()
+    }
   })
 })

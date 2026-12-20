@@ -56,10 +56,18 @@ export interface ReachableSceneLike {
   choices?: { text?: string; nextSceneId?: string | null; requiredItemIds?: string[] }[]
 }
 
+/* Some legacy linear books stored only page order. Infer links exclusively
+   for that format. A missing link in a graph must never bypass a lock. */
+export function linearPages<S extends ReachableSceneLike>(scenes: S[]): S[] {
+  if (scenes.some(s => s.nextSceneId || s.choices?.length || s.requiresItemId || s.collectableItem)) return scenes
+  return scenes.map((s, i) => i + 1 < scenes.length ? { ...s, nextSceneId: scenes[i + 1].id } : s)
+}
+
 /** Fixed-point reachability with key collection from entrySceneId.
  *  Scenes disconnected from the graph or behind unobtainable keys stay out of `reachable`. */
 export function analyzeReachability<S extends ReachableSceneLike>(data: { entrySceneId: string; scenes: S[] }) {
-  const byId = new Map(data.scenes.map((s) => [s.id, s]))
+  const pages = linearPages(data.scenes)
+  const byId = new Map(pages.map((s) => [s.id, s]))
   const reachable = new Set<string>()
   const obtainableKeys = new Set<string>()
   const start = byId.has(data.entrySceneId) ? data.entrySceneId : data.scenes[0]?.id
@@ -80,7 +88,7 @@ export function analyzeReachability<S extends ReachableSceneLike>(data: { entryS
           const t = byId.get(targetId)
           return !!t && (!t.requiresItemId || obtainableKeys.has(t.requiresItemId))
         }
-        if (canEnter(s.nextSceneId)) {
+        if (!s.choices?.length && canEnter(s.nextSceneId)) {
           reachable.add(s.nextSceneId!)
           changed = true
         }
@@ -95,7 +103,7 @@ export function analyzeReachability<S extends ReachableSceneLike>(data: { entryS
     }
   }
   const unreachable = data.scenes.filter((s) => !reachable.has(s.id))
-  return { reachable, unreachable, obtainableKeys }
+  return { reachable, unreachable, obtainableKeys, pages }
 }
 
 /** Safe finish check: if any reachable scene was skipped, returns the visited junction/scene
@@ -110,29 +118,25 @@ export function findMissedStation<S extends ReachableSceneLike>(
   const reach = reachable ?? analyzeReachability(data).reachable
   const seen = new Set(visited)
   const keys = new Set(heldKeys)
-  const byId = new Map(data.scenes.map((s) => [s.id, s]))
-  const missing = data.scenes.filter((s) => reach.has(s.id) && !seen.has(s.id))
-  if (!missing.length) return null
-  const pending = new Set(missing.map((s) => s.id))
-  const canOpenTarget = (id: string) => {
-    const t = byId.get(id)
-    return !!t && (!t.requiresItemId || keys.has(t.requiresItemId))
-  }
-  let fallback: { sourceId: string; targetLabel: string } | null = null
-  for (const s of data.scenes) {
-    if (!seen.has(s.id)) continue
-    if (s.nextSceneId && pending.has(s.nextSceneId)) {
-      const label = byId.get(s.nextSceneId)?.title || missing[0].title || ''
-      if (canOpenTarget(s.nextSceneId)) return { sourceId: s.id, targetLabel: label }
-      fallback ??= { sourceId: s.id, targetLabel: label }
-    }
-    for (const c of s.choices ?? []) {
-      if (!c.nextSceneId || !pending.has(c.nextSceneId)) continue
-      const label = c.text || byId.get(c.nextSceneId)?.title || missing[0].title || ''
-      const locked = (c.requiredItemIds ?? []).some((k) => !keys.has(k)) || !canOpenTarget(c.nextSceneId)
-      if (!locked) return { sourceId: s.id, targetLabel: label }
-      fallback ??= { sourceId: s.id, targetLabel: label }
+  const pages = linearPages(data.scenes)
+  const byId = new Map(pages.map(s => [s.id, s]))
+  const needed = new Set<string>()
+  for (const s of pages) {
+    if (!seen.has(s.id) || !reach.has(s.id)) continue
+    const edges = s.choices?.length ? s.choices : [{ nextSceneId: s.nextSceneId }]
+    for (const c of edges) {
+      const id = c.nextSceneId
+      if (!id || !reach.has(id) || seen.has(id)) continue
+      const target = byId.get(id)!
+      const required = [...(c.requiredItemIds ?? [])]
+      if (target.requiresItemId) required.push(target.requiresItemId)
+      const missingKeys = required.filter(k => !keys.has(k))
+      if (!missingKeys.length) return { sourceId: s.id, targetLabel: c.text || target.title || id }
+      for (const k of missingKeys) needed.add(k)
     }
   }
-  return fallback
+  // An old bookmark can mark a key room as visited without saving its key.
+  // Return to the collectible itself. Never send the player to a blocked door.
+  const room = pages.find(s => reach.has(s.id) && seen.has(s.id) && s.collectableItem && needed.has(s.collectableItem.id))
+  return room ? { sourceId: room.id, targetLabel: room.title || room.id } : null
 }

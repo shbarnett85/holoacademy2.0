@@ -8,10 +8,10 @@ import express from 'express'
 
 const CLASS_ID = '11111111-1111-4111-8111-111111111111'
 const h = vi.hoisted(() => {
-  const state = { inserted: [] as Record<string, unknown>[], existing: [] as { class_id: string }[], withDue: true }
+  const state = { game: { entrySceneId: 'lab', scenes: [{ id: 'lab' }] } as unknown, inserted: [] as Record<string, unknown>[], existing: [] as { class_id: string }[], withDue: true }
   const client = {
     from: (table: string) => {
-      if (table === 'quests') return { select: () => ({ eq: () => ({ single: async () => ({ data: { id: 'q-1', created_by: 'u-1', anon_id: null }, error: null }) }) }) }
+      if (table === 'quests') return { select: () => ({ eq: () => ({ single: async () => ({ data: { id: 'q-1', game_data: state.game, created_by: 'u-1', anon_id: null }, error: null }) }) }) }
       if (table === 'classes') return { select: () => ({ in: async (_c: string, ids: string[]) => ({ data: ids.map((id) => ({ id, school_id: 's-1' })), error: null }) }) }
       return {
         select: () => ({ eq: () => ({ in: async () => ({ data: state.existing, error: null }) }) }),
@@ -61,7 +61,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/quests`
 })
 afterAll(async () => { await new Promise<void>((r) => server.close(() => r())) })
-beforeEach(() => { h.state.inserted = []; h.state.existing = []; h.state.withDue = true })
+beforeEach(() => { h.state.game = { entrySceneId: 'lab', scenes: [{ id: 'lab' }] }; h.state.inserted = []; h.state.existing = []; h.state.withDue = true })
 afterEach(() => { vi.useRealTimers() })
 
 const assign = async (body: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => {
@@ -69,6 +69,13 @@ const assign = async (body: Record<string, unknown>): Promise<{ status: number; 
   return { status: r.status, json: (await r.json()) as Record<string, unknown> }
 }
 const now = (iso: string): void => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(iso)) }
+
+it('תחנה מנותקת מונעת הקצאה לפני כל כתיבה', async () => {
+  h.state.game = { entrySceneId: 'lab', scenes: [{ id: 'lab', nextSceneId: 'end' }, { id: 'end' }, { id: 'lost' }] }
+  const r = await assign({ classIds: [CLASS_ID] })
+  expect(r.status).toBe(422)
+  expect(h.state.inserted).toHaveLength(0)
+})
 
 describe('הקצאה: מועד הגשה', () => {
   it('בלי dueDay — ברירת המחדל: שבוע מהיום ב-23:59 שעון ישראל (קיץ: UTC+3)', async () => {

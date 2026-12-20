@@ -1,3 +1,4 @@
+import { analyzeReachability, type ReachableSceneLike } from '../../../src/shared/lib/branchRules.js'
 import { Router } from 'express'
 import type { Request } from 'express'
 import { z } from 'zod'
@@ -180,10 +181,11 @@ async function effectsLevelOfClass(classId: string | null | undefined) {
 }
 
 /* ספירת אתגרים בהדמיה — לקביעת max_score */
-function countChallenges(gameData: unknown): number {
-  const scenes = (gameData as { scenes?: { puzzle?: unknown }[] } | null)?.scenes
-  if (!Array.isArray(scenes)) return 0
-  return scenes.filter((s) => s.puzzle).length
+function reachableChallenges(gameData: unknown): Set<string> | undefined {
+  const data = gameData as { entrySceneId?: string; scenes?: (ReachableSceneLike & { puzzle?: unknown })[] } | null
+  if (!Array.isArray(data?.scenes)) return undefined
+  const { reachable } = analyzeReachability({ entrySceneId: data.entrySceneId ?? '', scenes: data.scenes })
+  return new Set(data.scenes.filter(s => s.puzzle && reachable.has(s.id)).map(s => s.id))
 }
 
 /* טעינת וריאציה מותאמת-תלמיד (אם קיימת וטבלת quest_variants קיימת) */
@@ -244,7 +246,8 @@ sessionsRouter.post('/start', async (req, res, next) => {
 
     /* max_score לפי מספר האתגרים בהדמיה */
     const { data: quest } = await supabaseAdmin.from('quests').select((await hasQuestSubjectId()) ? 'game_data, subject_id' : 'game_data').eq('id', questId).single()
-    const maxScore = countChallenges((quest as { game_data?: unknown } | null)?.game_data)
+    const variantGameData = await loadVariantGameData(questId, userId)
+    const maxScore = reachableChallenges(variantGameData ?? (quest as { game_data?: unknown } | null)?.game_data)?.size ?? 0
     /* מקצוע חדש לתלמיד = פרופיל חדש ברמת הפתיחה (trigger='seed' ביומן הרמות) — לא מועתק מהגלובלי */
     const startSubjectId = (quest as { subject_id?: string | null } | null)?.subject_id ?? null
     if (startSubjectId && (await hasSubjectLevels())) {
@@ -261,7 +264,6 @@ sessionsRouter.post('/start', async (req, res, next) => {
 
     const { data: created, error } = await supabaseAdmin.from('sessions').insert(payload).select('id').single()
     if (error || !created) throw new AppError(500, 'יצירת session נכשלה: ' + (error?.message ?? ''))
-    const variantGameData = await loadVariantGameData(questId, userId)
     res.status(201).json({ sessionId: created.id, resumed: false, currentSceneId: null, inventory: [], visitedScenes: [], crystals: 0, variantGameData, effectsLevel, isReplay })
   } catch (err) {
     next(err)
@@ -518,14 +520,25 @@ sessionsRouter.post('/:id/complete', async (req, res, next) => {
     if (!parsed.success) throw new AppError(400, 'בקשה לא תקינה: ' + parsed.error.message)
     const saved = resumeDetails(session.resume_state)
     const { sceneTimes } = parsed.data
+    // A teacher may have disconnected a station after the original checkpoint.
+    // Reconcile saved results against the same lesson (or variant) the player loaded.
+    let active: Set<string> | undefined
+    if (saved?.challengeResults?.length) {
+      const variant = await loadVariantGameData(session.quest_id, session.user_id)
+      if (variant) active = reachableChallenges(variant)
+      else {
+        const { data } = await supabaseAdmin.from('quests').select('game_data').eq('id', session.quest_id).maybeSingle()
+        active = reachableChallenges(data?.game_data)
+      }
+    }
     // Union by session + scene. The first completed result wins, including a
     // failure later awarded partial gem credit. Retries never add challenges.
     const challenges = firstByScene([
       ...(saved?.challengeResults ?? []).map(challengeRecord), ...(parsed.data.challenges ?? []),
-    ])
+    ]).filter(c => !active || active.has(c.sceneId))
     const stats = challengeSummary(challenges)
-    const totalScore = challenges.length ? stats.correctChallenges : parsed.data.totalScore
-    const summary = parsed.data.summary && challenges.length
+    const totalScore = challenges.length || active ? stats.correctChallenges : parsed.data.totalScore
+    const summary = parsed.data.summary && (challenges.length || active)
       ? { ...parsed.data.summary, ...stats, ...(sceneTimes?.length ? visitSummary(sceneTimes) : {}) }
       : parsed.data.summary
     let crystalsFull = parsed.data.crystalsFull
@@ -541,9 +554,10 @@ sessionsRouter.post('/:id/complete', async (req, res, next) => {
     /* שכבת המשחק: השרת מחשב את הגבישים השלמים מהנקודות. מה שנשמר בעמודת crystals הישנה זהה, לתאימות */
     const withGems = await hasSessionGems()
     const gemPatch: Record<string, unknown> = withProgress ? { resume_state: null } : {}
+    if (active) gemPatch.max_score = active.size
     if (withGems && parsed.data.finished === true && parsed.data.gemPoints !== undefined && parsed.data.gemPossible !== undefined) {
-      const possible = parsed.data.gemPossible
-      const earned = challenges.length && challenges.every(c => c.gemPoints !== undefined)
+      const possible = active?.size ?? parsed.data.gemPossible
+      const earned = (challenges.length || active) && challenges.every(c => c.gemPoints !== undefined)
         ? challenges.reduce((sum, c) => sum + c.gemPoints!, 0) : parsed.data.gemPoints
       const points = Math.min(earned, possible)
       crystalsFull = wholeGems(points, possible)

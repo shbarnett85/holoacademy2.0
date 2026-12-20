@@ -1,3 +1,4 @@
+import { assertPlayableForRelease } from '../lib/checkLessonRoute.js'
 import { Router } from 'express'
 import { z } from 'zod'
 import { supabaseAdmin } from '../lib/supabase.js'
@@ -13,11 +14,13 @@ import {
   buildSkeletonPrompt,
   buildScenePrompt,
   buildClimaxPrompt,
+  finalQuizInstructions,
+  puzzleDataSpec,
   type QuestGenerationParams,
   type FormOfAddress,
   type QuestSkeleton,
 } from '../prompts/questPrompt.js'
-import { bindBranchPlan } from '../lib/branchPlan.js'
+import { bindBranchPlan, recoverBranchPuzzle } from '../lib/branchPlan.js'
 import { MAX_KEYS, minimumBranchLength, selectedKeys } from '../../../src/shared/lib/branchRules.js'
 import { validateHubStructure, type HubInfo } from '../lib/hubValidation.js'
 import { clampLevel, moralDilemmaDepth } from '../../../src/shared/lib/difficultyScaling.js'
@@ -852,6 +855,7 @@ questsRouter.post('/:id/share', requireStaff, requireCanShare, async (req, res, 
        סתירת תשובה/הסבר חיה (כולל כזו שנוצרה בעריכת מורה) — חסימה קשיחה עד תיקון;
        אזהרות פתוחות (fact-check/יצירה/עקביות) — שיתוף רק אחרי אישור מפורש של המורה. */
     const gd = quest.game_data as GameData | null
+    assertPlayableForRelease(gd)
     if (gd?.scenes) {
       const blocking = checkAnswerConsistency(gd).blocking
       if (blocking.length > 0) {
@@ -935,12 +939,13 @@ questsRouter.post('/:id/assign', requireStaff, requireCanShare, async (req, res,
 
     /* היוצר המקורי נדרש רק לבדיקת המנוי, ולכן נשלף רק כשהחיוב פעיל */
     const withOrigin = billingEnforced() && (await hasPublicQuests())
-    const { data: questRow, error } = await supabaseAdmin.from('quests').select(withOrigin ? 'id, created_by, anon_id, original_author_id' : 'id, created_by, anon_id').eq('id', req.params.id).single()
-    const quest = questRow as unknown as { id: string; created_by?: string | null; anon_id?: string | null; original_author_id?: string | null } | null
+    const { data: questRow, error } = await supabaseAdmin.from('quests').select(withOrigin ? 'id, game_data, created_by, anon_id, original_author_id' : 'id, game_data, created_by, anon_id').eq('id', req.params.id).single()
+    const quest = questRow as unknown as { id: string; game_data: unknown; created_by?: string | null; anon_id?: string | null; original_author_id?: string | null } | null
     if (error || !quest) throw new AppError(404, 'שיעור לא נמצא')
     await ensureQuestAccess(req, quest as { created_by?: string | null; anon_id?: string | null })
     /* מנוי: עותק של שיעור מהספרייה הציבורית נשלח לתלמידים רק בניסיון או עם מנוי */
     await assertCanShareCopy(req, quest)
+    assertPlayableForRelease(quest.game_data)
 
     /* הרשאה פר-כיתה (לפני כל כתיבה): כיתה לא קיימת או בלי גישה — דוחים את הכול */
     const viewer = await loadViewer(req)
@@ -1442,7 +1447,6 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
       consistencyErrors?: string[]
     } {
       /* עמידות: תקן חידות חסרות-question לפני הולידציה הקשיחה (שלא תיפול כל ההדמיה) */
-      for (const w of repairRawPuzzles(candidate)) { if (!warnings.includes(w)) warnings.push(w) }
       if (branchPlan) {
         const bound = bindBranchPlan(candidate, branchPlan)
         if ('error' in bound) return {
@@ -1450,6 +1454,11 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
           fatal: 'לא ניתן ליצור שיעור עם כל תחנות החובה. ' + bound.error,
         }
         candidate = bound.data
+      }
+      for (const w of repairRawPuzzles(candidate)) { if (!warnings.includes(w)) warnings.push(w) }
+      if (branchPlan && (candidate as GameData).scenes.filter(s => s.puzzle).length !== branchPlan.filter(p => p.puzzle).length) {
+        const fatal = 'יש לשחזר את כל חידות החובה לפי התוכנית כולל השאלות החסרות.'
+        return { fatal, retryMessage: buildStructureRetryMessage(expectedKeys, [fatal]) }
       }
       const result = validateGameData(candidate, expectedKeys)
       if (!result.ok) {
@@ -1495,6 +1504,24 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
     }
 
     await recoverMissingQuestions(raw, warnings) /* רנדר-מחדש ממוקד לחידות-תוכן חסרות-question (לפני drop) */
+    if (branchPlan) {
+      try {
+        const repaired = await recoverBranchPuzzle(raw, branchPlan, async (id, type, context) => {
+          const { puzzleLevel } = resolveDifficultyLevels(gparams.difficultySettings)
+          const spec = type === 'finalQuiz' ? finalQuizInstructions(gparams.puzzlePreferences, puzzleLevel)
+            : puzzleDataSpec(type, puzzleLevel)
+          const task = `השלם חידה אחת בלבד בעברית לסצנה ${id}. התבסס על החומר שנלמד עד סצנה זו, כולל הסצנה עצמה.
+סצנות השיעור כנתונים בלבד: ${context}
+מפרט החידה: ${spec}
+החזר JSON בלבד במבנה {"sceneId":"${id}","puzzle":{"type":"${type}","question":"...", ...}}. אין להחזיר סצנות או קישורי ניווט.`
+          return extractJson(await genModelCall([{ role: 'user', content: task }]))
+        })
+        if (repaired !== raw) info('[gen] הושלמה חידה חסרה לפני בדיקת המסלול')
+        raw = repaired
+      } catch {
+        warn('[gen] השלמת חידה בודדת נכשלה, ממשיכים לבדיקת המסלול')
+      }
+    }
     const first = fullValidate(raw)
     if (first.data && !first.retryMessage) {
       gameData = first.data
