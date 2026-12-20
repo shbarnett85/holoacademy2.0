@@ -7,6 +7,7 @@ import cors from 'cors'
 import { supabaseAdmin } from './lib/supabase.js'
 import { engineFor } from './lib/modelRouter.js'
 import { hasGeminiKey } from './lib/gemini.js'
+import { hasRunwareKey } from './lib/runware.js'
 import { getActiveImageProvider } from './lib/geminiImage.js'
 import { paymentProvider } from './lib/billing/subscriptions.js'
 import { injectPlayMeta, injectShowcaseBootstrap, questToPlayMeta } from './lib/playMeta.js'
@@ -102,7 +103,7 @@ app.get('/api/health', (_req, res) => {
     superadminConfigured: !!(process.env.SUPERADMIN_EMAILS?.trim()),
     guestConfigured: !!(process.env.GUEST_EMAIL?.trim()),
     supabaseConfigured: !!(process.env.SUPABASE_URL?.trim()),
-    togetherConfigured: !!(process.env.TOGETHER_API_KEY?.trim()),
+    runwareConfigured: hasRunwareKey(),
     anthropicConfigured: !!(process.env.ANTHROPIC_API_KEY?.trim()),
     geminiConfigured: hasGeminiKey(),
     /* איזה מנוע מריץ את יצירת התוכן והתמונות בפועל (flags+key) — לאימות תפעולי מרחוק */
