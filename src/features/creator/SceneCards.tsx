@@ -80,6 +80,16 @@ function SceneRow({ scene, n, last, coverUrl, coverRegenerating, onRegenerateCov
 
       {/* ── כרטיס הסצנה ── */}
       <div
+        role={onEdit ? 'button' : undefined}
+        tabIndex={onEdit ? 0 : undefined}
+        aria-label={onEdit ? `עריכת סצנה ${n} · ${scene.title}` : undefined}
+        aria-haspopup={onEdit ? 'dialog' : undefined}
+        onKeyDown={onEdit ? e => {
+          if (!e.repeat && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault()
+            onEdit(scene.id)
+          }
+        } : undefined}
         onClick={onEdit ? () => onEdit(scene.id) : undefined}
         title={onEdit ? 'לחצו לעריכת הסצנה' : undefined}
         style={{

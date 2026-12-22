@@ -14,7 +14,7 @@ interface QuestDetails {
   title: string
   created_at: string
   status: string
-  game_data: { entrySceneId?: string; genMeta?: { hub?: HubInfo | null }; scenes: Scene[]; cover?: { imagePrompt?: string; imageUrl?: string }; endingGood?: EndingScene; endingBad?: EndingScene; objectives?: { id: string; text: string }[]; readingScale?: number } | null
+  game_data: { entrySceneId?: string; genMeta?: { hub?: HubInfo | null; warnings?: string[] }; factCheck?: GeneratedQuest['game_data']['factCheck']; scenes: Scene[]; cover?: { imagePrompt?: string; imageUrl?: string }; endingGood?: EndingScene; endingBad?: EndingScene; objectives?: { id: string; text: string }[]; readingScale?: number } | null
 }
 
 /* מצב טיוטה מהספרייה — אותה סביבת עבודה כמו החלון שאחרי יצירה (QuestWorkspace) */
@@ -186,6 +186,12 @@ export default function QuestView() {
   const scenes = quest.game_data?.scenes ?? []
   const endingGood = quest.game_data?.endingGood
   const endingBad = quest.game_data?.endingBad
+  const check = quest.game_data?.factCheck
+  const warnings = [...new Set([
+    ...(check?.status === 'pending' ? ['בעת פתיחת השיעור בדיקת העובדות עדיין התבצעה. בדקו שוב לפני השיתוף.'] : []),
+    ...(check?.error ? ['בדיקת העובדות לא הושלמה. יש לבדוק את התוכן לפני השיתוף.'] : []),
+    ...(check?.warnings ?? []), ...(quest.game_data?.genMeta?.warnings ?? []),
+  ].filter(w => typeof w === 'string' && w.trim()))]
   const statusLabel = quest.status === 'published' ? 'פורסם' : 'טיוטה'
 
   return (
@@ -194,6 +200,7 @@ export default function QuestView() {
       title={quest.title}
       subtitle={`${new Date(quest.created_at).toLocaleDateString('he-IL')} · ${scenes.length} סצנות · ${statusLabel}`}
       scenes={scenes}
+      warnings={warnings}
       entrySceneId={quest.game_data?.entrySceneId}
       cover={quest.game_data?.cover}
       hub={quest.game_data?.genMeta?.hub}

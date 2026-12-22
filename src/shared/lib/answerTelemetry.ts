@@ -263,6 +263,8 @@ export interface FinishInput {
   sceneId: string
   puzzleType: string
   seq: number
+  /** A wrong choice from a previous presentation of this same unfinished question. */
+  restoredMiss?: string | null
   /* תוצאת onResult הקיימת; null = נסגר בלי תשובה */
   result: { correct: boolean; score?: number } | null
   /* הרמה שבה האתגר מוצג (puzzle.difficulty); חסר = לא ידוע */
@@ -332,6 +334,25 @@ function buildPresentationRows(tel: PuzzleTelemetry, input: FinishInput): Presen
   /* בחירה מרובה: שורה לכל בחירה. הראשונה היא מה שנספר; בחירה שנייה נשמרת עם attempt_no=2 */
   if ((puzzleType === 'multipleChoice' || puzzleType === 'trueFalse' || puzzleType === undefined) && result !== null) {
     const selects = st.events.filter((e) => e.k === 'select')
+    // Never label a correct retry as the wrong first answer. Display order and
+    // response time for the prior presentation are unknown after a reload.
+    if (input.restoredMiss && selects.length === 1) {
+      const retry = selects[0]
+      const first: AnswerRecord = {
+        localId: attemptLocalId(sceneId, 0, seq, 1), sceneId, itemIndex: 0, puzzleType,
+        selectedOptionId: input.restoredMiss, selectedPosition: null, correctPosition: null,
+        displayedOrder: null, responseMs: null, interaction: null, attemptNo: 1,
+        isCorrect: false, outcome: 'wrong',
+      }
+      const second: AnswerRecord = {
+        localId: attemptLocalId(sceneId, 0, seq, 2), sceneId, itemIndex: 0, puzzleType,
+        selectedOptionId: String(retry.optionId), selectedPosition: Number(retry.position),
+        correctPosition: st.correctPosition, displayedOrder: st.displayedOrder,
+        responseMs, interaction: cap({ events: st.events }), attemptNo: 2,
+        isCorrect: retry.correct === true, outcome: retry.correct ? 'correct' : 'wrong',
+      }
+      return { ...base, answers: [first, second], moral: null }
+    }
     if (selects.length > 1) {
       const answers: AnswerRecord[] = selects.slice(0, 2).map((sel, i) => {
         const isCorrect = sel.correct === true

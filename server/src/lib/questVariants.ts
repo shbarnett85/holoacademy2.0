@@ -1,3 +1,5 @@
+import { wordSearchTargets, normalizedWord } from '../../../src/shared/lib/wordTargets.js'
+import { distinct } from './generationChecks.js'
 import { callClaude, callHaiku } from './claudeCalls.js'
 import { callGeminiText, callGeminiJSONCached } from './gemini.js'
 import { engineFor } from './modelRouter.js'
@@ -208,24 +210,37 @@ function specForPuzzle(type: string, level: number, finalQuizCount: number): str
 }
 
 /* ולידציה ממוקדת פר-סוג — האם האתגר המחודש שמיש (כדי לא לשבור את המשחק) */
-function puzzleValidForType(p: PuzzleObj): boolean {
+function puzzleValidForType(p: PuzzleObj, quizCount: number): boolean {
   const t = p.type === 'slidingPuzzle' ? 'tileSwap' : p.type
+  if (!p.question.trim()) return false
   switch (t) {
+    case 'tileSwap':
+      return true
     case 'multipleChoice':
-      return !!p.choices && p.choices.length >= 2 && p.choices.filter((c) => c.isCorrect).length === 1
-    case 'trueFalse':
-      return !!p.choices && p.choices.length === 2 && p.choices.filter((c) => c.isCorrect).length === 1
+    case 'trueFalse': {
+      const choices = p.choices ?? []
+      return (t !== 'trueFalse' || choices.length === 2) &&
+        choices.filter(c => c.isCorrect).length === 1 &&
+        distinct(choices.map(c => c.text)) && distinct(choices.map(c => c.id))
+    }
     case 'finalQuiz':
-      return !!p.questions && p.questions.length >= 1 && p.questions.every((q) => q.options.length >= 2 && q.correctIndex >= 0 && q.correctIndex < q.options.length)
+      return !!p.questions && quizCount > 0 && p.questions.length === quizCount &&
+        p.questions.every(q => q.question.trim() && distinct(q.options) && q.correctIndex >= 0 && q.correctIndex < q.options.length)
     case 'wordSearch':
-      return !!p.words && p.words.length >= 3
+      return wordSearchTargets(p.words ?? []).length >= 3
     case 'memory':
     case 'matchPairs':
       return !!p.pairs && p.pairs.length >= 2
-    case 'wordCompletion':
-      return !!p.sentence && p.sentence.includes('___') && ((!!p.answers && p.answers.length > 0) || !!p.answer)
+    case 'wordCompletion': {
+      const answers = p.answers?.length ? p.answers : p.answer ? [p.answer] : []
+      const bank = p.wordBank?.map(normalizedWord)
+      return answers.length > 0 && answers.length === p.sentence?.match(/___/g)?.length &&
+        answers.every(a => normalizedWord(a) && (!bank?.length || bank.includes(normalizedWord(a))))
+    }
     case 'sequenceOrder':
-      return !!p.items && p.items.length >= 2 && !!p.correctOrder && p.correctOrder.length === p.items.length && p.correctOrder.every((id) => p.items!.some((it) => it.id === id))
+      return !!p.items && p.items.length >= 2 && distinct(p.items.map(i => i.id)) &&
+        !!p.correctOrder && distinct(p.correctOrder) && p.correctOrder.length === p.items.length &&
+        p.correctOrder.every(id => p.items!.some(it => it.id === id))
     case 'hangman':
       return !!p.answer && p.answer.trim().length > 0
     case 'moralDilemma':
@@ -424,7 +439,7 @@ ${asked.map((j) => `### אתגר ${indexOf.get(j.sceneId)} → רמת יעד ${j
       const cand: unknown = parsed[n]
       if (!cand || typeof cand !== 'object') return
       const res = puzzleObjectSchema.safeParse({ ...(cand as object), type: j.type })
-      if (!res.success || !puzzleValidForType(res.data)) return
+      if (!res.success || !puzzleValidForType(res.data, j.fqCount)) return
       const merged: PuzzlePart = { ...res.data, type: j.type, difficulty: j.level }
       if (j.type === 'hangman') merged.maxWrong = scaleHangman(j.level).maxWrong
       made.set(j.sceneId, merged)
@@ -634,6 +649,11 @@ export function stripPuzzleNiqqud(puzzle: PuzzlePart): PuzzlePart {
   return withPuzzleText(puzzle, stripPoints(puzzleTextOf(puzzle)))
 }
 
+export function usablePart(part: PuzzlePart, type: string, count: number, level: number | null) {
+  const checked = puzzleObjectSchema.safeParse({ ...part, difficulty: level ?? part.difficulty })
+  return checked.success && normType(checked.data.type) === type && puzzleValidForType(checked.data, count)
+}
+
 /* הרכבת הגרסה של תלמיד: השיעור, עם רמת הקושי של כל אתגר, האתגרים שנכתבו לרמות שלו, והטקסט של רמת הטקסט שלו.
    אתגר שאין לו חלק נשאר כמו בשיעור (עם רמת הקושי של התלמיד); text=null: הטקסט של השיעור. תמונות לא משתנות. */
 export function composeVariant(
@@ -647,6 +667,10 @@ export function composeVariant(
   for (const sc of variant.scenes as unknown as { id: string; puzzle?: PuzzlePart }[]) {
     const got = puzzles.get(sc.id)
     if (!got || !sc.puzzle) continue
+    // Cache entries may have been generated before these checks existed.
+    // Keep the teacher's puzzle if this particular replacement is invalid.
+    const count = Array.isArray(sc.puzzle.questions) ? sc.puzzle.questions.length : 0
+    if (!usablePart(got.part, normType(sc.puzzle.type), count, got.level)) continue
     const p = clone(got.part)
     if (got.level !== null) {
       p.difficulty = got.level

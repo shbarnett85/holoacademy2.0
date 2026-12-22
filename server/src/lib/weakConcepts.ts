@@ -167,10 +167,13 @@ export async function computeWeakConcepts(
 }
 
 /* בלוק הפרומפט של החזרה — המושגים + כלל "זווית חדשה" */
-export function reviewContextBlock(baseTitle: string, concepts: WeakConcept[]): string {
+type ReviewPromptConcept = Omit<WeakConcept, 'successRate'> & { successRate?: number }
+
+export function reviewContextBlock(baseTitle: string, concepts: ReviewPromptConcept[]): string {
   const list = concepts
     .map((c, i) => {
-      const lines = [`### מושג ${i + 1}: ${c.text} (הצלחה כיתתית: ${Math.round(c.successRate * 100)}%)`]
+      const rate = c.successRate == null ? '' : ` (הצלחה כיתתית: ${Math.round(c.successRate * 100)}%)`
+      const lines = [`### מושג ${i + 1}: ${c.text}${rate}`]
       for (const d of c.details) lines.push(`- ${d}`)
       return lines.join('\n')
     })

@@ -114,7 +114,7 @@ ${LESSON_TERM_RULE}
 }
 
 /* שמות סוגי החידות בעברית — לשימוש בפרומפט */
-const PUZZLE_TYPE_NAMES: Record<string, string> = {
+export const PUZZLE_TYPE_NAMES: Record<string, string> = {
   multipleChoice: 'שאלות רב-ברירה',
   trueFalse: 'נכון/לא נכון',
   itemUsage: 'שימוש במפתח (מפתח + שער נעול)',
@@ -275,7 +275,7 @@ function puzzleListText(prefs: PuzzlePreferences | undefined, level: number): st
     .map(([type]) => puzzleDataSpec(type, level))
     .filter(Boolean)
     .map((s) => `- ${s}`)
-  return `\n## סוגי אתגרים נדרשים\nשלב את האתגרים הבאים בסצנות (כל אתגר בשדה puzzle עם "type" מתאים):\n${lines.join('\n')}\n\n### מפרט נתוני האתגרים (חובה למלא בעברית, בהקשר חומר הלימוד, ובהתאמה לרמת הקושי!)\n**חובה מוחלטת: לכל puzzle — בכל סוג, ובכל סצנה כולל הסצנות המאוחרות — חייב להיות שדה "question" לא-ריק בעברית** (שאלה בחידות תוכן, או הוראה קצרה בחידות מבוססות-משחק כמו tileSwap/memory/matchPairs/sequenceOrder). אל תשמיט את "question" לעולם.\n**כסף: אחרי מספר כותבים "שקלים" ("60 שקלים", "20 שקלים הנחה"), לא "60 שקל". זה חל על כל טקסט: נרטיב, שאלות, תשובות והסברים.**\n${specs.join('\n')}`
+  return `\n## סוגי אתגרים נדרשים\nשלב בדיוק את סוגי וכמויות האתגרים הבאים בסצנות (כל אתגר בשדה puzzle עם "type" מתאים):\n${lines.join('\n')}\n\n### מפרט נתוני האתגרים (חובה למלא בעברית, בהקשר חומר הלימוד, ובהתאמה לרמת הקושי!)\n**חובה מוחלטת: לכל puzzle — בכל סוג, ובכל סצנה כולל הסצנות המאוחרות — חייב להיות שדה "question" לא-ריק בעברית** (שאלה בחידות תוכן, או הוראה קצרה בחידות מבוססות-משחק כמו tileSwap/memory/matchPairs/sequenceOrder). אל תשמיט את "question" לעולם.\n**כסף: אחרי מספר כותבים "שקלים" ("60 שקלים", "20 שקלים הנחה"), לא "60 שקל". זה חל על כל טקסט: נרטיב, שאלות, תשובות והסברים.**\n${specs.join('\n')}`
 }
 
 /* הנחיות מבחן הסיכום — אתגר finalQuiz אחד בסצנת השיא */
@@ -668,6 +668,7 @@ ${params.includeDrHolo ? drHoloVoiceInstructions(params.formOfAddress ?? 'plural
 ${levelBlock(readingLevel)}
 ${niqqudBlock(readingLevel)}
 ${puzzleListText(params.puzzlePreferences, puzzleLevel)}
+${params.puzzlePreferences?.types ? 'אל תוסיף חידות מעבר לכמויות שנבחרו. בעמוד ללא חידה השמט את השדה puzzle.' : ''}
 ${finalQuizInstructions(params.puzzlePreferences, puzzleLevel)}
 
 צור עכשיו את ה-JSON המלא של השיעור, לפי כל הכללים שב-system (דיוק עובדתי, התאמה מוחלטת בין עלילת ההרפתקה לנושא השיעור, הסברים, תמונות, שפה ופורמט הפלט) ולפי פרטי הקווסט שלמעלה.${params.questType === 'tour' ? '' : ' זכור: סצנת הפתיחה בנויה על הזרע שהוגרל בסעיף "זרע העלילה והז\'אנר" אך אך ורק בתוך הזירה והמוסד האמיתיים של נושא השיעור — אסור להחליף לזירה מקבילה או מוקטנת.'} החזר JSON תקין בלבד.`
@@ -694,6 +695,10 @@ export interface QuestSkeleton {
   endingBad: string
 }
 
+function lessonContext(params: QuestGenerationParams): string {
+  return [params.reviewContext, objectivesInstructions(params.objectives)].filter(Boolean).join('\n')
+}
+
 /* קריאת השלד — קצרה וסדרתית. מתכננת את רצף הסצנות (ids, תפקיד, beat, חידה) בלי
    טקסט מלא. פלט קטן = מהיר. */
 export function buildSkeletonPrompt(params: QuestGenerationParams): string {
@@ -715,6 +720,7 @@ ${params.subjectName ? `- מקצוע: ${params.subjectName}\n` : ''}- נושא �
 - שכבת גיל: ${grade} (רמה ${level}/20)
 - אורך: **בדיוק ${params.questLength} סצנות**${params.includeDrHolo ? '\n- ד"ר הולו מנחה את המסע' : ''}
 
+${lessonContext(params)}
 ## מבנה הקשת (חובה)
 1. **סצנה ראשונה = מעבדת ד"ר הולו**: מציג את **המשימה המרכזית** (לאן יוצאים, מה לומדים, מה המטרה). ללא חידה.
 2. **סצנות ביניים** (לינאריות): כל אחת מקדמת את המסע לעבר המשימה, במקום/שלב חדש.
@@ -766,6 +772,7 @@ export function buildScenePrompt(params: QuestGenerationParams, skeleton: QuestS
 רצף הסצנות:
 ${skeleton.scenes.map((s, i) => `${i + 1}. [${s.id}] ${s.title} — ${s.beat}`).join('\n')}
 
+${lessonContext(params)}
 ## הסצנה שעליך לכתוב עכשיו: [${scene.id}] — ${scene.role}
 beat: ${scene.beat}
 דמויות/חפצים: ${scene.characters}
@@ -792,6 +799,7 @@ export function buildClimaxPrompt(params: QuestGenerationParams, skeleton: Quest
     ? `"type":"finalQuiz", "question": כותרת, "questions": מערך של **בדיוק ${fqCount}** שאלות אינטגרטיביות (כל שאלה {question, options[${scaleFinalQuiz(puzzleLevel).optionCount}], correctIndex, explanationCorrect, explanationIncorrect}) הבוחנות הבנה כוללת של **כל** השיעור. ${scaleFinalQuiz(puzzleLevel).guidance}`
     : ptype ? puzzleDataSpec(ptype, puzzleLevel) : ''
   return `אתה כותב את **סצנת השיא** (הסצנה האחרונה) + שני הסיומים בשיעור חינוכי בעברית. החזר **JSON בלבד**.
+${lessonContext(params)}
 
 ## המשימה המרכזית: ${skeleton.mission}
 ## מה קרה בסצנות (לסיכום אינטגרטיבי):

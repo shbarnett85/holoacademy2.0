@@ -8,7 +8,7 @@
    ────────────────────────────────────────────────────────────────────────── */
 import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { GRADE_BANDS, SCENE_WORD_CAP, fitsScreen, gradeBandOfQuest, wordCount, type GradeBand, type RefScreenKey } from '../../src/shared/lib/sceneText.ts'
+import { GRADE_BANDS, SCENE_WORD_CAP, fitsScreen, gradeBandOfQuest, wordCount, type RefScreenKey } from '../../src/shared/lib/sceneText.ts'
 import { splitUnits } from '../../src/shared/lib/scenePages.ts'
 
 const raw = JSON.parse(readFileSync(process.argv[2], 'utf8')) as any[]
