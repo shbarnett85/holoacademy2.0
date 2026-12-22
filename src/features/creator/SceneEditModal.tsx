@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useState } from 'react'
 import { apiFetch } from '../../shared/lib/api'
 import { PRIMARY_SCREEN, fitsScreen, gradeBandOfLevel, questionWordBudget, sceneDisplayText, OPTION_WORD_BUDGET, wordCount } from '../../shared/lib/sceneText'
 import { useEscToClose } from '../../shared/ui/useModalA11y'
@@ -310,6 +310,14 @@ export default function SceneEditModal({
   }
 
   useEscToClose(requestClose)
+  useLayoutEffect(() => {
+    if (!panelEl) return
+    const opener = document.activeElement
+    panelEl.focus({ preventScroll: true })
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
+    }
+  }, [panelEl])
 
   return (
     <div
@@ -322,6 +330,23 @@ export default function SceneEditModal({
     >
       <div
         ref={setPanelEl}
+        tabIndex={-1}
+        onKeyDown={e => {
+          if (e.key !== 'Tab') return
+          const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(
+            'button, input, textarea, select, a[href], [tabindex], summary',
+          )).filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length)
+          const first = controls[0]
+          const last = controls[controls.length - 1]
+          if (!first) { e.preventDefault(); return }
+          if (e.shiftKey && (e.target === first || e.target === e.currentTarget)) {
+            e.preventDefault()
+            last.focus()
+          } else if (!e.shiftKey && e.target === last) {
+            e.preventDefault()
+            first.focus()
+          }
+        }}
         className="holo-panel holo-panel--staff w-full"
         style={{
           maxWidth: '40rem',

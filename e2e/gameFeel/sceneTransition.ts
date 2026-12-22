@@ -79,8 +79,8 @@ async function main(): Promise<void> {
 
   const cdp = await ctx.newCDPSession(page)
   const frames: Frame[] = []
-  cdp.on('Page.screencastFrame', (f: { data: string; sessionId: number; metadata: { timestamp: number } }) => {
-    frames.push({ t: f.metadata.timestamp * 1000, data: f.data })
+  cdp.on('Page.screencastFrame', f => {
+    if (f.metadata.timestamp != null) frames.push({ t: f.metadata.timestamp * 1000, data: f.data })
     void cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {})
   })
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 70, everyNthFrame: 1 })

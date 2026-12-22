@@ -6,6 +6,7 @@ import CrystalFusion from './CrystalFusion'
 import { ItemSlots } from './ItemSlots'
 import TopHUD from './TopHUD'
 import PuzzleModal from './PuzzleModal'
+import { choiceVersion, type PendingChoice } from './pendingChoice'
 import ChallengeErrorBoundary from './ChallengeErrorBoundary'
 import { type Placement } from './stageRouting'
 import { useScenePages, type ScenePage } from './useScenePages'
@@ -116,6 +117,7 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
     startFpsProbe()
   }, [effectsLevel])
   const [puzzleOpen, setPuzzleOpen] = useState(false)
+  const puzzleTrigger = useRef<HTMLButtonElement>(null)
   const [fusionTier, setFusionTier] = useState<null | 3 | 5>(null)
   const fusion3FiredRef = useRef(engine.crystalsFull >= 3)
   const fusion5FiredRef = useRef(engine.crystalsFull >= 5)
@@ -132,7 +134,7 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
     if (fusion3FiredRef.current) return
     fusion3FiredRef.current = true
     setFusionTier(3)
-  }, [])
+  }, [setFusionTier])
   /* גופן הסיפור: מרמת טקסט 8 ומעלה. נטען מראש, כדי שהעמוד הראשון לא יוצג לרגע בגופן אחר */
   const storyFont = usesStoryFont(gameData.readingScale)
   useEffect(() => { if (storyFont) void document.fonts?.load(`400 1em '${STORY_FONT_FAMILY}'`, 'א').catch(() => undefined) }, [storyFont])
@@ -222,8 +224,7 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
   const { scene } = engine
   /* האם זו באמת סצנת הסיום? (אין next *וגם* זו הסצנה האחרונה במערך) — אחרת "המשך"
      משקף את חגורת הביטחון שמקשרת סצנה מנותקת לסצנה הבאה במקום לסיים */
-  const sceneIdx = gameData.scenes.findIndex((s) => s.id === scene.id)
-  const isFinalScene = !scene.nextSceneId && sceneIdx === gameData.scenes.length - 1
+  const isFinalScene = engine.isLinearEnd
 
   /* הגדלת כל טקסט-המשחק ב-80% — מוסיף קלאס ל-<html> שמגדיל את font-size של ה-root
      (כל מידות המשחק מבוססות rem וגדלות פרופורציונלית). מוסר ביציאה כדי שלא ישפיע על
@@ -359,8 +360,10 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
   useEffect(() => { if (engine.unlockBubble) sounds.gate() }, [engine.unlockBubble])
 
   /* המקום בשיעור, כפי שנשמר להמשך: המצב של המנוע, ולבית של התלמיד גם מספר העמוד והתמונה שלו */
+  const [pendingChoice, setPendingChoice] = useState<PendingChoice | undefined>(initialState?.pendingChoice)
   const revision = useRef(initialState?.revision ?? 0)
   const resumeState = (): ResumeState => ({
+    pendingChoice: pendingChoice?.sceneId === sceneId ? pendingChoice : undefined,
     revision: ++revision.current, sceneTimes: engine.getSceneTimes(),
     currentSceneId: sceneId, inventory: engine.inventory, visitedScenes: engine.visitedScenes, crystals: crystalsFull,
     challengeResults: engine.challengeResults, telemetry: engine.exportTelemetry(),
@@ -551,7 +554,16 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
       placement={placement}
         puzzle={scene.puzzle!}
         imageUrl={scene.imageUrl}
-        onSolve={engine.solvePuzzle}
+        pendingChoice={pendingChoice}
+        onFirstMiss={optionId => {
+          const miss = { sceneId, optionId, version: choiceVersion(scene.puzzle!) }
+          setPendingChoice(miss)
+          if (!exitingRef.current) saveResume?.({ ...resumeState(), pendingChoice: miss })
+        }}
+        onSolve={(correct, score, points) => {
+          setPendingChoice(undefined)
+          engine.solvePuzzle(correct, score, points)
+        }}
         onLivePoints={engine.setLivePoints}
         gemsPerPoint={engine.gemPossible > 0 ? GEM_TOTAL / engine.gemPossible : 1}
         isFinalChallenge={isFinalChallenge}
@@ -567,7 +579,10 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
           }
         }}
         onLiveProbe={live ? live.setProbe : undefined}
-        onClose={() => fadeSwap(() => setPuzzleOpen(false))}
+        onClose={() => fadeSwap(() => {
+          setPuzzleOpen(false)
+          requestAnimationFrame(() => puzzleTrigger.current?.focus({ preventScroll: true }))
+        })}
         onContinue={() => {
           const hasItem = !!scene.collectableItem
           const hasChoices = !!scene.choices?.length
@@ -775,7 +790,7 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
             className="flex flex-col items-center gap-3 w-full"
           >
             {scene.puzzle && !engine.puzzleSolved && (
-              <button className="holo-button text-lg" style={{ padding: '0.8rem 2rem' }} onClick={openPuzzle}>
+              <button className="holo-button text-lg" style={{ padding: '0.8rem 2rem' }} ref={puzzleTrigger} onClick={openPuzzle}>
                 {scene.puzzle.type === 'finalQuiz' ? 'התחילו את מבחן הסיכום' : 'פתרו את האתגר'}
               </button>
             )}

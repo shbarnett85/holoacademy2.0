@@ -1,3 +1,4 @@
+import { wordSearchTargets } from '../../../shared/lib/wordTargets'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { sounds } from '../gameFeel/engine'
 import type { Puzzle } from '../useGameEngine'
@@ -21,10 +22,7 @@ interface Built { grid: string[][]; size: number; words: string[]; answerCells: 
 
 /* בניית רשת אותיות לפי כיווני הקושי: אופקי / אנכי / הפוך / אלכסונים */
 function buildGrid(rawWords: string[], scale: WordSearchScale): Built {
-  const words = rawWords
-    .map((w) => w.replace(/[^א-ת]/g, ''))
-    .filter((w) => w.length >= 2)
-    .slice(0, scale.wordCount)
+  const words = wordSearchTargets(rawWords).slice(0, scale.wordCount)
   const longest = words.reduce((m, w) => Math.max(m, w.length), 3)
   const size = Math.min(16, Math.max(scale.gridSize, longest + 1))
   const grid: (string | null)[][] = Array.from({ length: size }, () => Array(size).fill(null))

@@ -1412,3 +1412,16 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* In portrait use the measured HUD height for a second row. Keep all real keys usable. */
+@media (max-width: 640px) {
+  .holo-hud-top { flex-wrap: wrap; gap: .4rem; padding-inline: .5rem; }
+  .holo-hud-top .holo-hud-controls { display: contents !important; }
+  .holo-hud-top .holo-hud-title { flex: 1 1 0; overflow: hidden; }
+  .holo-hud-top .holo-hud-name { max-width: 22%; overflow: hidden; }
+  .holo-hud-top .holo-hud-inventory {
+    order: 1; flex: 1 0 100%; justify-content: center; flex-wrap: wrap;
+    --hud-slot: 2rem; --hud-slot-gap: .25rem;
+  }
+  .holo-hud-inventory button:disabled { display: none; }
+}

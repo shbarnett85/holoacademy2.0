@@ -75,13 +75,13 @@ function FormNotice({ role, children }: { role: 'alert' | 'status'; children: Re
 }
 
 /* סרגל בחירה — המילוי לפי הערך דרך --p */
-function NeonSlider({ value, min, max, onChange }: { value: number; min: number; max: number; onChange: (n: number) => void }) {
+function NeonSlider({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (n: number) => void }) {
   const p = min === max ? 100 : ((value - min) / (max - min)) * 100
   /* צליל קליק בלחיצה ובשחרור — אך בלחיצה בודדת (ללא גרירה) רק קליק אחד:
      pointerdown מנגן תמיד; pointerup מנגן רק אם הייתה תזוזה (גרירה) בין הלחיצה לשחרור. */
   const pressed = useRef(false)
   const moved = useRef(false)
-  return <input type="range" min={min} max={max} value={value}
+  return <input aria-label={label} type="range" min={min} max={max} value={value}
     onChange={(e) => onChange(Number(e.target.value))}
     onPointerDown={() => { pressed.current = true; moved.current = false; playSound('click') }}
     onPointerMove={() => { if (pressed.current) moved.current = true }}
@@ -231,7 +231,14 @@ function Studio() {
 
   return (
     <div className="cf holo-page-enter" dir="rtl" style={{ position: 'relative', minHeight: '100vh', overflowX: 'clip', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-display)', background: 'var(--page-background)' }}>
-      <style>{`@keyframes cf-spin { to { transform: rotate(360deg); } }
+      <button type="button" className="cf-skip holo-button holo-button--staff"
+        onClick={() => document.querySelector<HTMLButtonElement>('.cf .holo-button--subject')?.focus()}>
+        מעבר לבחירת מקצוע ולנושא השיעור
+      </button>
+      <style>{`
+        .cf-skip { position: absolute; inset-inline-start: 1rem; top: 1rem; z-index: 90; }
+        .cf-skip:not(:focus) { clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; pointer-events: none; }
+        @keyframes cf-spin { to { transform: rotate(360deg); } }
         /* הכפתורים באולפן נשארים בגופן התצוגה של המסך (המחלקה holo-button קובעת Heebo) */
         .cf .holo-button { font-family: inherit; }
         /* כל עמודה ממלאת לפחות את גובה המסך, אך כשהעמודה של החידות גדלה מעבר לו — רק היא גדלה (align-items: flex-start) */
@@ -313,7 +320,7 @@ function Studio() {
         <div className="cf-col" style={{ ...col, flex: '2 1 440px' }}>
           {s.status === 'error' && (
             <div style={{ ...glass, padding: '16px 20px', background: 'var(--color-wrong-tint)', textAlign: 'center' }}>
-              <p style={{ color: 'var(--color-ink)' }}>{s.error}</p>
+              <p role="alert" style={{ color: 'var(--color-ink)' }}>{s.error}</p>
               {s.error === BILLING_TEXT.errNeedsPlan
                 /* הניסיון נגמר ואין מנוי: במקום "נסה שוב", הדרך למסך המנוי */
                 ? <button className="holo-button holo-button--staff" data-billing-link onClick={() => navigate('/billing')} style={{ marginTop: 10, padding: '8px 18px', fontWeight: 600 }}>{BILLING_TEXT.myPlanLink}</button>
@@ -394,7 +401,7 @@ function Studio() {
             <div style={{ marginBottom: 14 }}>
               <label style={fieldLabel}>נושא השיעור</label>
               <Tooltip text={TT.title} block>
-                <input className="cf-in" style={inputBase} maxLength={LESSON_TITLE_MAX} value={s.title} onChange={(e) => s.set({ title: e.target.value })} placeholder="למשל: מסע אל מערכת השמש" />
+                <input aria-label="נושא השיעור" required className="cf-in" style={inputBase} maxLength={LESSON_TITLE_MAX} value={s.title} onChange={(e) => s.set({ title: e.target.value })} placeholder="למשל: מסע אל מערכת השמש" />
               </Tooltip>
             </div>
 
@@ -435,7 +442,7 @@ function Studio() {
             )}
             {importError && <p style={{ ...errorNote, marginBottom: 8 }}><BrandIcon name="alert" size={13} style={{ marginLeft: 4 }} />{importError}</p>}
             <Tooltip text={TT.curriculum} block>
-              <textarea className="cf-in" style={{ ...inputBase, marginBottom: 14, lineHeight: 1.55, minHeight: 110, flex: 1, resize: 'vertical' }} maxLength={LESSON_CONTENT_MAX} value={s.curriculum} onChange={(e) => s.set({ curriculum: e.target.value })} placeholder="תארו את חומר הלימוד: נושאים, מושגים, עובדות חשובות…" />
+              <textarea aria-label="תוכן הלימוד" className="cf-in" style={{ ...inputBase, marginBottom: 14, lineHeight: 1.55, minHeight: 110, flex: 1, resize: 'vertical' }} maxLength={LESSON_CONTENT_MAX} value={s.curriculum} onChange={(e) => s.set({ curriculum: e.target.value })} placeholder="תארו את חומר הלימוד: נושאים, מושגים, עובדות חשובות…" />
             </Tooltip>
 
             {enhanceError && <p style={{ ...errorNote, marginBottom: 10 }}><BrandIcon name="alert" size={13} style={{ marginLeft: 4 }} />{enhanceError}</p>}
@@ -519,9 +526,9 @@ function Studio() {
                 <label style={{ ...fieldLabel, margin: 0 }}>אורך השיעור</label>
                 <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--color-ink)' }}>{length} סצנות</span>
               </div>
-              <NeonSlider value={length} min={Math.min(minLength, maxLength)} max={maxLength} onChange={(n) => s.set({ questLength: n })} />
+              <NeonSlider label="אורך השיעור בסצנות" value={length} min={Math.min(minLength, maxLength)} max={maxLength} onChange={(n) => s.set({ questLength: n })} />
               <div style={{ ...micro, fontSize: 9.5, color: 'var(--color-muted)', marginTop: 7 }}>{Math.min(minLength, maxLength)} — {maxLength} סצנות</div>
-              {keys > 0 && minLength <= maxLength && s.questLength < minLength && (
+              {minLength <= maxLength && s.questLength < minLength && (
                 <FormNotice role="status">האורך הותאם ל־{minLength} סצנות כדי לכלול את כל המסלולים והחידות.</FormNotice>
               )}
             </div>
@@ -535,7 +542,7 @@ function Studio() {
                 <label style={{ ...fieldLabel, margin: 0 }}>שכבת גיל</label>
                 <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--color-ink)' }}>{gradeText(s.writingLevel)}</span>
               </div>
-              <NeonSlider value={s.writingLevel} min={GRADE_LEVEL_MIN} max={GRADE_LEVEL_MAX}
+              <NeonSlider label="שכבת גיל" value={s.writingLevel} min={GRADE_LEVEL_MIN} max={GRADE_LEVEL_MAX}
                 onChange={(lv) => s.set({ writingLevel: lv, puzzleDifficulty: lv })} />
             </div>
             </Tooltip>
@@ -547,7 +554,7 @@ function Studio() {
                 <label style={{ ...fieldLabel, margin: 0 }}>קושי חידות</label>
                 <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--color-ink)' }}>{gradeText(s.puzzleDifficulty)}</span>
               </div>
-              <NeonSlider value={s.puzzleDifficulty} min={GRADE_LEVEL_MIN} max={GRADE_LEVEL_MAX}
+              <NeonSlider label="קושי החידות" value={s.puzzleDifficulty} min={GRADE_LEVEL_MIN} max={GRADE_LEVEL_MAX}
                 onChange={(lv) => s.set({ puzzleDifficulty: lv })} />
             </div>
             </Tooltip>

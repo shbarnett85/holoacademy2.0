@@ -23,6 +23,9 @@ export function ItemSlots({ inventory, justCollected, onUseItem }: { inventory: 
           return (
             <button
               key={i}
+              disabled={!item}
+              aria-hidden={!item || undefined}
+              aria-label={item?.name}
               onClick={() => item && onUseItem(item.id)}
               title={item?.name ?? ''}
               /* תא עם חפץ הוא כפתור לכל דבר; תא ריק אינו לחיץ, ולכן בלי תכלת */

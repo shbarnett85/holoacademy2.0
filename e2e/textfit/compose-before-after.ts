@@ -1,6 +1,6 @@
 /* מרכיב צילום "לפני | אחרי" לכל מסך ייחוס — אותו טקסט, אותו מסך (לפני = הפריסה הישנה עם גלילה, אחרי = הפריסה החדשה).
    הרצה:  npx tsx e2e/textfit/compose-before-after.ts <dir-with-baseline-and-layout-pngs> <outDir> */
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { launch } from './lab.ts'
 

@@ -6,7 +6,7 @@ import type { GameData } from './questSchemas.js'
 import { clampLevel } from '../../../src/shared/lib/difficultyScaling.js'
 import { writePuzzleParts, writeTextPart } from './variantCheck.js'
 import {
-  baseTextLevel, composeVariant, isPointed, niqqudPuzzlePart, niqqudTextPart, puzzleNeeds, puzzleTextOf,
+  baseTextLevel, composeVariant, usablePart, isPointed, niqqudPuzzlePart, niqqudTextPart, puzzleNeeds, puzzleTextOf,
   storyTextOf, stripPuzzleNiqqud, stripTextNiqqud,
   type PuzzlePart, type TextPart, type VariantLevels,
 } from './questVariants.js'
@@ -303,7 +303,8 @@ export function createVariantShare(deps: VariantShareDeps = {}) {
         let madePuzzles = 0
         let sharedPuzzles = 0
         await Promise.all(puzzleSlots.map(async (p) => {
-          const got = (await valueOf(p.slot)) as PuzzlePart | null
+          const candidate = (await valueOf(p.slot)) as PuzzlePart | null
+          const got = candidate && usablePart(candidate, p.need.type, p.need.fqCount, p.need.level) ? candidate : null
           let part: PuzzlePart = got ?? p.src
           let key: string | null = got && 'key' in p.slot ? p.slot.key : null
           if (got) { if (p.slot.kind === 'mine') madePuzzles++; else sharedPuzzles++ }
@@ -313,7 +314,10 @@ export function createVariantShare(deps: VariantShareDeps = {}) {
               const plain = part
               const nKey = (key ?? p.prefix + 'lesson') + N
               const withPoints = (await pointed(m, nKey, () => niqqudPuzzle(plain), (v) => isPointed(puzzleTextOf(v as PuzzlePart)))) as PuzzlePart | null
-              if (withPoints) { part = withPoints; if (key) key = nKey }
+              if (withPoints && usablePart(withPoints, p.need.type, p.need.fqCount, p.need.level)) {
+                part = withPoints
+                if (key) key = nKey
+              }
             }
           }
           if (part !== p.src) placed.set(p.need.sceneId, { part, level: p.need.level })
