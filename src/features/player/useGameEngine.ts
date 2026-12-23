@@ -3,7 +3,7 @@ import { GEM_TOTAL, gemsValue, wholeGems } from '../../shared/lib/gemModel'
 import type { AnalyticsSummary } from './sessionTracker'
 import { challengeRecord, challengeSummary, restoreResults, visitSummary,
   type ChallengeRecord, type ChallengeResult, type SceneTime } from '../../shared/lib/sessionProgress'
-import { analyzeReachability, findMissedStation } from '../../shared/lib/branchRules'
+import { analyzeReachability, findMissedStation, linearSuccessor } from '../../shared/lib/branchRules'
 import { createVisitClock } from './visitClock'
 export type { ChallengeResult } from '../../shared/lib/sessionProgress'
 import {
@@ -17,6 +17,7 @@ type LocalEventType =
   | 'item_used_wrong' | 'session_completed'
 
 export interface EngineInitialState {
+  pendingChoice?: import('./pendingChoice').PendingChoice
   currentSceneId: string
   inventory: CollectableItem[]
   visitedScenes: string[]
@@ -248,7 +249,8 @@ export function useGameEngine(gameData: GameData, options?: EngineOptions) {
   }, [reachability])
 
   const scene = sceneById.get(currentSceneId) ?? gameData.scenes[0]
-  const nextScene = scene.nextSceneId ? sceneById.get(scene.nextSceneId) : undefined
+  const successor = linearSuccessor(reachability.pages, scene, visitedScenes)
+  const nextScene = successor && reachability.reachable.has(successor.id) ? sceneById.get(successor.id) : undefined
 
   /* עדכון ה-Hub האחרון — סצנה עם 2+ בחירות ניווט *פתוחות* נחשבת צומת
      (סצנת מכשול עם בחירה נעולה + חזרה אינה צומת) */
@@ -388,11 +390,11 @@ export function useGameEngine(gameData: GameData, options?: EngineOptions) {
 
   /* ניסיון התקדמות לסצנה הבאה */
   const advance = useCallback(() => {
-    if (!scene.nextSceneId) {
+    if (!nextScene) {
       finishQuest()
       return
     }
-    if (nextScene?.requiresItemId && !unlockedGates.has(nextScene.id) &&
+    if (nextScene.requiresItemId && !unlockedGates.has(nextScene.id) &&
         !inventory.some(i => i.id === nextScene.requiresItemId)) {
       finishQuest()
       return
@@ -404,8 +406,8 @@ export function useGameEngine(gameData: GameData, options?: EngineOptions) {
       setTimeout(() => setShakeGate(false), 500)
       return
     }
-    goToScene(scene.nextSceneId)
-  }, [scene, gateLocked, nextScene, inventory, unlockedGates, flashMessage, itemNameById, goToScene, finishQuest])
+    goToScene(nextScene.id)
+  }, [gateLocked, nextScene, inventory, unlockedGates, flashMessage, itemNameById, goToScene, finishQuest])
 
   /* אישור פתיחת השער — נקרא אוטומטית אחרי הבועה או בדילוג */
   const confirmUnlock = useCallback(
@@ -632,6 +634,7 @@ export function useGameEngine(gameData: GameData, options?: EngineOptions) {
     justCollected,
     finished,
     gateLocked,
+    isLinearEnd: !nextScene && !scene.choices?.length,
     puzzleSolved,
     canCollect,
     unlockBubble,

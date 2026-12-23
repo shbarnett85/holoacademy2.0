@@ -31,7 +31,7 @@ export type PaidOp = 'lesson' | 'image' | 'imageEdit' | 'audio' | 'variant' | 'r
    variant = יחידה אחת של גרסה אישית (ראו VARIANT_UNITS): מחויב רק מה שנכתב בפועל. */
 export const PAID_COST: Record<PaidOp, number> = {
   lesson: 80,
-  image: 4,
+  image: 6, // Runware Qwen-Image (20 steps) + review, estimated in agorot
   imageEdit: 25,
   audio: 1,
   variant: 5,

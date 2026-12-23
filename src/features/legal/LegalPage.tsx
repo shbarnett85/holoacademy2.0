@@ -33,7 +33,7 @@ const DOCS: Record<LegalDocKind, { title: string; subtitle: string; updated: str
       {
         heading: '3. ספקי תשתית ועיבוד מידע',
         body: [
-          'המערכת פועלת על תשתיות ענן מאובטחות (Supabase, Railway, Cloudinary) ומשתמשת בממשקי בינה מלאכותית (Google Gemini, Together AI) ליצירת תכני שיעורים, איורים וקריינות — ללא העברת פרטים מזהים אישיים של תלמידים לספקי ה-AI.',
+          'המערכת פועלת על תשתיות ענן מאובטחות (Supabase, Railway, Cloudinary) ומשתמשת בממשקי בינה מלאכותית (Google Gemini, Runware) ליצירת תכני שיעורים, איורים וקריינות — ללא העברת פרטים מזהים אישיים של תלמידים לספקי ה-AI.',
         ],
       },
       {

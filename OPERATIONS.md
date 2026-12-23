@@ -5,7 +5,7 @@
 ## ארכיטקטורה בשורה
 - **פרודקשן**: Railway מגיש את `main` — **כל push ל-main הוא deploy** (~1-2 דק׳). Express מגיש גם את ה-React bundle וגם את ה-API (same-origin).
 - **DB**: Supabase — **משותף לפיתוח ולפרודקשן** (אין staging). כל כתיבה מקומית נראית מיד באוויר. נתוני בדיקה: לסמן בכותרת (`__X_E2E__`) ולמחוק מיד.
-- **AI**: יצירה על Sonnet, ולידציה/תיקונים על Haiku (Anthropic); תמונות Together; אחסון תמונות Supabase Storage.
+- **AI**: יצירה על Sonnet, ולידציה/תיקונים על Haiku (Anthropic); תמונות Runware (Qwen-Image), עריכת תמונה ב-Gemini; אחסון תמונות Supabase Storage.
 
 ## הרצה מקומית
 ```
@@ -17,7 +17,7 @@ npm run dev:server   # שרת (3001, tsx watch)
 ## משתני סביבה (שמות בלבד)
 | קבוצה | משתנים |
 |---|---|
-| AI | `ANTHROPIC_API_KEY`, `TOGETHER_API_KEY` |
+| AI | `ANTHROPIC_API_KEY`, `RUNWARE_API_KEY`, `GEMINI_API_KEY` |
 | Supabase | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY` |
 | מיגרציות (DDL) | `SUPABASE_DB_HOST` + `SUPABASE_DB_PASSWORD` **או** `DATABASE_URL` |
 | אימות | `JWT_SECRET` (טוקן תלמידי PIN), `SUPERADMIN_EMAILS` (מופרד בפסיקים) |
@@ -71,3 +71,10 @@ curl -sk https://holoacademy.ai/api/quests/showcase   # 14 הדמיות רשמי
 | עמודה חדשה "לא נתפסת" אחרי DDL | `NOTIFY pgrst, 'reload schema'` + ריסטרט שרת |
 | עברית משובשת בכלי shell (מכונת החלונות) | לעבוד דרך סקריפט `tsx` בתוך `server/` — לא PowerShell/curl ישיר |
 | `git push` נכשל ב-TLS (מכונת הפיתוח) | `git -c http.sslVerify=false push` |
+
+## יצירת תמונות לשיעורים
+
+- הגדירו בשרת בלבד את `RUNWARE_API_KEY`. ברירת המחדל היא `IMAGE_PROVIDER=runware`. עריכת תמונה קיימת בעברית משתמשת ב-Gemini. בחירה מפורשת ב-`IMAGE_PROVIDER=gemini` מפעילה אותו גם ליצירה.
+- לפני הפריסה ודאו שהמפתח הוגדר. לאחריה בדקו ב-`/api/health` שהשדות `imageProvider` ו-`runwareConfigured` הם `runware` ו-`true`. הבדיקה מאשרת נוכחות מפתח בלבד. לאימות אמיתי צרו תמונה אחת ובדקו שנשמרה לאחר טעינה מחדש.
+- המודל הוא [Qwen-Image](https://runware.ai/docs/models/alibaba-qwen-image) (`runware:108@1`) עם 20 צעדים. לוג השימוש רושם את עלות הספק כשזו זמינה. אומדן התקציב היומי הוא 6 אגורות לתמונה כולל בקרת איכות.
+- בשיעור קיים בחרו ״השלם תמונות חסרות״ כדי לשמור על תמונות קיימות. במקרה של שגיאת חיבור או חריגה מזמן ההמתנה אין שליחה חוזרת אוטומטית של הבקשה.

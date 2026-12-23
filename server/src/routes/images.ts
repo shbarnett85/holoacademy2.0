@@ -1,10 +1,10 @@
-import { Router } from 'express'
+import { Router, type ErrorRequestHandler } from 'express'
 import { createHash } from 'node:crypto'
 import { supabaseAdmin } from '../lib/supabase.js'
 import { claude } from '../lib/claude.js'
 import { callGeminiText, hasGeminiKey } from '../lib/gemini.js'
 import { engineFor } from '../lib/modelRouter.js'
-import { HISTORICAL_NEGATIVE } from '../lib/together.js'
+import { HISTORICAL_NEGATIVE, requireRunwareKey, RunwareError } from '../lib/runware.js'
 import {
   editImageInHebrew,
   generateSceneImage,
@@ -30,7 +30,11 @@ import { COVER_SCENE_ID, COVER_SUFFIX, writeCoverPrompt } from '../lib/lessonCov
 
 export const imagesRouter = Router()
 
-/* החלפת ה-placeholder {DR_HOLO} בזהות הקבועה + ההבעה המשתנה של הסצנה — לפני enhancement ו-Together.
+function assertImageProviderReady() {
+  if (getActiveImageProvider() === 'runware') requireRunwareKey()
+}
+
+/* החלפת ה-placeholder {DR_HOLO} בזהות הקבועה + ההבעה המשתנה של הסצנה — לפני enhancement ו-Runware.
    הזהות (פנים, זקן, משקפיים, חלוק) זהה תמיד; רק ההבעה משתנה לפי טון הסצנה. */
 function resolveDrHolo(prompt: string, expression?: string | null): string {
   if (!prompt.includes(DR_HOLO_PLACEHOLDER)) return prompt
@@ -131,6 +135,8 @@ let drHoloRefCache: { data: string; mimeType: string } | null = null
 
 async function getDrHoloReference(): Promise<{ data: string; mimeType: string } | null> {
   if (getActiveImageProvider() !== 'gemini') return null
+  // Runware uses the character description only. Avoid generating a discarded reference.
+  if (getActiveImageProvider() !== 'gemini') return null
   if (drHoloRefCache) return drHoloRefCache
   try {
     const existingUrl = await getExistingImageUrl(DR_HOLO_REF_FOLDER, DR_HOLO_REF_ID)
@@ -184,13 +190,13 @@ async function generateCheckedScene(
   const review = await reviewSceneImage(firstRes.b64, { prompt, establishing: ctx.establishing, lessonTitle: ctx.lessonTitle })
   if (review.ok) return { b64: firstRes.b64, mimeType: firstRes.mimeType, problems: [] }
   console.log('[images] טעות בתמונה, ניסיון נוסף:', review.problems.join(' | '))
-  /* ב-Together (Qwen-Image) אסור להכניס "Must avoid: cracked/hole" לפרומפט החיובי — מודל דיפוזיה מצייר את המילים האלה!
-     במקום זאת שולחים את הבעיות ל-negative_prompt ומשאירים את הפרומפט החיובי נקי וחיובי בלבד. */
-  const useTogether = getActiveImageProvider() === 'together'
-  const retryPrompt = useTogether
+  /* ב-Runware (Qwen-Image) אסור להכניס "Must avoid: cracked/hole" לפרומפט החיובי — מודל דיפוזיה מצייר את המילים האלה!
+     במקום זאת שולחים את הבעיות ל-negativePrompt ומשאירים את הפרומפט החיובי נקי וחיובי בלבד. */
+  const useRunware = firstRes.provider === 'runware'
+  const retryPrompt = useRunware
     ? stripDamageLeakPhrases(prompt)
     : `${prompt.replace(/[.\s]+$/, '')}. Must avoid: ${review.problems.join('; ').slice(0, 500)}`
-  const retryNegative = useTogether
+  const retryNegative = useRunware
     ? [negative, ...review.problems].filter(Boolean).join(', ').slice(0, 800)
     : negative
   const secondRes = await generateSceneImage({
@@ -295,6 +301,7 @@ async function saveImageUrlsFresh(questId: string, produced: ProducedImage[]): P
    אותה בקרה כמו תמונת סצנה (ניסיון נוסף כשנמצאה טעות בתמונה). unique: כתובת חדשה, כדי שהדפדפן לא יציג תמונה ישנה */
 export interface CoverQuest { id: string; title: string; art_style?: string | null; game_data: unknown }
 export async function produceCover(quest: CoverQuest, opts: { unique?: boolean; style?: string } = {}): Promise<{ url: string; prompt: string; problems: string[] }> {
+  assertImageProviderReady()
   const gd = quest.game_data as GameDataRef
   const prompt = gd.cover?.imagePrompt || await writeCoverPrompt({ title: quest.title, gameData: gd as never })
   if (!prompt) throw new Error('לא נכתב פרומפט לתמונת העטיפה')
@@ -353,6 +360,7 @@ imagesRouter.post('/:id/regenerate-image', requireCreator, rateLimitByUser('rege
 
     /* תמונת העטיפה של השיעור: יצירה מחדש מהפרומפט השמור (או כתיבה שלו, אם עוד אין) */
     if (sceneId === COVER_SCENE_ID) {
+      assertImageProviderReady()
       await chargePaid(req, 'image', { questId: quest.id })
       const cover = await produceCover(quest as CoverQuest, { unique: true })
       const saveErr = await saveCover(quest.id, cover)
@@ -373,12 +381,12 @@ imagesRouter.post('/:id/regenerate-image', requireCreator, rateLimitByUser('rege
     const rawPromptSrc = kind === 'item' ? scene.collectableItem?.imagePrompt : scene.imagePrompt
     if (!rawPromptSrc) throw new AppError(400, 'אין imagePrompt לתמונה זו')
 
+    assertImageProviderReady()
+    await chargePaid(req, 'image', { questId: quest.id })
     const establishing = kind === 'scene' && isEstablishingScene(scene, gameData)
     const base = kind === 'scene' ? await scenePrompt(rawPromptSrc, scene.drHoloExpression, { historical: gameData.isHistorical, establishing }) : rawPromptSrc
     const extraNeg = withNegative(gameData.isHistorical ? HISTORICAL_NEGATIVE : undefined, establishing)
 
-    /* תקרה יומית: אחרי כל הבדיקות, רגע לפני הקריאה בתשלום */
-    await chargePaid(req, 'image', { questId: quest.id })
     const hasDrHolo = kind === 'scene' && !establishing && rawPromptSrc.includes(DR_HOLO_PLACEHOLDER)
     const refImg = hasDrHolo ? await getDrHoloReference() : null
     let warning: string | undefined
@@ -488,6 +496,7 @@ imagesRouter.post('/:id/generate-images', requireCreator, rateLimitByUser('gener
     /* תמונת העטיפה של השיעור: נוצרת יחד עם שאר התמונות (גם בשיעור קיים שעוד אין לו עטיפה) */
     const wantCover = gameData.scenes.length > 0 && (regenerateAll || !gameData.cover?.imageUrl)
     const total = tasks.length + (wantCover ? 1 : 0)
+    if (total > 0) assertImageProviderReady()
 
     /* תקרה יומית: כל התמונות של הבקשה מחויבות יחד, לפני שה-SSE נפתח. תקרה מלאה: 429 ושום תמונה לא נוצרת */
     await chargePaid(req, 'image', { units: total, questId: quest.id })
@@ -688,6 +697,7 @@ async function editOrRegenerateImage(opts: {
   }
 
   /* fallback או מצב regenerate: שכתוב פרומפט באנגלית + יצירה מלאה */
+  assertImageProviderReady()
   const mergedPrompt = await mergeHebrewImageEdit(opts.currentPrompt, opts.instruction, {
     sceneTitle: opts.sceneTitle,
     historical: opts.historical,
@@ -740,6 +750,7 @@ imagesRouter.post('/:id/edit-image', requireCreator, rateLimitByUser('edit-image
 
     /* עדכון תמונת העטיפה בהוראה חופשית בעברית (מחלון העריכה של שקופית 1) */
     if (sceneId === COVER_SCENE_ID) {
+      if (mode === 'regenerate' || !gameData.cover?.imageUrl || !hasGeminiKey()) assertImageProviderReady()
       await chargePaid(req, 'imageEdit', { questId: quest.id })
       const result = await editOrRegenerateImage({
         existingUrl: gameData.cover?.imageUrl,
@@ -771,6 +782,7 @@ imagesRouter.post('/:id/edit-image', requireCreator, rateLimitByUser('edit-image
     if (!scene) throw new AppError(404, 'סצנה לא נמצאה')
     if (isFixedLabScene(scene, gameData)) throw new AppError(400, FIXED_LAB_MESSAGE)
 
+    if (mode === 'regenerate' || !scene.imageUrl || !hasGeminiKey()) assertImageProviderReady()
     await chargePaid(req, 'imageEdit', { questId: quest.id })
 
     const establishing = isEstablishingScene(scene, gameData)
@@ -989,3 +1001,10 @@ imagesRouter.post('/:id/regenerate-audio', requireCreator, rateLimitByUser('rege
     next(err)
   }
 })
+
+/* Only our own fixed messages are safe to display in production. */
+const handleImageError: ErrorRequestHandler = (err, _req, res, next) => {
+  if (!(err instanceof RunwareError) || res.headersSent) return next(err)
+  res.status(err.status).json({ error: err.message, code: err.code })
+}
+imagesRouter.use(handleImageError)

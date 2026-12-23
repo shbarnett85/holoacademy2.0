@@ -47,11 +47,14 @@ const SAFETY_PRINCIPLE = `אתה שכבת בטיחות תוכן בפלטפורמ
 /* חילוץ JSON סובלני מתשובת בטיחות — Haiku לפעמים מוסיף הנמקה טקסטואלית אחרי ה-JSON
    למרות ההנחיה המפורשת; extractJson הרגיל (JSON.parse קשיח) היה נכשל על טקסט עוקב.
    פונקציה נפרדת ומקומית ל-safety בלבד — לא נוגעת ב-extractJson/fact-check הקיימים. */
-function extractSafetyJson(text: string): unknown {
+export function extractSafetyJson(text: string): { blocked: boolean; category?: string; excerpt?: string } {
   const start = text.indexOf('{')
   const end = text.lastIndexOf('}')
   if (start === -1 || end === -1 || end < start) throw new Error('לא נמצא JSON בתשובת הבטיחות')
-  return JSON.parse(text.slice(start, end + 1))
+  const v = JSON.parse(text.slice(start, end + 1))
+  if (typeof v?.blocked !== 'boolean') throw new Error('תשובת הבטיחות חסרה החלטה תקינה')
+  return { blocked: v.blocked, category: typeof v.category === 'string' ? v.category : undefined,
+    excerpt: typeof v.excerpt === 'string' ? v.excerpt : undefined }
 }
 
 /* בדיקת קלט — על הנושא/התוכן שהמורה הזין, לפני שהוא מגיע ל-Sonnet ליצירה */
@@ -61,8 +64,8 @@ export async function runInputSafetyCheck(title: string, curriculum: string): Pr
   const user = `נושא השיעור: ${title}\n\nתוכן הלימוד שהמורה תיאר:\n${curriculum || '(לא סופק)'}`
   try {
     const text = engineFor('safety') === 'gemini' ? await callGeminiSafety(system, user) : await callHaiku([{ role: 'user', content: user }], 200, system)
-    const json = extractSafetyJson(text) as { blocked?: boolean; category?: string }
-    return { blocked: !!json.blocked, category: json.category as SafetyCategory | undefined }
+    const json = extractSafetyJson(text)
+    return { blocked: json.blocked, category: json.category as SafetyCategory | undefined }
   } catch (err) {
     /* **fail-CLOSED**: כשל בבדיקה עצמה (API/timeout/פלט לא-תקין) → חוסם, לא מעביר תוכן
        לא-מאומת. technical=true כדי שהמורה יראה "נסה שוב" ולא הודעת-בטיחות. */
@@ -73,13 +76,21 @@ export async function runInputSafetyCheck(title: string, curriculum: string): Pr
 
 /* טקסט רחב לבדיקת פלט — כולל גם תשובות/הסברים/דיאלוגים, לא רק נרטיב (תוכן מזיק יכול
    להסתתר בכל שדה טקסט, כולל בתוך חידה) */
-function safetyCheckContent(gameData: GameData): string {
+export function safetyCheckContent(gameData: GameData): string {
   const lines: string[] = []
   for (const s of gameData.scenes) {
     lines.push(`[${s.id}] כותרת: ${s.title}`)
     if (s.narrative) lines.push(`  נרטיב: ${s.narrative}`)
     if (s.drHoloDialog) lines.push(`  דיאלוג ד"ר הולו: ${s.drHoloDialog}`)
     const p = s.puzzle
+    for (const c of s.choices ?? []) {
+      lines.push(`  מעבר: ${c.text}`)
+      if (c.unlockText) lines.push(`  פתיחה: ${c.unlockText}`)
+    }
+    if (s.collectableItem?.name) lines.push(`  חפץ: ${s.collectableItem.name}`)
+    if (p?.sentence) lines.push(`  השלמה: ${p.sentence}`)
+    for (const it of p?.items ?? []) lines.push(`  שלב: ${it.text}`)
+    for (const word of [...(p?.wordBank ?? []), ...(p?.words ?? [])]) lines.push(`  מילה: ${word}`)
     if (p?.question) lines.push(`  שאלה: ${p.question}`)
     for (const c of p?.choices ?? []) lines.push(`  תשובה: ${c.text}`)
     if (p?.explanationCorrect) lines.push(`  הסבר: ${p.explanationCorrect}`)
@@ -93,6 +104,8 @@ function safetyCheckContent(gameData: GameData): string {
     for (const q of p?.questions ?? []) {
       lines.push(`  שאלת מבחן: ${q.question}`)
       for (const o of q.options ?? []) lines.push(`    אפשרות: ${o}`)
+      if (q.explanationCorrect) lines.push(`    הסבר: ${q.explanationCorrect}`)
+      if (q.explanationIncorrect) lines.push(`    הסבר: ${q.explanationIncorrect}`)
       if (q.retryHint) lines.push(`    רמז: ${q.retryHint}`)
     }
   }
@@ -119,9 +132,9 @@ export async function runOutputSafetyCheck(gameData: GameData): Promise<SafetyVe
 חשוב מאוד: השורה הראשונה בתשובתך היא ה-JSON, ותו לא — ללא הסבר/הנמקה לפני או אחרי.`
   try {
     const text = engineFor('safety') === 'gemini' ? await callGeminiSafety(system, content) : await callHaiku([{ role: 'user', content }], 400, system)
-    const json = extractSafetyJson(text) as { blocked?: boolean; category?: string; excerpt?: string }
+    const json = extractSafetyJson(text)
     return {
-      blocked: !!json.blocked,
+      blocked: json.blocked,
       category: json.category as SafetyCategory | undefined,
       excerpt: json.excerpt?.slice(0, 200),
     }

@@ -284,3 +284,36 @@ describe('composeVariant: הרכבת הגרסה של תלמיד', () => {
     expect(v.scenes[1].puzzle).toMatchObject({ words: ['מים', 'ענן', 'גשם'], difficulty: 6 })
   })
 })
+
+describe('challenge integrity after personalization', () => {
+  it('keeps the teacher quiz if a rewrite or a cached copy drops questions', async () => {
+    const base = lesson()
+    const questions = ['א', 'ב', 'ג'].map(question => ({
+      question, options: ['כן', 'לא'], correctIndex: 0,
+      explanationCorrect: 'נכון', explanationIncorrect: 'נסו שוב',
+    }))
+    const quiz = { type: 'finalQuiz', question: 'מבחן', questions }
+    base.scenes[5].puzzle = quiz
+    const short = { ...quiz, questions: questions.slice(0, 1) }
+    const job = [{ sceneId: 's6', type: 'finalQuiz', level: 8, fqCount: questions.length }]
+    h.sonnet.mockResolvedValueOnce(JSON.stringify([short]))
+    expect((await buildPuzzleParts(base, job)).size).toBe(0)
+    const variant = composeVariant(base, LV, null, new Map([['s6', { part: short, level: 8 }]]))
+    expect(variant.scenes[5].puzzle?.questions).toEqual(questions)
+    h.sonnet.mockResolvedValueOnce(JSON.stringify([quiz]))
+    expect((await buildPuzzleParts(base, job)).size).toBe(1)
+  })
+  it('drops only the unusable variants in a batch', async () => {
+    h.sonnet.mockResolvedValueOnce(JSON.stringify([
+      { type: 'wordSearch', question: 'תפזורת', words: ['גשם', 'גֶשֶם', 'ענן'] },
+      { ...MC, choices: MC.choices.map(c => ({ ...c, id: 'same' })) },
+      { type: 'hangman', question: 'עננים', answer: 'ברד' },
+    ]))
+    const parts = await buildPuzzleParts(lesson(), [
+      { sceneId: 's2', type: 'wordSearch', level: 6, fqCount: 0 },
+      { sceneId: 's4', type: 'multipleChoice', level: 10, fqCount: 0 },
+      { sceneId: 's6', type: 'hangman', level: 4, fqCount: 0 },
+    ])
+    expect([...parts.keys()]).toEqual(['s6'])
+  })
+})

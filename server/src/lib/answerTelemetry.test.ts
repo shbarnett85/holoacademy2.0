@@ -469,3 +469,20 @@ describe('trailingMistakes — טעויות ברצף באתגר הפתוח', () 
     expect(trailingMistakes([])).toBe(0)
   })
 })
+
+describe('restoring a choice after a local resume', () => {
+  it.each([true, false])('keeps the original miss and the retry through server parsing (correct = %s)', correct => {
+    const { tel, step } = session()
+    tel.setDisplay(['c', 'a', 'b'], 2)
+    step(750)
+    tel.act('select', { optionId: correct ? 'b' : 'c', position: correct ? 2 : 0, correct })
+    const { answers } = buildPresentation(tel, base({
+      puzzleType: 'multipleChoice', restoredMiss: 'a', result: { correct: false, score: 0 },
+    }))
+    const rows = parseAnswers(answers.map(a => ({ ...a, clientEventId: 'session:' + a.localId })))
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toMatchObject({ attemptNo: 1, selectedOptionId: 'a', isCorrect: false, displayedOrder: null, responseMs: null })
+    expect(rows[1]).toMatchObject({ attemptNo: 2, selectedOptionId: correct ? 'b' : 'c', isCorrect: correct })
+    expect(rows[0].clientEventId).not.toBe(rows[1].clientEventId)
+  })
+})

@@ -29,8 +29,14 @@ export function minimumBranchLength(prefs?: PuzzleSelection): number {
   return 1 + sections + keys + Math.max(sections + keys + 1, puzzles)
 }
 
+/** The opening lab has no puzzle. A final quiz uses one scene regardless of question count. */
+export function minimumLessonLength(prefs?: PuzzleSelection) {
+  if (selectedKeys(prefs)) return minimumBranchLength(prefs)
+  return 1 + requestedChallenges(prefs).length + (prefs?.types?.finalQuiz ? 1 : 0)
+}
+
 export function lessonLengthSettings(requested: number, prefs?: PuzzleSelection) {
-  const min = Math.max(4, minimumBranchLength(prefs))
+  const min = Math.max(4, minimumLessonLength(prefs))
   const max = selectedKeys(prefs) ? LESSON_LENGTH_MAX : 15
   return { min, max, value: Math.min(max, Math.max(min, requested)) }
 }
@@ -139,4 +145,22 @@ export function findMissedStation<S extends ReachableSceneLike>(
   // Return to the collectible itself. Never send the player to a blocked door.
   const room = pages.find(s => reach.has(s.id) && seen.has(s.id) && s.collectableItem && needed.has(s.collectableItem.id))
   return room ? { sourceId: room.id, targetLabel: room.title || room.id } : null
+}
+
+/** Old linear lessons may have a missing link. Only infer a forward move
+ * for a plain, unvisited page. A real junction may be visited repeatedly. */
+export function linearSuccessor<S extends ReachableSceneLike>(
+  scenes: S[], current: S, visited: readonly string[],
+): S | undefined {
+  const linked = current.nextSceneId && scenes.find(s => s.id === current.nextSceneId)
+  if (linked) {
+    if ((linked.id === current.id || visited.includes(linked.id)) &&
+        !scenes.some(s => s.choices?.length)) return
+    return linked
+  }
+  const index = scenes.findIndex(s => s.id === current.id)
+  if (index < 0 || scenes.some(s => s.choices?.length || s.requiresItemId)) return
+  const candidate = scenes[index + 1]
+  if (!candidate || visited.includes(candidate.id) || candidate.id === current.id) return
+  return candidate
 }

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { analyzeReachability, findMissedStation, lessonLengthSettings, minimumBranchLength, type PuzzleSelection } from '../../../src/shared/lib/branchRules.js'
+import { analyzeReachability, findMissedStation, linearSuccessor, lessonLengthSettings, minimumBranchLength, type PuzzleSelection } from '../../../src/shared/lib/branchRules.js'
 import { assertPlayableForRelease } from './checkLessonRoute.js'
 import { buildQuestPrompt, GENERATION_SYSTEM } from '../prompts/questPrompt.js'
 import { bindBranchPlan, recoverBranchPuzzle, planBranches, type BranchPlan } from './branchPlan.js'
+import { checkNewLesson } from './generationChecks.js'
 import { validateHubStructure } from './hubValidation.js'
 import { validateGameData, type GameData } from './questSchemas.js'
 
@@ -54,7 +55,12 @@ function checkAllExits(gd: GameData) {
       expect(mask).toBe((1 << gd.scenes.length) - 1)
       exits++
     }
-    if (s.nextSceneId) pending.push({ id: s.nextSceneId, bag: [...bag], mask })
+    if (s.nextSceneId) {
+      const visited = gd.scenes.filter((_, i) => mask & (1 << i)).map(sc => sc.id)
+      const next = linearSuccessor(gd.scenes, s, visited)
+      expect(next?.id).toBe(s.nextSceneId)
+      pending.push({ id: next!.id, bag: [...bag], mask })
+    }
     for (const c of s.choices ?? []) {
       if (c.requiredItemIds?.some(k => !bag.has(k))) continue
       pending.push({ id: c.nextSceneId!, bag: [...bag], mask })
@@ -112,6 +118,7 @@ describe('lesson sections', () => {
           const plan = planBranches(length, prefs(k), () => draw)!
           expect(plan.length).toBe(length)
           const gd = build(plan, k)
+          expect(checkNewLesson({ questLength: length, puzzlePreferences: prefs(k) }, gd)).toBeUndefined()
           const result = validateHubStructure(gd, k)
           expect(result.errors).toEqual([])
           assertPlayableForRelease({ ...gd, genMeta: { hub: result.hub } })
@@ -272,7 +279,44 @@ describe('lesson sections', () => {
   })
 })
 
+describe('linear navigation in edited lessons', () => {
+  it('follows links and stops once for all 24 storage orders', () => {
+    function permutations<T>(xs: T[]): T[][] {
+      return xs.length ? xs.flatMap(x => permutations(xs.filter(y => y !== x)).map(rest => [x, ...rest])) : [[]]
+    }
+    const chain = ['a', 'b', 'c', 'd'].map((id, i, ids) => ({ id, nextSceneId: ids[i + 1] }))
+    const orders = permutations(chain)
+    expect(orders).toHaveLength(24)
+    for (const order of orders) {
+      const seen: string[] = []
+      for (const [i, current] of chain.entries()) {
+        seen.push(current.id)
+        expect(linearSuccessor(order, current, seen)).toBe(chain[i + 1])
+      }
+    }
+  })
+  it('repairs missing links without entering a lock or looping', () => {
+    const a = { id: 'a' }
+    const b = { id: 'b', nextSceneId: 'a' }
+    expect(linearSuccessor([a, b], a, ['a'])).toBe(b)
+    expect(linearSuccessor([a, b], b, ['a', 'b'])).toBeUndefined()
+    const locked = { id: 'c', requiresItemId: 'lost' }
+    expect(linearSuccessor([a, locked], a, ['a'])).toBeUndefined()
+  })
+})
+
 describe('branch review safeguards', () => {
+  it('recovers a lost key before directing a returning player to a locked exit', () => {
+    const data = { entrySceneId: 'hub', scenes: [
+      { id: 'hub', choices: [{ nextSceneId: 'key' }, { nextSceneId: 'end', requiredItemIds: ['seal'] }] },
+      { id: 'key', collectableItem: { id: 'seal' }, nextSceneId: 'hub' },
+      { id: 'end' }, { id: 'orphan' },
+    ] }
+    expect(findMissedStation(data, ['hub', 'key'], [])?.sourceId).toBe('key')
+    expect(findMissedStation(data, ['hub', 'key'], ['seal'])?.sourceId).toBe('hub')
+    expect(findMissedStation(data, ['hub', 'key', 'end'], ['seal'])).toBeNull()
+  })
+
   it('keeps a neighbouring reading-page challenge with its context and rejects moves to mandatory stations', () => {
     const plan = makePlan()
     const raw = story(plan)

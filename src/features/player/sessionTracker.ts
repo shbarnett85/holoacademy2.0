@@ -236,6 +236,7 @@ if (typeof window !== 'undefined') {
    של הלשונית בלבד, כמו שאר ההתקדמות שלו, ונמחק ביציאה מהאורח (guestStudent.ts). */
 
 export interface LocalResume extends ProgressDetails {
+  pendingChoice?: import('./pendingChoice').PendingChoice
   sessionId: string
   currentSceneId: string
   inventory: unknown[]

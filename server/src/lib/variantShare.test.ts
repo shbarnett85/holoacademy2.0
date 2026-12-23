@@ -44,7 +44,8 @@ function fakes() {
   })
   const buildPuzzles = vi.fn(async (_base: GameData, jobs: PuzzleJob[]): Promise<Map<string, PuzzlePart>> => {
     const id = ++n
-    return new Map(jobs.map((j) => [j.sceneId, { type: j.type, question: `אתגר ברמה ${j.level}, כתיבה ${id}`, difficulty: j.level }]))
+    // A level-specific rewrite still needs the original playable fields.
+    return new Map(jobs.map((j) => [j.sceneId, { ..._base.scenes.find(s => s.id === j.sceneId)?.puzzle, type: j.type, question: `אתגר ברמה ${j.level}, כתיבה ${id}`, difficulty: j.level }]))
   })
   const niqqudText = vi.fn(async (part: TextPart): Promise<TextPart> => Object.fromEntries(Object.entries(part).map(([k, v]) => [k, point(v)])))
   const niqqudPuzzle = vi.fn(async (p: PuzzlePart): Promise<PuzzlePart> => ({ ...p, question: point(String(p.question)) }))
@@ -401,4 +402,35 @@ describe('partsRecordOf', () => {
     expect(partsRecordOf({ parts: { v: 2, text: 'x' } })).toBeNull()
     expect(partsRecordOf(null)).toBeNull()
   })
+})
+
+
+it('does not register an invalid part as a successful rewrite', async () => {
+  const f = fakes()
+  f.buildPuzzles.mockResolvedValueOnce(new Map([['s2', { type: 'wordSearch', question: 'ריק', words: [] }]]))
+  const { out } = await build(createVariantShare(f), lesson(), lv(10, 13))
+  expect(out.made.puzzles).toBe(0)
+  expect(out.parts.puzzles).toEqual({})
+  expect(sceneOf(out.gameData, 's2').puzzle?.words).toEqual(['מים', 'ענן', 'גשם'])
+})
+
+it('shares three reading levels and two puzzle levels across 30 concurrent students', async () => {
+  const f = fakes()
+  const share = createVariantShare(f)
+  const base = lesson()
+  const cohort = Array.from({ length: 30 }, (_, n) => lv(11 + n % 3, 14 + n % 2))
+  const start = async () => Promise.all(cohort.map(level => build(share, base, level)))
+  const cold = await start()
+  expect(f.buildText).toHaveBeenCalledTimes(3)
+  expect(askedLevels(f).sort()).toEqual(['s2@14', 's2@15'])
+  const warm = await start()
+  expect(f.buildText).toHaveBeenCalledTimes(3)
+  expect(askedLevels(f)).toHaveLength(2)
+  for (const batch of [cold, warm]) {
+    expect(batch).toHaveLength(30)
+    batch.forEach(({ out }, i) => {
+      expect(sceneOf(out.gameData, 's1').narrative).toContain('טקסט ברמה ' + cohort[i].textLevel)
+      expect(sceneOf(out.gameData, 's2').puzzle?.question).toContain('אתגר ברמה ' + cohort[i].perPuzzleLevel.wordSearch)
+    })
+  }
 })

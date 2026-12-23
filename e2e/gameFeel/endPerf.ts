@@ -109,7 +109,13 @@ async function measure(browser: Browser, rate: number): Promise<unknown> {
     requestAnimationFrame(tick)
   })
   const events: TraceEvent[] = []
-  cdp.on('Tracing.dataCollected', (d: { value: TraceEvent[] }) => { events.push(...d.value) })
+  cdp.on('Tracing.dataCollected', ({ value }) => {
+    // Playwright exposes trace events as generic dictionaries. Skip unrelated records.
+    for (const event of value as Record<string, unknown>[]) {
+      if (typeof event.name === 'string' && typeof event.ph === 'string' && typeof event.ts === 'number' &&
+          typeof event.tid === 'number' && typeof event.pid === 'number') events.push(event as unknown as TraceEvent)
+    }
+  })
   await cdp.send('Profiler.enable')
   await cdp.send('Profiler.setSamplingInterval', { interval: 250 })
   await cdp.send('Profiler.start')

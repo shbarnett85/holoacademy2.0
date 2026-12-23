@@ -10,6 +10,7 @@ import { ANSWER_SCHEMA_VERSION } from '../../shared/lib/answerTelemetry'
 import { LIVE_RULES } from '../../shared/lib/analyticsConfig'
 
 export interface InitialState extends ProgressDetails {
+  pendingChoice?: import('./pendingChoice').PendingChoice
   currentSceneId: string
   inventory: CollectableItem[]
   visitedScenes: string[]
@@ -79,6 +80,7 @@ function toInitialState(snap: ResumeState): InitialState {
     challengeResults: snap.challengeResults ?? [],
     sceneTimes: snap.sceneTimes ?? [],
     telemetry: snap.telemetry,
+    pendingChoice: snap.pendingChoice,
     revision: snap.revision,
   }
 }

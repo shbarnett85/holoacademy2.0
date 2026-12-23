@@ -21,7 +21,8 @@ import {
   type QuestSkeleton,
 } from '../prompts/questPrompt.js'
 import { bindBranchPlan, recoverBranchPuzzle } from '../lib/branchPlan.js'
-import { MAX_KEYS, minimumBranchLength, selectedKeys } from '../../../src/shared/lib/branchRules.js'
+import { checkNewLesson, checkPlan, unsupportedSelection } from '../lib/generationChecks.js'
+import { MAX_KEYS, minimumLessonLength, selectedKeys } from '../../../src/shared/lib/branchRules.js'
 import { validateHubStructure, type HubInfo } from '../lib/hubValidation.js'
 import { clampLevel, moralDilemmaDepth } from '../../../src/shared/lib/difficultyScaling.js'
 import { gradeToLevel, levelToGradeLabel } from '../../../src/shared/lib/difficultyCalibration.js'
@@ -769,7 +770,6 @@ questsRouter.post('/:id/review-quest', requireStaff, async (req, res, next) => {
     const baseConcepts = weakConceptsFromReview(basis.concepts, base.game_data)
     const misconceptionConcepts = extraMisconceptions.map((m) => ({
       text: m.title,
-      successRate: 0.4,
       details: [`טעות תפיסה שזוהתה בכיתה: ${m.pattern}`],
     }))
     const concepts = [...misconceptionConcepts, ...baseConcepts].slice(0, 8)
@@ -799,7 +799,8 @@ questsRouter.post('/:id/review-quest', requireStaff, async (req, res, next) => {
       subjectName: inheritedSubject.subjectName ?? undefined,
       curriculum: (base.curriculum as string | null) ?? '',
       questLength: isMini ? 3 : 4,
-      puzzlePreferences: { types: { multipleChoice: true, trueFalse: true, wordCompletion: true } },
+      // One opening plus two challenge slots in a mini review, three in a regular one.
+      puzzlePreferences: { types: { multipleChoice: true, trueFalse: !isMini, wordCompletion: true } },
       difficultySettings: (base.difficulty_settings as Record<string, unknown> | null) ?? undefined,
       includeDrHolo: true,
       artStyle: (base.art_style as string | null) ?? undefined,
@@ -1320,13 +1321,17 @@ async function genModelCall(messages: { role: 'user' | 'assistant'; content: str
 /* ── מקבול יצירה לינארית: שלד סדרתי קצר → מילוי סצנות במקביל → שיא+סיומים אחרון ──
    רק להדמיות לינאריות (ללא מפתחות/Hub). מחזיר GameData מורכב ומאומת; כל כשל זורק
    ונופל לנתיב הסדרתי. הרווח: זמן הסצנה האיטית במקום סכום כל הסצנות. */
-async function generateLinearParallel(params: QuestGenerationParams): Promise<GameData> {
+async function generateLinearParallel(params: QuestGenerationParams) {
   const sx = (from: number) => ((Date.now() - from) / 1000).toFixed(1)
 
   /* 1. שלד — קריאה קצרה סדרתית */
   const tSk = Date.now()
   const skel = extractJson(await genModelCall([{ role: 'user', content: buildSkeletonPrompt(params) }])) as QuestSkeleton
   if (!skel || !Array.isArray(skel.scenes) || skel.scenes.length < 2) throw new Error('שלד לא תקין')
+  const mismatch = checkPlan(params, skel.scenes.map(s => s.puzzleType))
+  if (mismatch) throw new Error(mismatch)
+  if (skel.scenes.slice(0, -1).some(s => s.puzzleType === 'finalQuiz'))
+    throw new Error('מבחן הסיכום נדרש בסצנת השיא בלבד')
   const ids = skel.scenes.map((s) => s.id)
   if (new Set(ids).size !== ids.length || ids.some((id) => !id)) throw new Error('שלד: מזהי סצנות כפולים/חסרים')
   info(`[gen][מקבול] שלד: ${sx(tSk)}ש׳ · ${skel.scenes.length} סצנות`)
@@ -1335,23 +1340,33 @@ async function generateLinearParallel(params: QuestGenerationParams): Promise<Ga
 
   /* 2. מילוי פתיחה+ביניים במקביל (כל הסצנות חוץ מהשיא) */
   const tFill = Date.now()
-  const filled = await Promise.all(
-    skel.scenes.slice(0, lastIdx).map(async (s, i) => {
+  // Bound fan-out and stop scheduling more scenes after a failed batch.
+  const filled: Record<string, unknown>[] = []
+  const batchSize = 3
+  for (let start = 0; start < lastIdx; start += batchSize) {
+    const batch = skel.scenes.slice(start, Math.min(start + batchSize, lastIdx))
+    filled.push(...await Promise.all(batch.map(async (s, offset) => {
+      const i = start + offset
       const scene = extractJson(await genModelCall([{ role: 'user', content: buildScenePrompt(params, skel, i) }])) as Record<string, unknown>
       if (!scene || typeof scene !== 'object' || !scene.title) throw new Error(`סצנה ${s.id} לא נכתבה`)
       scene.id = s.id
       scene.nextSceneId = skel.scenes[i + 1].id /* נעילת השרשור לשלד */
       delete scene.choices /* לינארי — בלי בחירות */
       return scene
-    }),
-  )
+    })))
+  }
   info(`[gen][מקבול] מילוי ${filled.length} סצנות במקביל: ${sx(tFill)}ש׳`)
 
   /* 3. שיא + סיומים — אחרון, עם הנרטיבים שנכתבו (למבחן סיכום אינטגרטיבי) */
   const tCl = Date.now()
   const summaries = filled.map((s) => ({ id: String(s.id), title: String(s.title ?? ''), narrative: String(s.narrative ?? '') }))
-  const cx = extractJson(await genModelCall([{ role: 'user', content: buildClimaxPrompt(params, skel, summaries) }])) as Record<string, any>
-  if (!cx?.climax?.id && !cx?.climax?.title) throw new Error('שיא לא נכתב')
+  const cx = extractJson(await genModelCall([{ role: 'user', content: buildClimaxPrompt(params, skel, summaries) }])) as {
+    climax?: Record<string, unknown>
+    endingGood?: unknown
+    endingBad?: unknown
+    holoMoods?: unknown
+  }
+  if (!cx?.climax || typeof cx.climax !== 'object' || !cx.climax.title) throw new Error('שיא לא נכתב')
   cx.climax.id = skel.scenes[lastIdx].id
   cx.climax.nextSceneId = null
   delete cx.climax.choices
@@ -1367,12 +1382,7 @@ async function generateLinearParallel(params: QuestGenerationParams): Promise<Ga
     holoMoods: cx.holoMoods,
   }
 
-  /* 5. ולידציה — כשל → fallback לסדרתי */
-  repairRawPuzzles(assembled) /* עמידות: תקן חידות חסרות-question לפני הולידציה */
-  const v = validateGameData(assembled, 0)
-  if (!v.ok) throw new Error('ולידציית ההרכבה נכשלה: ' + v.reason)
-  if (params.includeDrHolo && (!v.data.endingGood || !v.data.endingBad)) throw new Error('חסרות סצנות סיום בהרכבה')
-  return v.data
+  return assembled
 }
 
 /* ── יצירת ההדמיה ברקע ──
@@ -1394,6 +1404,72 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
     let warnings: string[] = []
     let hubInfo: HubInfo | undefined
 
+    /* ולידציה מלאה לניסיון: סכמה + מפתחות + מבנה Hub. מחזירה הודעת retry אם נכשל */
+    function fullValidate(candidate: unknown, warnings: string[]): {
+      data?: GameData
+      retryMessage?: string
+      fatal?: string
+      hub?: HubInfo
+      consistencyErrors?: string[]
+    } {
+      /* עמידות: תקן חידות חסרות-question לפני הולידציה הקשיחה (שלא תיפול כל ההדמיה) */
+      for (const w of repairRawPuzzles(candidate)) { if (!warnings.includes(w)) warnings.push(w) }
+      if (branchPlan) {
+        const bound = bindBranchPlan(candidate, branchPlan)
+        if ('error' in bound) return {
+          retryMessage: buildStructureRetryMessage(expectedKeys, [bound.error]),
+          fatal: 'לא ניתן ליצור שיעור עם כל תחנות החובה. ' + bound.error,
+        }
+        candidate = bound.data
+      }
+      const result = validateGameData(candidate, expectedKeys)
+      if (!result.ok) {
+        return {
+          retryMessage:
+            result.reason === 'key count mismatch'
+              ? buildRetryMessage(expectedKeys, result.actualKeys ?? 0)
+              : `ה-JSON שהחזרת אינו תואם לסכמה הנדרשת: ${result.reason}. תקן והחזר JSON תקין בלבד.`,
+          fatal: 'יצירת הקווסט נכשלה: ' + result.reason,
+        }
+      }
+      const mismatch = checkNewLesson(gparams, result.data)
+      if (mismatch) return {
+        retryMessage: mismatch + ' תקן את השיעור לפי התוכנית המקורית והחזר JSON מלא.',
+        fatal: mismatch,
+      }
+      /* סצנות סיום — חובה כשד"ר הולו פעיל */
+      if (params.includeDrHolo && (!result.data.endingGood || !result.data.endingBad)) {
+        return {
+          retryMessage:
+            'חסרים שדות "endingGood" ו/או "endingBad" ברמה העליונה של ה-JSON. הוסף את שתי סצנות הסיום במעבדה (title, narrative, drHoloDialog) כמתואר בהנחיות, והחזר את ה-JSON המלא המתוקן בלבד.',
+          fatal: 'חסרות סצנות סיום (endingGood/endingBad)',
+        }
+      }
+      /* עקביות תשובות (דטרמיניסטי): אזהרות רכות (MC/מבחן) נצברות ל-warnings; חסימות
+         (נכון/לא-נכון עם תשובה הפוכה מההסבר) → retry ממוקד, ואם נכשל שוב → אזהרה בולטת. */
+      const consistency = checkAnswerConsistency(result.data)
+      for (const w of consistency.warnings) { if (!warnings.includes(w)) warnings.push(w) }
+      const consistencyErrors = consistency.blocking.length ? consistency.blocking : undefined
+      const consistencyRetry = consistencyErrors
+        ? `בחידות נכון/לא-נכון התשובה המסומנת (isCorrect) סותרת את מה שההסבר קובע. תקן כך שהסימון יתאים להסבר — שנה **אך ורק** את ה-isCorrect או את ניסוח ההיגד/ההסבר כדי שיהיו עקביים, בלי לגעת בשום שדה אחר:\n${consistencyErrors.map((e) => '- ' + e).join('\n')}\nהחזר את ה-JSON המלא המתוקן בלבד.`
+        : undefined
+
+      /* ולידציית מבנה Hub — רק כשנדרשים מפתחות */
+      if (expectedKeys > 0) {
+        const hubResult = validateHubStructure(result.data, expectedKeys)
+        if (!hubResult.ok) {
+          return {
+            retryMessage: buildStructureRetryMessage(expectedKeys, hubResult.errors),
+            fatal: 'מבנה השיעור אינו תקין. ' + hubResult.errors.join(' '),
+          }
+        }
+        if (consistencyErrors) return { data: result.data, retryMessage: consistencyRetry, consistencyErrors, hub: hubResult.hub }
+        return { data: result.data, hub: hubResult.hub }
+      }
+      if (consistencyErrors) return { data: result.data, retryMessage: consistencyRetry, consistencyErrors }
+      return { data: result.data }
+    }
+
     /* נתיב מקבול לינארי (ללא מפתחות/Hub) — שלד קצר → סצנות במקביל. fallback בטוח לסדרתי.
        **כבוי כברירת מחדל** (PARALLEL_GEN=1 להפעלה): אבחון הראה שלקווסטים קצרים (~4 סצנות)
        הוא איטי יותר מהקריאה המונוליטית — תקורת הקריאה-לכל-סצנה (עיבוד הכללים מחדש בכל
@@ -1402,7 +1478,13 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
     let producedParallel = false
     if (expectedKeys === 0 && process.env.PARALLEL_GEN === '1') {
       try {
-        gameData = await generateLinearParallel(gparams)
+        const assembled = await generateLinearParallel(gparams)
+        const parallelWarnings: string[] = []
+        await recoverMissingQuestions(assembled, parallelWarnings)
+        const checked = fullValidate(assembled, parallelWarnings)
+        if (!checked.data || checked.retryMessage) throw new Error(checked.fatal ?? 'אי התאמה בהרכבה')
+        gameData = checked.data
+        warnings = parallelWarnings
         producedParallel = true
         info(`[gen] ✓ נתיב מקבול לינארי`)
       } catch (e) {
@@ -1438,71 +1520,6 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
       }
     }
 
-    /* ולידציה מלאה לניסיון: סכמה + מפתחות + מבנה Hub. מחזירה הודעת retry אם נכשל */
-    function fullValidate(candidate: unknown): {
-      data?: GameData
-      retryMessage?: string
-      fatal?: string
-      hub?: HubInfo
-      consistencyErrors?: string[]
-    } {
-      /* עמידות: תקן חידות חסרות-question לפני הולידציה הקשיחה (שלא תיפול כל ההדמיה) */
-      if (branchPlan) {
-        const bound = bindBranchPlan(candidate, branchPlan)
-        if ('error' in bound) return {
-          retryMessage: buildStructureRetryMessage(expectedKeys, [bound.error]),
-          fatal: 'לא ניתן ליצור שיעור עם כל תחנות החובה. ' + bound.error,
-        }
-        candidate = bound.data
-      }
-      for (const w of repairRawPuzzles(candidate)) { if (!warnings.includes(w)) warnings.push(w) }
-      if (branchPlan && (candidate as GameData).scenes.filter(s => s.puzzle).length !== branchPlan.filter(p => p.puzzle).length) {
-        const fatal = 'יש לשחזר את כל חידות החובה לפי התוכנית כולל השאלות החסרות.'
-        return { fatal, retryMessage: buildStructureRetryMessage(expectedKeys, [fatal]) }
-      }
-      const result = validateGameData(candidate, expectedKeys)
-      if (!result.ok) {
-        return {
-          retryMessage:
-            result.reason === 'key count mismatch'
-              ? buildRetryMessage(expectedKeys, result.actualKeys ?? 0)
-              : `ה-JSON שהחזרת אינו תואם לסכמה הנדרשת: ${result.reason}. תקן והחזר JSON תקין בלבד.`,
-          fatal: 'יצירת הקווסט נכשלה: ' + result.reason,
-        }
-      }
-      /* סצנות סיום — חובה כשד"ר הולו פעיל */
-      if (params.includeDrHolo && (!result.data.endingGood || !result.data.endingBad)) {
-        return {
-          retryMessage:
-            'חסרים שדות "endingGood" ו/או "endingBad" ברמה העליונה של ה-JSON. הוסף את שתי סצנות הסיום במעבדה (title, narrative, drHoloDialog) כמתואר בהנחיות, והחזר את ה-JSON המלא המתוקן בלבד.',
-          fatal: 'חסרות סצנות סיום (endingGood/endingBad)',
-        }
-      }
-      /* עקביות תשובות (דטרמיניסטי): אזהרות רכות (MC/מבחן) נצברות ל-warnings; חסימות
-         (נכון/לא-נכון עם תשובה הפוכה מההסבר) → retry ממוקד, ואם נכשל שוב → אזהרה בולטת. */
-      const consistency = checkAnswerConsistency(result.data)
-      for (const w of consistency.warnings) { if (!warnings.includes(w)) warnings.push(w) }
-      const consistencyErrors = consistency.blocking.length ? consistency.blocking : undefined
-      const consistencyRetry = consistencyErrors
-        ? `בחידות נכון/לא-נכון התשובה המסומנת (isCorrect) סותרת את מה שההסבר קובע. תקן כך שהסימון יתאים להסבר — שנה **אך ורק** את ה-isCorrect או את ניסוח ההיגד/ההסבר כדי שיהיו עקביים, בלי לגעת בשום שדה אחר:\n${consistencyErrors.map((e) => '- ' + e).join('\n')}\nהחזר את ה-JSON המלא המתוקן בלבד.`
-        : undefined
-
-      /* ולידציית מבנה Hub — רק כשנדרשים מפתחות */
-      if (expectedKeys > 0) {
-        const hubResult = validateHubStructure(result.data, expectedKeys)
-        if (!hubResult.ok) {
-          return {
-            retryMessage: buildStructureRetryMessage(expectedKeys, hubResult.errors),
-            fatal: 'מבנה השיעור אינו תקין. ' + hubResult.errors.join(' '),
-          }
-        }
-        if (consistencyErrors) return { data: result.data, retryMessage: consistencyRetry, consistencyErrors, hub: hubResult.hub }
-        return { data: result.data, hub: hubResult.hub }
-      }
-      if (consistencyErrors) return { data: result.data, retryMessage: consistencyRetry, consistencyErrors }
-      return { data: result.data }
-    }
-
     await recoverMissingQuestions(raw, warnings) /* רנדר-מחדש ממוקד לחידות-תוכן חסרות-question (לפני drop) */
     if (branchPlan) {
       try {
@@ -1522,7 +1539,7 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
         warn('[gen] השלמת חידה בודדת נכשלה, ממשיכים לבדיקת המסלול')
       }
     }
-    const first = fullValidate(raw)
+    const first = fullValidate(raw, warnings)
     if (first.data && !first.retryMessage) {
       gameData = first.data
       hubInfo = first.hub
@@ -1533,7 +1550,7 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
       info(`[gen] ולידציה נכשלה בניסיון 1 (${first.fatal ?? 'מבנה'}) → retry`)
       const retryText = await genModelCall([
         { role: 'user', content: prompt },
-        { role: 'assistant', content: firstText },
+        { role: 'assistant', content: JSON.stringify(raw) },
         { role: 'user', content: first.retryMessage! },
       ], genSystem)
       info(`[gen] retry (sonnet): ${secs(tRetry)} שניות`)
@@ -1545,19 +1562,21 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
         throw new AppError(502, 'Claude החזיר JSON לא תקין גם לאחר ניסיון תיקון')
       }
 
-      await recoverMissingQuestions(retryRaw, warnings)
-      const second = fullValidate(retryRaw)
+      const retryWarnings: string[] = []
+      await recoverMissingQuestions(retryRaw, retryWarnings)
+      const second = fullValidate(retryRaw, retryWarnings)
       // A structurally invalid attempt never supplies data, even after a retry.
       const softWarnings = (v: ReturnType<typeof fullValidate>): string[] =>
         (v.consistencyErrors ?? []).map((e) => `⚠ בדיקת תשובות: ${e}`)
       if (second.data && !second.retryMessage) {
+        warnings = retryWarnings
         gameData = second.data
         hubInfo = second.hub
       } else if (second.data) {
         /* מבנה תקין אבל נותרו בעיות עקביות — מחזירים את הגרסה עם אזהרות בולטות למורה */
         gameData = second.data
         hubInfo = second.hub
-        warnings = [...warnings, ...softWarnings(second)]
+        warnings = [...retryWarnings, ...softWarnings(second)]
       } else if (first.data) {
         /* ה-retry החמיר (סכמה שבורה) — חוזרים לגרסה הראשונה עם אזהרותיה */
         gameData = first.data
@@ -1567,6 +1586,8 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
         throw new AppError(502, second.fatal ?? 'יצירת הקווסט נכשלה לאחר ניסיון תיקון')
       }
     }
+
+    } /* סוף הנתיב הסדרתי */
 
     /* בדיקת התאמת עלילת ההרפתקה לנושא השיעור (למשל מניעת שיעור על הקואליציה בכנסת עם עלילת בחירות לעירייה).
        זיהוי אי-התאמה → retry ממוקד אחד לשכתוב הסיפור בזירה הנכונה תוך שמירת המבנה והחידות. */
@@ -1589,9 +1610,11 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
           ], genSystem)
           info(`[gen] retry-alignment (${engineFor('generation')}): ${secs(tAlignRetry)} שניות`)
           const alignedRaw = extractJson(alignedText)
-          await recoverMissingQuestions(alignedRaw, warnings)
-          const alignedCheck = fullValidate(alignedRaw)
+          const alignedWarnings: string[] = []
+          await recoverMissingQuestions(alignedRaw, alignedWarnings)
+          const alignedCheck = fullValidate(alignedRaw, alignedWarnings)
           if (alignedCheck.data) {
+            warnings = alignedWarnings
             gameData = alignedCheck.data
             hubInfo = alignedCheck.hub
             if (alignedCheck.consistencyErrors?.length) {
@@ -1607,7 +1630,6 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
         }
       }
     }
-    } /* ── סוף הנתיב הסדרתי ── */
 
     if (!gameData) throw new AppError(502, 'יצירת השיעור נכשלה')
 
@@ -1696,6 +1718,7 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
       ;(gameData as unknown as { objectives?: typeof params.objectives }).objectives = params.objectives
       const covered = new Set<string>()
       for (const sc of gameData.scenes) {
+        if (sc.puzzle?.type === 'moralDilemma') continue
         if (sc.puzzle?.objectiveId) covered.add(sc.puzzle.objectiveId)
         for (const q of sc.puzzle?.questions ?? []) if (q.objectiveId) covered.add(q.objectiveId)
       }
@@ -1763,8 +1786,9 @@ questsRouter.post('/generate', requireCreator, async (req, res, next) => {
       throw new AppError(400, tooBig ? tooBig.message : 'בקשה לא תקינה: ' + parsed.error.message)
     }
     const prefs = parsed.data.puzzlePreferences
+    if (unsupportedSelection(prefs)) throw new AppError(400, 'סוג אתגר אינו נתמך. רעננו את הטופס ובחרו מחדש.')
     if (selectedKeys(prefs) > MAX_KEYS) throw new AppError(400, `אפשר לבחור עד ${MAX_KEYS} מפתחות`)
-    const minimum = minimumBranchLength(prefs)
+    const minimum = minimumLessonLength(prefs)
     if (parsed.data.questLength < minimum)
       throw new AppError(400, `למבנה שבחרתם נדרשות לפחות ${minimum} סצנות. האריכו את השיעור או הפחיתו חידות או מפתחות.`)
     /* מנוי: מי שהניסיון שלו נגמר ואין לו מנוי לא יוצר שיעורים חדשים (402). רק כשהחיוב מופעל; מבקר בלי חשבון לא נבדק */
@@ -1799,7 +1823,8 @@ questsRouter.post('/generate', requireCreator, async (req, res, next) => {
     }
 
     /* שכבת בטיחות — בדיקת קלט (חוסמת, לפני יצירת ה-stub וקריאת Sonnet) */
-    const inputSafety = await runInputSafetyCheck(params.title, params.curriculum)
+    const safetyInput = [params.curriculum, ...objectives.map(o => o.text)].join('\n')
+    const inputSafety = await runInputSafetyCheck(params.title, safetyInput)
     if (inputSafety.blocked) {
       if (inputSafety.technical) throw new AppError(503, SAFETY_TECH_MESSAGE) /* fail-closed טכני — לא חסימת-תוכן */
       void logContentSafety({ teacherId: req.staff?.userId, stage: 'input', category: inputSafety.category, title: params.title })

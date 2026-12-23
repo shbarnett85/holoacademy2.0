@@ -1,3 +1,4 @@
+import { pendingOption, type PendingChoice } from './pendingChoice'
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { Placement } from '../player/stageRouting'
 import { puzzleTypeLabel } from '../../shared/lib/labels'
@@ -34,6 +35,8 @@ interface Props {
   /* האתגר האחרון בשיעור: מסגרת בצבע אחר וכניסה מודגשת */
   isFinalChallenge?: boolean
   /* מבחן סיכום: הנקודות שכבר נצברו, כדי שהגביש יתמלא שאלה-שאלה */
+  pendingChoice?: PendingChoice
+  onFirstMiss?: (optionId: string) => void
   onLivePoints?: (points: number) => void
   onClose: () => void
   /* "המשך ←" אחרי ההסבר — הדרך היחידה להתקדם */
@@ -94,10 +97,11 @@ function maxWidthFor(type?: string): string {
 }
 
 /* מודאל אתגר הולוגרפי — אתגר אינטראקטיבי → פאנל תוצאה/הסבר → המשך */
-export default function PuzzleModal({ puzzle, imageUrl, onSolve, onClose, onContinue, onCollect, collectLabel, placement = 'panel', sceneId = '', presentationSeq = 1, onTelemetry, onLiveProbe, gemsPerPoint = 1, isFinalChallenge = false, onLivePoints }: Props) {
+export default function PuzzleModal({ puzzle, pendingChoice, onFirstMiss, imageUrl, onSolve, onClose, onContinue, onCollect, collectLabel, placement = 'panel', sceneId = '', presentationSeq = 1, onTelemetry, onLiveProbe, gemsPerPoint = 1, isFinalChallenge = false, onLivePoints }: Props) {
   const [result, setResult] = useState<Result | null>(null)
   /* בחירה מרובה: האפשרות השגויה שנבחרה בניסיון הראשון — מסומנת וננעלת */
-  const [wrongChoiceId, setWrongChoiceId] = useState<string | null>(null)
+  const [restoredMiss] = useState(() => pendingOption(pendingChoice, sceneId, puzzle))
+  const [wrongChoiceId, setWrongChoiceId] = useState(restoredMiss)
   const [pickedId, setPickedId] = useState<string | null>(null)
   /* טלמטריה להצגה הזו — נוצרת פעם אחת לכל mount (= הצגה) */
   const telRef = useRef<PuzzleTelemetry | null>(null)
@@ -137,7 +141,7 @@ export default function PuzzleModal({ puzzle, imageUrl, onSolve, onClose, onCont
     try {
       if (!onTelemetry) return
       const rec = buildPresentation(tel, {
-        sceneId, puzzleType: puzzle.type ?? 'multipleChoice', seq: presentationSeq, result: res, level: puzzle.difficulty,
+        sceneId, restoredMiss, puzzleType: puzzle.type ?? 'multipleChoice', seq: presentationSeq, result: res, level: puzzle.difficulty,
         puzzle: { choices: puzzle.choices, items: puzzle.items, correctOrder: puzzle.correctOrder, questions: puzzle.questions, moralChoices: puzzle.moralChoices },
       })
       onTelemetry(rec)
@@ -151,6 +155,11 @@ export default function PuzzleModal({ puzzle, imageUrl, onSolve, onClose, onCont
   /* הגנה מלחיצה כפולה — ה-state אסינכרוני, ה-ref מיידי */
   const lockedRef = useRef(false)
   const panelRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const panel = panelRef.current
+    if (!panel || (panel.contains(document.activeElement) && document.activeElement !== panel)) return
+    panel.focus({ preventScroll: true })
+  }, [wrongChoiceId])
 
   /* האתגר האחרון נכנס בכניסה מודגשת (לא חוסם: הטלמטריה מודדת מהרגע שהאתגר מוכן, כמו היום) */
   useEffect(() => {
@@ -191,7 +200,10 @@ export default function PuzzleModal({ puzzle, imageUrl, onSolve, onClose, onCont
     }
     triggerErrorFlash(el)
     if (secondAttempt || !retryAllowed) finish({ correct: false, score: 0 }, 0)
-    else setWrongChoiceId(c.id)
+    else {
+      setWrongChoiceId(c.id)
+      onFirstMiss?.(c.id)
+    }
   }
 
   const type = puzzle.type
@@ -329,7 +341,7 @@ export default function PuzzleModal({ puzzle, imageUrl, onSolve, onClose, onCont
               <h3 className="text-xl font-bold mt-4"><MathText text={puzzle.question} /></h3>
               {choiceButtons()}
               {wrongChoiceId && (
-                <p ref={revealEl} className="text-start mt-3 leading-relaxed" data-retry-hint style={{ color: 'var(--color-human-deep)' }}>
+                <p ref={revealEl} className="text-start mt-3 leading-relaxed" role="status" data-retry-hint style={{ color: 'var(--color-human-deep)' }}>
                   <MathText text={puzzle.retryHint ?? retryHint(puzzle.explanationIncorrect, correctChoiceText)} /> {RETRY_TEXT.tryAgain}
                 </p>
               )}
@@ -354,6 +366,9 @@ export default function PuzzleModal({ puzzle, imageUrl, onSolve, onClose, onCont
     <DigitalEntrance className="w-full mx-auto">
     <div
       ref={panelRef}
+      role="region"
+      tabIndex={-1}
+      aria-label={puzzle.question}
       className="holo-panel w-full text-center mx-auto"
       data-puzzle-panel
       data-puzzle-type={type}

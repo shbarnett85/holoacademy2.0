@@ -114,7 +114,9 @@ export default function QuestPreview() {
   }
 
   /* אזהרות המוצגות: בזמן בדיקה — אזהרות המבנה הראשוניות; בסיום — הסט המלא מהשרת */
-  const shownWarnings = factStatus === 'done' ? factWarnings : warnings
+  const shownWarnings = [...new Set([...warnings, ...factWarnings,
+    ...(result.game_data?.factCheck?.error ? ['בדיקת העובדות לא הושלמה. יש לבדוק את התוכן לפני השיתוף.'] : []),
+  ])]
   const correctedNote =
     factStatus === 'done' && correctedCount > 0
       ? [`✨ ${correctedCount} סצנות עודכנו בבדיקת העובדות — אם פתחתם סצנה לעריכה, רעננו לצפייה בתיקון`]

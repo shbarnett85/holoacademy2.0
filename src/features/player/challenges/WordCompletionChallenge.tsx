@@ -1,3 +1,4 @@
+import { completionTiles, normalizedWord as norm } from '../../../shared/lib/wordTargets'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Puzzle } from '../useGameEngine'
 import { sounds } from '../gameFeel/engine'
@@ -14,11 +15,6 @@ interface Props {
   onResult: (r: { correct: boolean; score?: number }) => void
   /* טלמטריית תשובות (1B) — hook נפרד לצד onResult; אופציונלי ולעולם לא משפיע על הלוגיקה */
   tel?: PuzzleTelemetry
-}
-
-/* נירמול להשוואה — הסרת רווחים מיותרים וסימני פיסוק בקצוות */
-function norm(s: string): string {
-  return s.trim().replace(/\s+/g, ' ').replace(/[.,;:!?"'׳״]+$/g, '')
 }
 
 const DRAG_THRESHOLD_PX = 8
@@ -38,7 +34,7 @@ export default function WordCompletionChallenge({ puzzle, onResult, tel }: Props
     : puzzle.answer ? [puzzle.answer] : ['']
   const parts = sentence.split('___')
   const blankCount = Math.max(1, parts.length - 1)
-  const bank = puzzle.wordBank
+  const bank = completionTiles(puzzle.wordBank, answers)
   const bankMode = !!bank && bank.length > 0
 
   const maxAttempts = scaleWordCompletion(puzzle.difficulty ?? 5).maxAttempts

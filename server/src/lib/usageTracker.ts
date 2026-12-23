@@ -6,7 +6,7 @@ import { hasAiUsageLog } from './activeColumn.js'
    לעולם לא זורק שגיאה — כשל בלוג לא מפיל בקשה. עמיד לפני המיגרציה דרך hasAiUsageLog.
    ─────────────────────────────────────────────────────────────────────────── */
 
-export type AiProviderName = 'gemini' | 'claude' | 'together'
+export type AiProviderName = 'gemini' | 'claude' | 'runware' | 'together'
 
 export type AiFeatureName =
   | 'quest_gen'

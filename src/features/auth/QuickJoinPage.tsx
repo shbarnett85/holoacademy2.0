@@ -133,6 +133,7 @@ export default function QuickJoinPage() {
             </div>
             <input
               autoFocus
+              aria-label="קוד שיעור בן שש ספרות"
               value={codeInput}
               onChange={(e) => { setCodeInput(normalizeCode(e.target.value)); setError(null) }}
               onKeyDown={(e) => e.key === 'Enter' && lookupCode(codeInput)}

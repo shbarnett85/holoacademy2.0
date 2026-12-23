@@ -518,9 +518,11 @@ export async function factCheckInBackground(questId: string, gameData: GameData,
     .select('game_data')
     .eq('id', questId)
     .single()
-  const payload = !freshErr && freshRow?.game_data
-    ? mergeFactCheckResult(freshRow.game_data as GameData, beforeSnapshot, gameData)
-    : gameData
+  if (freshErr || !freshRow?.game_data) {
+    logError('[fact-check] אין גרסה עדכנית למיזוג. השמירה בוטלה.', freshErr?.message)
+    return
+  }
+  const payload = mergeFactCheckResult(freshRow.game_data as GameData, beforeSnapshot, gameData)
   const { error } = await supabaseAdmin.from('quests').update({ game_data: payload }).eq('id', questId)
   if (error) logError('[fact-check] שמירת תיקוני הרקע נכשלה:', error.message)
 }

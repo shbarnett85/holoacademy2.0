@@ -1,21 +1,12 @@
-import { getGeminiClient, hasGeminiKey } from './gemini.js'
+import { getGeminiClient } from './gemini.js'
 import { logAiUsage, type UsageContext } from './usageTracker.js'
-import { generateImage as generateTogetherImage, styledPrompt } from './together.js'
+import { generateRunwareImage, hasRunwareKey, RUNWARE_MODEL, styledPrompt } from './runware.js'
 
-/* ── מנוע התמונות ההיברידי של HoloAcademy (Together Qwen-Image ליצירה שוטפת + Gemini לעריכה בעברית) ──
-   · IMAGE_PROVIDER=together|gemini (ברירת מחדל: together אם TOGETHER_API_KEY מוגדר — ~$0.006 לתמונה,
-     זול פי ~5.5 מ-Gemini Image; אחרת gemini אם GEMINI_API_KEY מוגדר)
-   · עריכת תמונה שיחתית בעברית → editImageInHebrew תמיד על Gemini (שומרת קומפוזיציה ומבינה עברית)
-   ─────────────────────────────────────────────────────────────────────────── */
+export type ImageProviderName = 'gemini' | 'runware'
 
-export type ImageProviderName = 'gemini' | 'together'
-
+/* Use Gemini for new images only by explicit opt-in. Hebrew edits still use Gemini. */
 export function getActiveImageProvider(): ImageProviderName {
-  const env = process.env.IMAGE_PROVIDER?.trim().toLowerCase()
-  if (env === 'together') return 'together'
-  if (env === 'gemini') return 'gemini'
-  if (process.env.TOGETHER_API_KEY?.trim()) return 'together'
-  return hasGeminiKey() ? 'gemini' : 'together'
+  return process.env.IMAGE_PROVIDER?.trim().toLowerCase() === 'gemini' ? 'gemini' : 'runware'
 }
 
 function getHeroImageModels(): string[] {
@@ -138,23 +129,25 @@ export async function generateSceneImage(opts: {
   const provider = getActiveImageProvider()
   const styled = styledPrompt(opts.prompt, opts.artStyle)
 
-  if (provider === 'together') {
+  const fromRunware = async (): Promise<GeneratedImageResult> => {
     const t0 = Date.now()
     const width = opts.aspectRatio === '1:1' ? 512 : 1280
     const height = opts.aspectRatio === '1:1' ? 512 : 720
-    const b64 = await generateTogetherImage(styled, width, height, opts.extraNegative)
+    const { b64, costUsd } = await generateRunwareImage(styled, width, height, opts.extraNegative)
     logAiUsage({
-      provider: 'together',
-      model: 'Qwen/Qwen-Image',
+      provider: 'runware',
+      model: RUNWARE_MODEL,
       feature: 'image_gen',
       inputTokens: 0,
       outputTokens: 0,
-      costUsd: 0.006,
+      costUsd,
       latencyMs: Date.now() - t0,
       ...opts.usage,
     })
-    return { b64, mimeType: 'image/png', provider: 'together', model: 'Qwen/Qwen-Image' }
+    return { b64, mimeType: 'image/png', provider: 'runware', model: RUNWARE_MODEL }
   }
+
+  if (provider === 'runware') return fromRunware()
 
   const historicalGuard = opts.isHistorical
     ? ' CRITICAL HISTORICAL ACCURACY: Depict all ancient/historical buildings as NEWLY BUILT, COMPLETE, PRISTINE, with intact roofs, painted friezes and thriving period life — NEVER modern ruins, broken columns, or tourists.'
@@ -184,15 +177,10 @@ export async function generateSceneImage(opts: {
       usage: opts.usage,
     })
   } catch (err) {
-    /* אם Gemini Image חסום ב-Free Tier (limit: 0 / 429) וקיים TOGETHER_API_KEY — fallback אוטומטי כדי לא לשבור יצירה */
     const msg = err instanceof Error ? err.message : String(err)
     const status = (err as { status?: number })?.status
-    if (process.env.TOGETHER_API_KEY?.trim() && (status === 429 || /RESOURCE_EXHAUSTED|quota|limit:\s*0/i.test(msg))) {
-      console.warn('[img:gemini] Gemini Image quota unavailable (Free Tier?) — falling back to Together AI')
-      const width = opts.aspectRatio === '1:1' ? 512 : 1280
-      const height = opts.aspectRatio === '1:1' ? 512 : 720
-      const b64 = await generateTogetherImage(styled, width, height, opts.extraNegative)
-      return { b64, mimeType: 'image/png', provider: 'together', model: 'Qwen/Qwen-Image' }
+    if (hasRunwareKey() && (status === 429 || /RESOURCE_EXHAUSTED|quota|limit:\s*0/i.test(msg))) {
+      return fromRunware()
     }
     throw err
   }
