@@ -222,8 +222,6 @@ export default function GameScreen({ gameData, questTitle, initialState, saveRes
   const preloadedRef = useRef(false)
 
   const { scene } = engine
-  /* האם זו באמת סצנת הסיום? (אין next *וגם* זו הסצנה האחרונה במערך) — אחרת "המשך"
-     משקף את חגורת הביטחון שמקשרת סצנה מנותקת לסצנה הבאה במקום לסיים */
   const isFinalScene = engine.isLinearEnd
 
   /* הגדלת כל טקסט-המשחק ב-80% — מוסיף קלאס ל-<html> שמגדיל את font-size של ה-root

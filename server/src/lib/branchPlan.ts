@@ -98,6 +98,31 @@ export function describePlan(plan: BranchPlan): string {
 type Raw = Record<string, unknown>
 const record = (x: unknown): x is Raw => !!x && typeof x === 'object' && !Array.isArray(x)
 
+const puzzleType = (scene: Raw) => record(scene.puzzle) ? scene.puzzle.type ?? 'multipleChoice' : undefined
+
+/** Fill a single omission only. Ignore all model output except the requested puzzle.
+ * An extra challenge, wrong type or structural mismatch goes through the normal retry. */
+export async function recoverBranchPuzzle(input: unknown, plan: BranchPlan,
+  request: (id: string, type: string, context: string) => Promise<unknown>): Promise<unknown> {
+  if (!record(input) || !Array.isArray(input.scenes) || !input.scenes.every(record)
+      || input.scenes.length !== plan.length) return input
+  const scenes = input.scenes
+  const byId = new Map(scenes.map(s => [s.id, s]))
+  if (plan.some(p => !byId.has(p.id) || (p.kind === 'key') !== !!byId.get(p.id)?.collectableItem)) return input
+  const differences = plan.filter(p => puzzleType(byId.get(p.id)!) !== p.puzzle)
+  const [page] = differences
+  if (differences.length !== 1 || !page.puzzle || byId.get(page.id)!.puzzle != null) return input
+  const context = plan.map(p => {
+    const { id, title, narrative } = byId.get(p.id)!
+    return { id, title, narrative }
+  })
+  const result = await request(page.id, page.puzzle, JSON.stringify(context))
+  if (!record(result) || result.sceneId !== page.id || !record(result.puzzle)
+      || result.puzzle.type !== page.puzzle || typeof result.puzzle.question !== 'string'
+      || !result.puzzle.question.trim()) return input
+  return { ...input, scenes: scenes.map(s => s.id === page.id ? { ...s, puzzle: result.puzzle } : s) }
+}
+
 /** The model owns the story and item descriptions. Only the server owns
  * navigation. Never silently discard an extra page or move a challenge. */
 export function bindBranchPlan(input: unknown, plan: BranchPlan): { data: Raw } | { error: string } {
@@ -107,11 +132,18 @@ export function bindBranchPlan(input: unknown, plan: BranchPlan): { data: Raw } 
   const missing = plan.filter(p => !byId.has(p.id)).map(p => p.id)
   if (missing.length || input.scenes.length !== plan.length)
     return { error: `נדרשות בדיוק ${plan.length} סצנות לפי התוכנית. חסרות או הוחלפו: ${missing.join(', ')}` }
+  // Keep a displaced puzzle WITH its original explanation on a neighbouring
+  // reading page. Never move it across a junction, key, door or final challenge.
+  const differences = plan.flatMap((p, i) => puzzleType(byId.get(p.id)!) === p.puzzle ? [] : [i])
+  const [a, b] = differences
+  const adjacent = differences.length === 2 && b === a + 1 && plan[a].kind === 'page' && plan[b].kind === 'page'
+    && !!plan[a].puzzle !== !!plan[b].puzzle
+    && puzzleType(byId.get(plan[a].id)!) === plan[b].puzzle
+    && puzzleType(byId.get(plan[b].id)!) === plan[a].puzzle
   const scenes: Raw[] = []
   for (const [i, page] of plan.entries()) {
     const scene = { ...byId.get(page.id)! }
-    const actual = record(scene.puzzle) ? scene.puzzle.type ?? 'multipleChoice' : undefined
-    if (actual !== page.puzzle)
+    if (!adjacent && puzzleType(scene) !== page.puzzle)
       return { error: `ב־${page.id} נדרש ${page.puzzle ?? 'עמוד ללא חידה'} לפי התוכנית` }
     if (page.kind === 'key') {
       if (!record(scene.collectableItem)) return { error: `חסר collectableItem ב־${page.id}` }
@@ -121,7 +153,11 @@ export function bindBranchPlan(input: unknown, plan: BranchPlan): { data: Raw } 
     const id = page.id
     const next = plan[i + 1]?.id
     const rawChoices = Array.isArray(scene.choices) ? scene.choices.filter(record) : []
-    const lockedChoice = rawChoices.find(c => Array.isArray(c.requiredItemIds) && c.requiredItemIds.length > 0)
+    const locks = rawChoices.filter(c => Array.isArray(c.requiredItemIds) && c.requiredItemIds.length > 0)
+    const lockedChoice = page.kind === 'door'
+      ? locks.find(c => Array.isArray(c.requiredItemIds) && c.requiredItemIds.includes(page.keyId))
+        ?? (locks.length === 1 ? locks[0] : undefined)
+      : undefined
     const nonEmpty = (v: unknown) => typeof v === 'string' && v.trim() ? v.trim() : undefined
     delete scene.choices
     delete scene.nextSceneId

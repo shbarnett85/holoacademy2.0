@@ -1,3 +1,4 @@
+import { assertPlayableForRelease } from '../lib/checkLessonRoute.js'
 import { randomBytes, randomInt } from 'node:crypto'
 import { Router } from 'express'
 import { z } from 'zod'
@@ -60,6 +61,7 @@ liveRoomsRouter.post('/', requireStaff, requireCanShare, async (req, res, next) 
     const scenes = (quest.game_data as { scenes?: unknown[] } | null)?.scenes
     const sceneCount = Array.isArray(scenes) ? scenes.length : 0
     if (sceneCount === 0) throw new AppError(400, 'השיעור עדיין לא מוכן לשיתוף')
+    assertPlayableForRelease(quest.game_data)
 
     const nowIso = new Date().toISOString()
 
