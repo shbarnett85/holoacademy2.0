@@ -5,7 +5,7 @@
    כשהתמונה מתחלפת (שיעור אחר בפורטל): קו אור עובר על הפורטל והתמונה החדשה נחשפת מאחוריו, כמו המעבר בין תמונות בתוך שיעור.
    ההקשר של WebGL נשאר, ושתי התמונות נמצאות בשתי טקסטורות: אין רגע שבו הפורטל ריק או שהתמונה נחתכת בבת אחת.
    WebGL, כי זו עבודה לכל פיקסל; בלי WebGL, כשהתמונה אוסרת קריאה (CORS) או כשההקשר אבד, נשארת הגרסה הקבועה ב-CSS (LabStage). */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 const VERT = `attribute vec2 a; varying vec2 v; void main(){ v = a; gl_Position = vec4(a, 0., 1.); }`
 
@@ -171,18 +171,24 @@ export default function PortalHologram({ src, swapDir = 1, geo, screenScale, foc
   const ref = useRef<HTMLCanvasElement | null>(null)
   const [ready, setReady] = useState(false)
   const { rect } = geo
-  const live = useRef({ agitated, gold, splashAt: splashKey ? performance.now() : -1, pixels: 0, src, swapDir })
+  const live = useRef({ agitated, gold, splashAt: -1, pixels: 0, src, swapDir })
   /* טעינת תמונה לתוך ההקשר הקיים, והתמונה שכבר ביקשנו */
   const show = useRef<((src: string, dir: number) => void) | null>(null)
   const asked = useRef<string | null>(null)
-  live.current.agitated = agitated
-  live.current.gold = gold
-  live.current.pixels = Math.min(MAX_PIXELS, Math.round(rect.width * screenScale * (window.devicePixelRatio || 1)))
-
-  /* לפני ה-effect שמקים את ההקשר: הוא קורא מכאן את התמונה הנוכחית */
-  useEffect(() => { live.current.src = src; live.current.swapDir = swapDir })
+  // Publish committed dimensions before the next WebGL frame after rotation.
+  useLayoutEffect(() => {
+    live.current.agitated = agitated
+    live.current.gold = gold
+    live.current.pixels = Math.min(MAX_PIXELS, Math.round(rect.width * screenScale * (window.devicePixelRatio || 1)))
+    live.current.src = src
+    live.current.swapDir = swapDir
+  }, [agitated, gold, rect.width, screenScale, src, swapDir])
   useEffect(() => { if (splashKey) live.current.splashAt = performance.now() }, [splashKey])
-  useEffect(() => { onReady?.(ready) }, [ready, onReady])
+  useEffect(() => {
+    onReady?.(ready)
+    // Rotation can unmount the canvas while the stage remains mounted.
+    if (ready) return () => onReady?.(false)
+  }, [ready, onReady])
   const settleRef = useRef(onSettle)
   useEffect(() => { settleRef.current = onSettle })
   const settled = useRef(false)
@@ -272,6 +278,14 @@ export default function PortalHologram({ src, swapDir = 1, geo, screenScale, foc
 
     /* טוען תמונה ליחידה הפנויה. הראשונה מוצגת מיד; כל תמונה אחריה נכנסת במעבר סריקה מהתמונה שמוצגת.
        התמונה הישנה נשארת על המסך עד שהחדשה נטענה, ולכן אין רגע ריק */
+    const fallBackToImage = () => {
+      cancelAnimationFrame(raf)
+      cur = -1
+      swap = null
+      delete canvas.dataset.portalSwap
+      setReady(false)
+      settle()
+    }
     show.current = (nextSrc, dir) => {
       const seq = ++loadSeq
       const img = new Image()
@@ -292,7 +306,7 @@ export default function PortalHologram({ src, swapDir = 1, geo, screenScale, foc
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img)
         } catch {
           /* התמונה אוסרת קריאה: חוזרים לגרסה הקבועה, שמציגה את התמונה הנכונה */
-          cancelAnimationFrame(raf); cur = -1; setReady(false); settle()
+          fallBackToImage()
           return
         }
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
@@ -319,12 +333,18 @@ export default function PortalHologram({ src, swapDir = 1, geo, screenScale, foc
           canvas.dataset.portalSwap = dir > 0 ? 'forward' : 'back'
         }
       }
-      img.onerror = () => { if (!cancelled && seq === loadSeq) settle() }
+      // A cross-origin image may load in the regular <img> but fail here.
+      img.onerror = () => { if (!cancelled && seq === loadSeq) fallBackToImage() }
       img.src = nextSrc
     }
     asked.current = live.current.src
     show.current(live.current.src, 1)
-    const lost = () => { cancelAnimationFrame(raf); setReady(false) }
+    const lost = () => {
+      // Pending loads must not reactivate a canvas with a lost context.
+      cancelled = true
+      show.current = null
+      fallBackToImage()
+    }
     canvas.addEventListener('webglcontextlost', lost)
     return () => {
       cancelled = true

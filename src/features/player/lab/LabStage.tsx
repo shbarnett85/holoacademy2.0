@@ -40,7 +40,7 @@ html[data-mobile-mode="mobile-landscape"] .lab-ring-arrow svg { filter: none; an
 .lab-portal { position: absolute; overflow: hidden; background: #020409; }
 .lab-portal__img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 /* תמונה חדשה בפורטל (הגרסה הקבועה בלבד): דהייה מעל הקודמת */
-.lab-portal:not([data-holo-live]) > .lab-portal__img--in { animation: lab-portal-img-in .32s ease-out both; }
+.lab-portal:not([data-holo-live]) > .lab-portal__img--fade { animation: lab-portal-img-in .32s ease-out both; }
 @keyframes lab-portal-img-in { from { opacity: 0; } to { opacity: 1; } }
 .lab-hologram { position: absolute; display: block; mix-blend-mode: screen; pointer-events: none; transition: opacity .5s linear; }
 /* המראה ההולוגרפי הקבוע (בלי תנועה / בלי WebGL): גוון בצבע הפורטל, קווי סריקה ושפה זוהרת מעל התמונה. כשההולוגרמה החיה מוכנה, הם נמוגים */
@@ -228,25 +228,46 @@ function useAverageColor(src?: string): string {
    crossOrigin="anonymous" זהה ל-PortalHologram ול-preload ב-HTML, כדי שהדפדפן יוריד כל תמונה פעם אחת בלבד
    וישתף אותה בין <img>, WebGL וחישוב הצבע הממוצע (עם נפילה נקייה ללא CORS אם תמונה חיצונית דוחה אותו). */
 function PortalImage({ src, onLoaded }: { src: string; onLoaded?: () => void }) {
-  const [pair, setPair] = useState<{ cur: string; prev: string | null }>({ cur: src, prev: null })
-  const [noCors, setNoCors] = useState<string | null>(null)
-  if (pair.cur !== src) setPair({ cur: src, prev: pair.cur })
-  const useCors = noCors !== pair.cur
+  type Frame = { src: string; useCors: boolean }
+  const [pair, setPair] = useState<{ cur: Frame; prev: Frame | null; loaded: boolean }>({
+    cur: { src, useCors: true }, prev: null, loaded: false,
+  })
+  if (pair.cur.src !== src) {
+    // Rapid navigation may skip several images before one finishes loading.
+    const prev = pair.loaded ? pair.cur : pair.prev
+    const returning = prev?.src === src
+    setPair({
+      cur: returning ? prev : { src, useCors: true },
+      prev: returning ? null : prev,
+      loaded: returning,
+    })
+  }
+  const { cur, prev, loaded } = pair
+  const frameKey = (frame: Frame) => `${frame.src}|${frame.useCors ? 'c' : 'n'}`
   return (
     <>
-      {pair.prev && <img className="lab-portal__img" src={pair.prev} crossOrigin={noCors === pair.prev ? undefined : 'anonymous'} decoding="async" alt="" draggable={false} />}
+      {prev && <img key={frameKey(prev)} className="lab-portal__img" src={prev.src} crossOrigin={prev.useCors ? 'anonymous' : undefined} decoding="async" alt="" draggable={false} />}
       <img
-        key={`${pair.cur}|${useCors ? 'c' : 'n'}`}
-        className="lab-portal__img lab-portal__img--in"
-        src={pair.cur}
-        crossOrigin={useCors ? 'anonymous' : undefined}
+        key={frameKey(cur)}
+        className={`lab-portal__img lab-portal__img--in${loaded && prev ? ' lab-portal__img--fade' : ''}`}
+        src={cur.src}
+        crossOrigin={cur.useCors ? 'anonymous' : undefined}
         decoding="async"
         fetchPriority="high"
         alt=""
         draggable={false}
-        onLoad={onLoaded}
-        onError={() => { if (useCors) setNoCors(pair.cur); else onLoaded?.() }}
-        onAnimationEnd={() => setPair((p) => ({ cur: p.cur, prev: null }))}
+        onLoad={() => {
+          setPair(p => p.cur === cur ? { ...p, loaded: true } : p)
+          onLoaded?.()
+        }}
+        onError={() => {
+          if (cur.useCors) setPair(p => p.cur === cur ? { ...p, cur: { src, useCors: false } } : p)
+          else {
+            setPair(p => p.cur === cur ? { ...p, prev: null } : p)
+            onLoaded?.()
+          }
+        }}
+        onAnimationEnd={() => setPair(p => p.cur === cur ? { ...p, prev: null } : p)}
       />
     </>
   )
@@ -373,6 +394,7 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
   const geo = useMemo(() => hologramGeometry(comp), [comp])
   const [holoLive, setHoloLive] = useState(false)
   /* מוכנות לתנועה (onSettled): ההולוגרמה בפורטל סיימה להתכונן, או שלא תהיה הולוגרמה בכלל */
+  // The same condition must mount the canvas and allow it to hide the still image.
   const expectHolo = !!portalSrc && moving && !mobileLite && !!geo
   const [holoSettled, setHoloSettled] = useState(false)
   const settledRef = useRef(onSettled)
@@ -424,14 +446,14 @@ export default function LabStage({ state, portalSrc, portalDir = 1, mood, holoAn
           <div className="lab-portal__wrap" data-lab-portal data-portal-hot={portalHot && armed && !leaving ? '' : undefined} style={{ position: 'absolute', inset: 0 }}>
             {geo && <PortalGlow comp={comp} tone="cyan" />}
             {geo && state === 'closed' && <PortalGlow comp={comp} tone="gold" />}
-            <div className="lab-portal" data-holo-live={holoLive && portalSrc ? '' : undefined} style={{ left: box.x, top: box.y, width: box.width, height: box.height, clipPath: portalClipPath(comp) }}>
+            <div className="lab-portal" data-holo-live={expectHolo && holoLive ? '' : undefined} style={{ left: box.x, top: box.y, width: box.width, height: box.height, clipPath: portalClipPath(comp) }}>
               {geo && <PortalIdleBackdrop comp={comp} />}
               {portalSrc && <PortalImage src={portalSrc} onLoaded={() => setVideoUnlocked(true)} />}
               {portalSrc && geo && <PortalStaticLook comp={comp} tone="cyan" />}
               {portalSrc && geo && state === 'closed' && <PortalStaticLook comp={comp} tone="gold" />}
               {portalSrc && geo && <span className="lab-portal__scan" />}
             </div>
-            {portalSrc && moving && !mobileLite && geo && (
+            {expectHolo && (
               <PortalHologram src={portalSrc} swapDir={portalDir} geo={geo} screenScale={scale} agitated={state === 'open'} splashKey={splashKey} gold={gold} onReady={setHoloLive} onSettle={() => setHoloSettled(true)} />
             )}
             {onPortalClick && armed && !leaving && (
