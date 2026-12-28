@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import jwt from 'jsonwebtoken'
 import { z } from 'zod'
-import { supabaseAdmin, supabaseAnon } from '../lib/supabase.js'
+import { supabaseAdmin, createAuthClient } from '../lib/supabase.js'
 import { AppError } from '../middleware/errors.js'
 import { isUserActive, isSuperAdminEmail } from '../middleware/staffAuth.js'
 import { hasCanShare, hasApprovalStatus, hasIsActive } from '../lib/activeColumn.js'
@@ -170,7 +170,7 @@ authRouter.post('/auth/forgot-password', rateLimitByIp('forgot-password', 5), as
     const email = z.string().email().safeParse((req.body as { email?: string })?.email)
     if (!email.success) throw new AppError(400, 'כתובת אימייל לא תקינה')
     const origin = (req.headers.origin as string | undefined) ?? 'https://holoacademy.ai'
-    await supabaseAnon.auth.resetPasswordForEmail(email.data, { redirectTo: origin + '/staff/reset' }).catch(() => {})
+    await createAuthClient().auth.resetPasswordForEmail(email.data, { redirectTo: origin + '/staff/reset' }).catch(() => {})
     res.json({ ok: true })
   } catch (err) {
     next(err)
@@ -203,7 +203,7 @@ authRouter.post('/auth/staff-login', rateLimitByIp('staff-login', 10), async (re
     if (!parsed.success) throw new AppError(400, 'בקשה לא תקינה')
     const { email, password } = parsed.data
 
-    const { data, error } = await supabaseAnon.auth.signInWithPassword({ email, password })
+    const { data, error } = await createAuthClient().auth.signInWithPassword({ email, password })
     if (error?.code === 'email_not_confirmed') {
       throw new AppError(403, 'יש לאשר את כתובת האימייל — שלחנו קישור אימות למייל שהוזן בהרשמה', 'EMAIL_NOT_CONFIRMED')
     }
@@ -268,7 +268,7 @@ authRouter.post('/auth/guest-login', rateLimitByIp('guest-login', 10), async (re
     const email = process.env.GUEST_EMAIL || 'teacher@demo.com'
     const password = process.env.GUEST_PASSWORD || 'demo1234'
 
-    const { data, error } = await supabaseAnon.auth.signInWithPassword({ email, password })
+    const { data, error } = await createAuthClient().auth.signInWithPassword({ email, password })
     if (error || !data.session || !data.user) throw new AppError(503, 'כניסת אורח אינה זמינה כרגע — פנה למנהל')
 
     const { data: userRow, error: uErr } = await supabaseAdmin
@@ -296,7 +296,7 @@ authRouter.post('/auth/refresh', rateLimitByIp('auth-refresh', 30), async (req, 
   try {
     const parsed = refreshSchema.safeParse(req.body)
     if (!parsed.success) throw new AppError(400, 'חסר refresh_token')
-    const { data, error } = await supabaseAnon.auth.refreshSession({ refresh_token: parsed.data.refresh_token })
+    const { data, error } = await createAuthClient().auth.refreshSession({ refresh_token: parsed.data.refresh_token })
     if (error || !data.session || !data.user) throw new AppError(401, 'פג תוקף ההתחברות — יש להתחבר מחדש')
 
     if (!isSuperAdminEmail(data.user.email)) {

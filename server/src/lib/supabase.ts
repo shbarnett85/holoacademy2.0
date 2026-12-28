@@ -18,9 +18,15 @@ export const supabaseAdmin = createClient(
   },
 )
 
-/* קליינט אנונימי (anon key) — לאימות אימייל+סיסמה של צוות (signInWithPassword).
-   ה-anon key הוא ציבורי (אותו מפתח שרץ בדפדפן). */
+/* קליינט אנונימי (anon key) — לאימות אימייל+סיסמה של צוות (signInWithPassword) ולרענון התחברות.
+   ה-anon key הוא ציבורי (אותו מפתח שרץ בדפדפן).
+   קליינט חדש לכל בקשה, לעולם לא משותף: הקליינט שומר בתוכו את ההתחברות האחרונה, ומאחד רענונים
+   מקבילים — בקליינט משותף מורה שמרענן יחד עם מורה אחר מקבל את ה-session של האחר. */
 const anonKey = process.env.SUPABASE_ANON_KEY
-export const supabaseAnon = createClient(url || 'http://localhost:54321', anonKey || 'placeholder-key', {
+export const createAuthClient = () => createClient(url || 'http://localhost:54321', anonKey || 'placeholder-key', {
   auth: { autoRefreshToken: false, persistSession: false },
 })
+
+/* קליינט משותף — לסקריפטים בלבד (משתמש אחד, קריאה אחרי קריאה). אסור בנתיבי השרת:
+   נאכף ב-auth.sessionIsolation.test.ts. */
+export const supabaseAnon = createAuthClient()

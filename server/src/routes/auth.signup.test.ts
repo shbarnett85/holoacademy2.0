@@ -9,7 +9,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock('../lib/supabase.js', () => ({
   get supabaseAdmin() { return h.fake.supabaseAdmin },
-  get supabaseAnon() { return h.fake.supabaseAnon },
+  createAuthClient: () => h.fake.supabaseAnon,
 }))
 vi.mock('../lib/activeColumn.js', () => ({
   hasCanShare: async () => false,

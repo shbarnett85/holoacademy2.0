@@ -1,4 +1,4 @@
-import { supabaseAnon } from './supabase.js'
+import { createAuthClient } from './supabase.js'
 import { AppError } from '../middleware/errors.js'
 
 /* ── הרשמה עצמית של צוות — החלטות טהורות + שער המייל ────────────────────────────
@@ -47,7 +47,7 @@ export function confirmationRedirect(origin?: string | null): string {
    ובדיקות אינטגרציה לא אמורות לשלוח מייל אמיתי. */
 export const signupMail = {
   async sendConfirmation(email: string, redirectTo: string): Promise<{ ok: boolean; error?: string }> {
-    const { error } = await supabaseAnon.auth.resend({ type: 'signup', email, options: { emailRedirectTo: redirectTo } })
+    const { error } = await createAuthClient().auth.resend({ type: 'signup', email, options: { emailRedirectTo: redirectTo } })
     return error ? { ok: false, error: `${error.code ?? error.status ?? ''} ${error.message}`.trim() } : { ok: true }
   },
 }
