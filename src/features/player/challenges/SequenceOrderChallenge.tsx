@@ -243,7 +243,7 @@ export default function SequenceOrderChallenge({ puzzle, onResult, tel }: Props)
         @media (prefers-reduced-motion: reduce) { .seq-sweep { animation: none; } }
       `}</style>
 
-      <p data-challenge-q className="text-sm mb-1" style={{ opacity: 0.8 }}>{puzzle.question}</p>
+      <p data-challenge-q className="text-sm mb-1" style={{ opacity: 0.8 }}><MathText text={puzzle.question} /></p>
       <p data-solution-hide className="text-xs mb-3" style={{ color: 'var(--color-muted)' }}>{hint}</p>
 
       {/* מד נסיונות הגשה שנותרו */}

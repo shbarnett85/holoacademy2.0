@@ -358,7 +358,7 @@ export default function MatchPairsChallenge({ puzzle, onResult, tel }: Props) {
         .mp-wrong { animation: mp-nudge .34s ease; }
         @media (prefers-reduced-motion: reduce) { .mp-wrong, .mp-matched-line { animation: none; } }
       `}</style>
-      <p data-challenge-q className="text-sm mb-2" style={{ opacity: 0.75 }}>{puzzle.question}</p>
+      <p data-challenge-q className="text-sm mb-2" style={{ opacity: 0.75 }}><MathText text={puzzle.question} /></p>
       <FailPips remaining={mistakeBudget - mistakes} total={mistakeBudget} label="טעויות" />
       {over === 'lose' && (
         <p className="text-sm text-center" style={{ color: 'var(--color-wrong)', margin: '0 0 6px' }}>

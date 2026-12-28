@@ -3,6 +3,7 @@ import { sounds } from '../gameFeel/engine'
 import type { Puzzle } from '../useGameEngine'
 import { triggerErrorFlash } from './errorFlash'
 import type { PuzzleTelemetry } from '../../../shared/lib/answerTelemetry'
+import { MathText } from '../../../shared/ui/MathText'
 
 interface Props {
   puzzle: Puzzle
@@ -84,7 +85,7 @@ export default function HangmanChallenge({ puzzle, onResult, tel }: Props) {
         .hang-key.is-wrong::after { content: '✗'; }
       `}</style>
 
-      <p data-challenge-q className="text-sm mb-3" style={{ opacity: 0.85 }}>🔍 {puzzle.question}</p>
+      <p data-challenge-q className="text-sm mb-3" style={{ opacity: 0.85 }}>🔍 <MathText text={puzzle.question} /></p>
 
       {/* מד ניסיונות — ליבת קריסטל שמתפוגגת + רסיסים */}
       <div key={shakeKey} data-solution-hide className={`flex flex-col items-center gap-2 mb-4 ${done !== 'win' && wrong > 0 ? 'hang-shake' : ''}`}>

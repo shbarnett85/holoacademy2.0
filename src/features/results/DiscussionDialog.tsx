@@ -12,6 +12,7 @@ import { modalBackdrop } from '../../styles/ui'
 import { BTN, FONT, MIN_TARGET, RADIUS, T } from '../teacherUi'
 import { secondaryButton } from './styles'
 import { UI } from './text'
+import { BidiText } from '../../shared/ui/MathText'
 
 const enc = encodeURIComponent
 
@@ -70,14 +71,14 @@ export default function DiscussionDialog({ submissionId, error, apiQs, onClose }
 
         <section>
           <p style={label}>{UI.discussQuestionLabel}</p>
-          <p data-discuss-question style={{ margin: 0, fontSize: 28, fontWeight: 800, lineHeight: 1.35 }}>{question}</p>
+          <p data-discuss-question style={{ margin: 0, fontSize: 28, fontWeight: 800, lineHeight: 1.35 }}><BidiText text={question} /></p>
         </section>
 
         {wrong && (
           <section style={{ display: 'flex', alignItems: 'center', gap: '6px 14px', flexWrap: 'wrap' }}>
             <p style={{ ...label, margin: 0, flexBasis: '100%' }}>{UI.discussCommonLabel}</p>
             <span data-discuss-answer style={{ display: 'inline-block', maxWidth: '100%', padding: '6px 18px', borderRadius: RADIUS.md, border: `2px solid ${T.controlBorder}`, background: T.findingFill, color: T.findingText, fontSize: 26, fontWeight: 800, lineHeight: 1.35 }}>
-              ״{wrong}״
+              ״<BidiText text={wrong} />״
             </span>
             <span style={{ fontSize: 18, color: T.textSoft }}>{UI.discussCount(count)}</span>
           </section>
@@ -88,7 +89,7 @@ export default function DiscussionDialog({ submissionId, error, apiQs, onClose }
           {state.data && (
             <ol data-discuss-prompts data-discuss-source={state.data.source} style={{ margin: 0, paddingInlineStart: 34, listStyle: 'decimal', display: 'flex', flexDirection: 'column', gap: 10, opacity: state.loading ? 0.5 : 1 }}>
               {state.data.questions.map((q) => (
-                <li key={q} style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.45, color: T.accentStrong }}>{q}</li>
+                <li key={q} style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.45, color: T.accentStrong }}><BidiText text={q} /></li>
               ))}
             </ol>
           )}

@@ -109,7 +109,7 @@ export default function FinalQuizChallenge({ puzzle, onResult, tel, onLivePoints
       </div>
 
       <div className="fq-anim" key={idx}>
-        <h3 className="text-lg font-bold">{q.question}</h3>
+        <h3 className="text-lg font-bold"><MathText text={q.question} /></h3>
 
         {!answered ? (
           <div className="flex flex-col gap-2 mt-4">
@@ -128,7 +128,7 @@ export default function FinalQuizChallenge({ puzzle, onResult, tel, onLivePoints
             ))}
             {firstWrong !== null && (
               <p ref={revealEl} className="text-start text-sm leading-relaxed" data-retry-hint style={{ color: 'var(--color-human-deep)', margin: 0 }}>
-                {q.retryHint ?? retryHint(q.explanationIncorrect, q.options[q.correctIndex])} {RETRY_TEXT.tryAgain}
+                <MathText text={q.retryHint ?? retryHint(q.explanationIncorrect, q.options[q.correctIndex])} /> {RETRY_TEXT.tryAgain}
               </p>
             )}
           </div>
@@ -167,9 +167,9 @@ export default function FinalQuizChallenge({ puzzle, onResult, tel, onLivePoints
                 {isCorrect ? (firstWrong !== null ? RETRY_TEXT.secondTryHeader : '✓ נכון!') : '✗ לא בדיוק…'}
               </div>
               <p className="leading-relaxed text-sm">
-                {isCorrect
+                <MathText text={isCorrect
                   ? (q.explanationCorrect ?? 'יפה מאוד!')
-                  : (q.explanationIncorrect ?? `התשובה הנכונה: ${q.options[q.correctIndex]}`)}
+                  : (q.explanationIncorrect ?? `התשובה הנכונה: ${q.options[q.correctIndex]}`)} />
               </p>
             </div>
 

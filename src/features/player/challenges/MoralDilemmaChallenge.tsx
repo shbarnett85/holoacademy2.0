@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Puzzle } from '../useGameEngine'
 import type { PuzzleTelemetry } from '../../../shared/lib/answerTelemetry'
+import { MathText } from '../../../shared/ui/MathText'
 
 interface Props {
   puzzle: Puzzle
@@ -41,7 +42,7 @@ export default function MoralDilemmaChallenge({ puzzle, onResolve, onContinue, t
         style={{ background: 'var(--color-machine-tint)', border: '1px solid var(--color-line-strong)' }}
       >
         <div className="text-xs font-bold mb-2" style={{ color: 'var(--color-machine-deep)', letterSpacing: '0.05em' }}>⚖️ דילמה — אין תשובה נכונה</div>
-        <p className="leading-relaxed" style={{ color: 'var(--color-ink)' }}>{situation}</p>
+        <p className="leading-relaxed" style={{ color: 'var(--color-ink)' }}><MathText text={situation} /></p>
       </div>
 
       {chosen === null ? (
@@ -54,7 +55,7 @@ export default function MoralDilemmaChallenge({ puzzle, onResolve, onContinue, t
               className="holo-button text-start"
               style={{ padding: '0.85rem 1.1rem' }}
             >
-              {c.text}
+              <MathText text={c.text} />
             </button>
           ))}
         </div>
@@ -65,9 +66,9 @@ export default function MoralDilemmaChallenge({ puzzle, onResolve, onContinue, t
             className="rounded-xl p-4"
             style={{ background: 'var(--color-machine-tint)', border: '1px solid var(--color-line-strong)' }}
           >
-            <div className="text-sm mb-2" style={{ color: 'var(--color-muted)' }}>בחרתם: <b style={{ color: 'var(--color-ink)' }}>{choices[chosen]?.text}</b></div>
+            <div className="text-sm mb-2" style={{ color: 'var(--color-muted)' }}>בחרתם: <b style={{ color: 'var(--color-ink)' }}><MathText text={choices[chosen]?.text ?? ''} /></b></div>
             <div className="font-bold mb-1" style={{ color: 'var(--color-machine-deep)' }}>מה שקרה בעקבות הבחירה:</div>
-            <p className="leading-relaxed" style={{ color: 'var(--color-ink)' }}>{choices[chosen]?.consequence}</p>
+            <p className="leading-relaxed" style={{ color: 'var(--color-ink)' }}><MathText text={choices[chosen]?.consequence ?? ''} /></p>
           </div>
           <div className="text-center mt-4">
             <button className="holo-button text-lg" style={{ padding: '0.7rem 2.5rem' }} onClick={onContinue}>

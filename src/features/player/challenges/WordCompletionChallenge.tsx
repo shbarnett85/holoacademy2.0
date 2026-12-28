@@ -7,7 +7,7 @@ import { FailPips } from './failUi'
 import { triggerErrorFlash } from './errorFlash'
 import type { PuzzleTelemetry } from '../../../shared/lib/answerTelemetry'
 import { MathText } from '../../../shared/ui/MathText'
-import { isLtrText } from '../../../shared/lib/bidi'
+import { isLtrText, splitBidiSpans } from '../../../shared/lib/bidi'
 import { fieldStyle } from '../../../styles/ui'
 
 interface Props {
@@ -33,6 +33,13 @@ export default function WordCompletionChallenge({ puzzle, onResult, tel }: Props
     ? puzzle.answers
     : puzzle.answer ? [puzzle.answer] : ['']
   const parts = sentence.split('___')
+  /* תרגיל עם חללים ("3 + ___ = 7") נשאר קטע אחד משמאל לימין, כולל החללים שבתוכו. first = מספר החלל הראשון בקטע */
+  const spans: { ltr: boolean; segs: string[]; first: number }[] = []
+  for (const sp of splitBidiSpans(sentence)) {
+    const prev = spans[spans.length - 1]
+    spans.push({ ltr: sp.kind === 'ltr', segs: sp.text.split('___'), first: prev ? prev.first + prev.segs.length - 1 : 0 })
+  }
+  const isLtrBlank = isLtrSentence || spans.some((sp) => sp.ltr && sp.segs.length > 1)
   const blankCount = Math.max(1, parts.length - 1)
   const bank = completionTiles(puzzle.wordBank, answers)
   const bankMode = !!bank && bank.length > 0
@@ -196,39 +203,43 @@ export default function WordCompletionChallenge({ puzzle, onResult, tel }: Props
       {/* המשפט עם החללים — החלל הפעיל מודגש; חללים מלאים נעולים (נכונים תמיד) */}
       {/* משטח בתוך משטח: בלי צל, קו דק. הרקע לבן, כדי שמילה ב-correct תהיה קריאה (AA) */}
       <div key={shake} dir={isLtrSentence ? 'ltr' : undefined} className={`holo-panel text-lg leading-loose ${wrong > 0 && !locked ? 'wc-shake' : ''}`} style={{ padding: '1rem', boxShadow: 'none', border: '1px solid var(--color-line-strong)' }}>
-        {parts.map((seg, i) => {
-          /* מילה שאושרה כנכונה (מהבנק, אחרי בדיקה מוצלחת, או תשובה שנחשפה): correct עם ✓. מילה שעדיין מוקלדת: בדיו */
-          const confirmed = failed || (!!values[i] && (bankMode || locked))
-          const isDropTarget = drag?.overBlank === i
-          return (
-            <span key={i}>
-              {seg}
-              {i < blankCount && (
-                <span
-                  data-wc-blank={i}
-                  style={{
-                    display: 'inline-block',
-                    minWidth: '5rem',
-                    margin: '0 0.3rem',
-                    padding: '0 0.5rem',
-                    borderRadius: isDropTarget ? '0.4rem' : undefined,
-                    outline: isDropTarget ? '2px solid var(--color-ink)' : undefined,
-                    borderBottom: `2px solid ${confirmed ? 'var(--color-correct)' : (i === activeIdx || isDropTarget) ? 'var(--color-ink)' : 'var(--color-line-strong)'}`,
-                    color: confirmed ? 'var(--color-correct)' : 'var(--color-ink)',
-                    fontWeight: 700,
-                    textAlign: 'center',
-                    background: isDropTarget
-                      ? 'var(--color-action)'
-                      : i === activeIdx && !locked
-                        ? 'var(--color-ink-wash)'
-                        : 'transparent',
-                  }}
-                >
-                  {confirmed ? '✓ ' : ''}{values[i] ? <MathText text={values[i]} /> : ' '}
-                </span>
-              )}
-            </span>
-          )
+        {spans.map((sp, si) => {
+          const body = sp.segs.map((seg, k) => {
+            const i = sp.first + k
+            /* מילה שאושרה כנכונה (מהבנק, אחרי בדיקה מוצלחת, או תשובה שנחשפה): correct עם ✓. מילה שעדיין מוקלדת: בדיו */
+            const confirmed = failed || (!!values[i] && (bankMode || locked))
+            const isDropTarget = drag?.overBlank === i
+            return (
+              <span key={i}>
+                {seg}
+                {k < sp.segs.length - 1 && (
+                  <span
+                    data-wc-blank={i}
+                    style={{
+                      display: 'inline-block',
+                      minWidth: '5rem',
+                      margin: '0 0.3rem',
+                      padding: '0 0.5rem',
+                      borderRadius: isDropTarget ? '0.4rem' : undefined,
+                      outline: isDropTarget ? '2px solid var(--color-ink)' : undefined,
+                      borderBottom: `2px solid ${confirmed ? 'var(--color-correct)' : (i === activeIdx || isDropTarget) ? 'var(--color-ink)' : 'var(--color-line-strong)'}`,
+                      color: confirmed ? 'var(--color-correct)' : 'var(--color-ink)',
+                      fontWeight: 700,
+                      textAlign: 'center',
+                      background: isDropTarget
+                        ? 'var(--color-action)'
+                        : i === activeIdx && !locked
+                          ? 'var(--color-ink-wash)'
+                          : 'transparent',
+                    }}
+                  >
+                    {confirmed ? '✓ ' : ''}{values[i] ? <MathText text={values[i]} /> : ' '}
+                  </span>
+                )}
+              </span>
+            )
+          })
+          return sp.ltr ? <bdi key={si} dir="ltr">{body}</bdi> : <span key={si}>{body}</span>
         })}
       </div>
 
@@ -274,7 +285,7 @@ export default function WordCompletionChallenge({ puzzle, onResult, tel }: Props
             {values.map((v, i) => (
               <input
                 key={i}
-                dir={isLtrSentence ? 'ltr' : undefined}
+                dir={isLtrBlank ? 'ltr' : undefined}
                 value={v}
                 onChange={(e) => setBlank(i, e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && submitTyped()}

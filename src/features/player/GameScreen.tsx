@@ -34,6 +34,7 @@ import { initSound } from '../../shared/lib/sound'
 import { useNarration } from './useNarration'
 import NarrationHeader from './NarrationHeader'
 import HoloSpeechBubble from './HoloSpeechBubble'
+import { BidiText } from '../../shared/ui/MathText'
 import { clearFx, feelLevel, resetFeel, setFeelLevel, setReading, sounds, startFpsProbe } from './gameFeel/engine'
 import { BOOK_TEXT } from './gameFeel/text'
 import { pageMarks, pageNumberOf } from '../../shared/lib/bookPages'
@@ -62,7 +63,7 @@ function SceneText({ page, onAdvance, start = true, onDone }: { page: ScenePage;
   return (
     <div className="relative cursor-pointer" onClick={() => { if (start) onAdvance?.() }}>
       {page.narrative && (
-        <p className="text-lg leading-relaxed" style={{ color: 'var(--color-ink)', whiteSpace: 'pre-line', margin: 0 }}>{page.narrative}</p>
+        <p className="text-lg leading-relaxed" style={{ color: 'var(--color-ink)', whiteSpace: 'pre-line', margin: 0 }}><BidiText text={page.narrative} /></p>
       )}
       {page.holo && <HoloSpeechBubble text={page.holo} />}
     </div>

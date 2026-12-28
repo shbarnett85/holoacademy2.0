@@ -1,6 +1,7 @@
 import { puzzleTypeLabel } from '../../shared/lib/labels'
 import Tooltip from '../../shared/ui/Tooltip'
 import { infoChip, panelStaff } from '../../styles/ui'
+import { BidiText } from '../../shared/ui/MathText'
 
 const COVER_TOOLTIP = 'התמונה שמייצגת את השיעור. התלמידים רואים אותה בפורטל לפני הכניסה לשיעור, והיא מופיעה בכרטיס השיעור בספרייה. לחצו כדי לערוך את הפרומפט שלה.'
 const SCENE_IMG_TOOLTIP = 'תמונת הרקע שתוצג לתלמידים בעמוד זה. לחצו כדי לערוך את תיאור התמונה (פרומפט) או לשנות אותה בעברית.'
@@ -105,7 +106,7 @@ function SceneRow({ scene, n, last, coverUrl, coverRegenerating, onRegenerateCov
 
         {scene.narrative && (
           <p style={{ margin: '0 0 14px', fontSize: 13.5, lineHeight: 1.7, color: 'var(--color-muted)' }}>
-            {scene.narrative.length > 150 ? scene.narrative.slice(0, 150) + '…' : scene.narrative}
+            <BidiText text={scene.narrative.length > 150 ? scene.narrative.slice(0, 150) + '…' : scene.narrative} />
           </p>
         )}
 

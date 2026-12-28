@@ -10,6 +10,7 @@ import { BTN, FONT, Icon, RADIUS, T } from '../teacherUi'
 import { startFocusedLesson } from './focusedLesson'
 import { primaryButton, secondaryButton, soft } from './styles'
 import { UI } from './text'
+import { BidiText } from '../../shared/ui/MathText'
 
 function ErrorCard({ e, head, onDiscuss }: { e: CommonErrorRow; head: SubmissionHead; onDiscuss: () => void }) {
   const navigate = useNavigate()
@@ -20,10 +21,10 @@ function ErrorCard({ e, head, onDiscuss }: { e: CommonErrorRow; head: Submission
     <li data-common-error-card={e.id} style={{ listStyle: 'none', padding: '8px 16px', borderRadius: RADIUS.md, border: `1.5px solid ${T.findingText}`, background: T.findingFill, display: 'flex', flexDirection: 'column', gap: 4 }}>
       <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8, fontFamily: FONT, fontSize: 17, fontWeight: 800, color: T.findingText, lineHeight: 1.4 }}>
         <span style={{ color: T.warn, display: 'inline-flex' }}><Icon name="alert" size={20} /></span>
-        {e.sentence ?? e.title}
+        <BidiText text={e.sentence ?? e.title} />
       </h3>
       <p style={{ ...soft, margin: 0, lineHeight: 1.5 }}>
-        {e.challengeTitle ? `${e.challengeTitle}: ` : ''}{e.question ?? e.description}
+        {e.challengeTitle ? `${e.challengeTitle}: ` : ''}<BidiText text={e.question ?? e.description ?? ''} />
         {e.misconceptionId ? ` — ${e.title}` : ''}
       </p>
       <p style={{ margin: 0, fontFamily: FONT, fontSize: 16, fontWeight: 700, color: T.text }}>{UI.errorCount(studentsCountText(e.studentsCount, e.studentsExposed))}</p>

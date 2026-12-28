@@ -22,29 +22,28 @@ export function Fraction({ num, den, label }: { num: string; den: string; label?
   )
 }
 
-function renderTextWithBidi(text: string, keyPrefix: string): ReactNode {
+/* כיווניות בלבד: אנגלית ותרגילים מוצגים משמאל לימין בתוך טקסט עברי. render מצייר את התוכן של כל קטע */
+export function BidiText({ text, render = (s) => s }: { text: string; render?: (s: string) => ReactNode }): ReactNode {
   const spans = splitBidiSpans(text)
-  if (spans.length === 1 && spans[0].kind === 'text') return text
+  if (spans.length === 1 && spans[0].kind === 'text') return render(text)
   return (
     <>
-      {spans.map((s, j) =>
-        s.kind === 'ltr' ? <bdi key={`${keyPrefix}-b${j}`} dir="ltr">{s.text}</bdi> : <span key={`${keyPrefix}-t${j}`}>{s.text}</span>,
-      )}
+      {spans.map((s, i) => s.kind === 'ltr' ? <bdi key={i} dir="ltr">{render(s.text)}</bdi> : <span key={i}>{render(s.text)}</span>)}
     </>
   )
 }
 
-/* טקסט עם שברים מוצגים כשבר אמיתי ובידוד כיווניות לקטעי אנגלית (LTR) בתוך RTL */
-export function MathText({ text }: { text: string }): ReactNode {
+function renderFractions(text: string): ReactNode {
   const parts = splitFractions(text)
-  if (parts.length === 1 && parts[0].kind === 'text') return renderTextWithBidi(text, '0')
+  if (parts.length === 1 && parts[0].kind === 'text') return text
   return (
     <>
-      {parts.map((p, i) =>
-        p.kind === 'fraction'
-          ? <Fraction key={i} num={p.num!} den={p.den!} />
-          : <span key={i}>{renderTextWithBidi(p.text ?? '', String(i))}</span>,
-      )}
+      {parts.map((p, i) => p.kind === 'fraction' ? <Fraction key={i} num={p.num!} den={p.den!} /> : <span key={i}>{p.text}</span>)}
     </>
   )
+}
+
+/* טקסט עם שברים מוצגים כשבר אמיתי ועם כיווניות נכונה. הכיווניות נקבעת על התרגיל השלם, ורק אז מציירים את השברים שבתוכו */
+export function MathText({ text }: { text: string }): ReactNode {
+  return <BidiText text={text} render={renderFractions} />
 }

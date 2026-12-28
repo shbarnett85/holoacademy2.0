@@ -11,6 +11,7 @@ import { ExtraIcon, OutcomeTag } from './marks'
 import { attemptsWord, formatSeconds } from './logic'
 import { caption, secondaryButton, soft } from './styles'
 import { UI } from './text'
+import { BidiText } from '../../shared/ui/MathText'
 
 const MORAL = 'moralDilemma'
 
@@ -39,17 +40,17 @@ function ItemFacts({ item, showPrompt }: { item: StudentItem; showPrompt: boolea
   const facts = [item.attempts > 0 ? attemptsWord(item.attempts) : null, item.seconds !== null ? `${UI.time}: ${formatSeconds(item.seconds)}` : null].filter((x): x is string => !!x)
   return (
     <div data-item={item.itemIndex} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      {showPrompt && <div style={{ fontFamily: FONT, fontSize: 16, fontWeight: 700, color: T.text, lineHeight: 1.5 }}>{item.prompt}</div>}
+      {showPrompt && <div style={{ fontFamily: FONT, fontSize: 16, fontWeight: 700, color: T.text, lineHeight: 1.5 }}><BidiText text={item.prompt} /></div>}
       {(hasAnswer || showCorrect) && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '6px 16px' }}>
-          {hasAnswer && <Fact label={UI.chosenAnswer}>{item.isCorrect !== null && <Mark ok={!wrong} />}<span>{item.answerText}</span></Fact>}
-          {showCorrect && <Fact label={UI.correctAnswer}><span>{item.correctText}</span></Fact>}
+          {hasAnswer && <Fact label={UI.chosenAnswer}>{item.isCorrect !== null && <Mark ok={!wrong} />}<span><BidiText text={item.answerText ?? ''} /></span></Fact>}
+          {showCorrect && <Fact label={UI.correctAnswer}><span><BidiText text={item.correctText ?? ''} /></span></Fact>}
         </div>
       )}
       {wrong && item.commonMistake && !item.errorTag && (
         <div data-common-mistake style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: FONT, fontSize: 16, color: T.text, lineHeight: 1.5 }}>
           <span style={{ color: T.warn, display: 'inline-flex' }}><Icon name="alert" size={18} /></span>
-          <span style={findingInline}><strong>{UI.commonErrorShort}:</strong> {item.commonMistake}</span>
+          <span style={findingInline}><strong>{UI.commonErrorShort}:</strong> <BidiText text={item.commonMistake} /></span>
         </div>
       )}
       {wrong && item.errorTag && (

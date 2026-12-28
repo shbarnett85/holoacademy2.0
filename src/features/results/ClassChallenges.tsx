@@ -7,6 +7,7 @@ import ChallengeRowShell from './ChallengeRow'
 import { ExtraIcon } from './marks'
 import { soft } from './styles'
 import { UI } from './text'
+import { BidiText } from '../../shared/ui/MathText'
 
 const MORAL = 'moralDilemma'
 
@@ -23,7 +24,7 @@ function OptionRow({ o, moral }: { o: OptionCount; moral: boolean }) {
         </span>
       )}
       <div style={{ flex: 1, minWidth: 0, fontFamily: FONT, fontSize: 16, lineHeight: 1.5, color: T.text }}>
-        <div style={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{o.text}</div>
+        <div style={{ fontWeight: 700, overflowWrap: 'anywhere' }}><BidiText text={o.text} /></div>
         <div style={{ color: T.textSoft }}>
           {moral ? UI.pickedTimes(o.count) : UI.chose(o.count)}{names ? `: ${names}` : ''}
         </div>
@@ -36,7 +37,7 @@ function OptionRow({ o, moral }: { o: OptionCount; moral: boolean }) {
 function ItemDetail({ item, moral, showPrompt }: { item: ItemResult; moral: boolean; showPrompt: boolean }) {
   return (
     <div data-item={item.itemIndex} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-      {showPrompt && <div style={{ fontFamily: FONT, fontSize: 16, fontWeight: 800, color: T.text, lineHeight: 1.5 }}>{item.prompt}</div>}
+      {showPrompt && <div style={{ fontFamily: FONT, fontSize: 16, fontWeight: 800, color: T.text, lineHeight: 1.5 }}><BidiText text={item.prompt} /></div>}
       {!moral && <div style={soft}>{countNb(item.solved, item.attempted)} {UI.succeeded}</div>}
       {item.options && item.options.length > 0 && (
         <ul style={{ listStyle: 'none', margin: '2px 0 0', padding: 0 }}>

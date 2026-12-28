@@ -9,6 +9,7 @@ import DrHoloEmblem from '../../shared/ui/DrHoloEmblem'
 import Tooltip from '../../shared/ui/Tooltip'
 import { Icon } from '../teacherUi/icons'
 import { fieldStyle as fieldBase, modalBackdrop, panelStaff, panelWrong, progressFill, progressTrack } from '../../styles/ui'
+import { BidiText } from '../../shared/ui/MathText'
 
 type Scene = GeneratedQuest['game_data']['scenes'][number]
 type EndingScene = NonNullable<GeneratedQuest['game_data']['endingGood']>
@@ -129,18 +130,18 @@ function EndingCard({ which, ending, onEdit }: {
       <h3 style={{ margin: '0 0 8px', fontSize: 17, fontWeight: 800, color: 'var(--color-ink)' }}>{ending.title}</h3>
       {ending.narrative && (
         <p style={{ margin: '0 0 10px', fontSize: 13, lineHeight: 1.7, color: 'var(--color-muted)' }}>
-          {ending.narrative.length > 140 ? ending.narrative.slice(0, 140) + '…' : ending.narrative}
+          <BidiText text={ending.narrative.length > 140 ? ending.narrative.slice(0, 140) + '…' : ending.narrative} />
         </p>
       )}
       {ending.drHoloDialog && (
         <p style={{ margin: 0, fontSize: 12, color: 'var(--color-muted)', fontStyle: 'italic', display: 'flex', alignItems: 'flex-start', gap: 5 }}>
           <span style={{ flexShrink: 0, marginTop: 1 }}><DrHoloEmblem size={14} /></span>
-          <span>{ending.drHoloDialog.length > 90 ? ending.drHoloDialog.slice(0, 90) + '…' : ending.drHoloDialog}</span>
+          <span><BidiText text={ending.drHoloDialog.length > 90 ? ending.drHoloDialog.slice(0, 90) + '…' : ending.drHoloDialog} /></span>
         </p>
       )}
       {good && ending.takeaway && (
         <p style={{ margin: '8px 0 0', fontSize: 12.5, lineHeight: 1.5, color: 'var(--color-human-deep)', fontWeight: 700 }}>
-          💡 {ending.takeaway.length > 110 ? ending.takeaway.slice(0, 110) + '…' : ending.takeaway}
+          💡 <BidiText text={ending.takeaway.length > 110 ? ending.takeaway.slice(0, 110) + '…' : ending.takeaway} />
         </p>
       )}
     </div>
