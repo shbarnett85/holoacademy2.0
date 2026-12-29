@@ -5,6 +5,7 @@ import { AppError } from '../middleware/errors.js'
 import { assertCanCreate, assertCanShareCopy, billingEnforced } from '../lib/billing/subscriptions.js'
 import {
   buildQuestPrompt,
+  isClassicLesson,
   buildRetryMessage,
   buildStoryAlignmentRetryMessage,
   buildStructureRetryMessage,
@@ -50,6 +51,7 @@ import { rephraseForAddress } from '../lib/questVariants.js'
 import { prepareVariant, type VariantResult } from '../lib/variantShare.js'
 import { bucketClassProfiles } from '../lib/variantBuckets.js'
 import { enforceSceneFit, analyzeQuest, bandOfGameData, type FitStats } from '../lib/sceneFit.js'
+import { fixHardWords } from '../lib/plainWords.js'
 import { fixStudentAddress } from '../lib/studentAddress.js'
 import { proposeSceneShortening } from '../lib/sceneShorten.js'
 import { rateLimitByUser } from '../middleware/rateLimit.js'
@@ -1302,7 +1304,7 @@ questsRouter.post('/:id/refine', requireCreator, rateLimitByUser('refine', 6), a
 
 /* מטא יצירה שנשמר בתוך game_data בזמן/בסיום היצירה — הקליינט עושה polling וקורא אותו.
    generating=true בזמן היצירה; genError=הודעה אם נכשלה; genMeta=warnings/hub בסיום. */
-interface GenMeta { warnings?: string[]; hub?: HubInfo | null; fit?: FitStats | null; address?: { found: number; fixed: number; remaining: number; keptCharacterSpeech: number } | null }
+interface GenMeta { warnings?: string[]; hub?: HubInfo | null; fit?: FitStats | null; address?: { found: number; fixed: number; remaining: number; keptCharacterSpeech: number } | null; plain?: { changed: number; rejected: number; left: number; failed: boolean } }
 
 /* ניתוב היצירה הראשית: Gemini (CONTENT_GEMINI) או Sonnet (callClaude, ברירת מחדל; המודל: generationModel, Sonnet 5.5).
    ל-Gemini מקפלים שיחת-retry רב-הודעתית להודעת-user אחת (systemInstruction נפרד),
@@ -1471,7 +1473,7 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
        סצנה) + מונוליט השיא+סיומים עולים על רווח המקביליות. נשמר לאופטימיזציה עתידית
        (פרומפטים רזים per-סצנה / קווסטים ארוכים שבהם זמן-הסצנה-האיטית « הסכום). */
     let producedParallel = false
-    if (expectedKeys === 0 && process.env.PARALLEL_GEN === '1') {
+    if (expectedKeys === 0 && process.env.PARALLEL_GEN === '1' && !isClassicLesson(params.questType)) {
       try {
         const assembled = await generateLinearParallel(gparams)
         const parallelWarnings: string[] = []
@@ -1568,7 +1570,7 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
 
     /* בדיקת התאמת עלילת ההרפתקה לנושא השיעור (למשל מניעת שיעור על הקואליציה בכנסת עם עלילת בחירות לעירייה).
        זיהוי אי-התאמה → retry ממוקד אחד לשכתוב הסיפור בזירה הנכונה תוך שמירת המבנה והחידות. */
-    if (gameData && params.questType !== 'tour') {
+    if (gameData && !isClassicLesson(params.questType)) {
       const tAlign = Date.now()
       const align = await checkStoryTopicAlignment(gameData, {
         title: gparams.title,
@@ -1609,6 +1611,13 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
     }
 
     if (!gameData) throw new AppError(502, 'יצירת השיעור נכשלה')
+
+    /* קריאה אחת בעיניים של תלמיד בשכבה: מילה שלא מוכרת ולא הוסברה, ושאלה על מה שלא נלמד (lib/plainWords.ts).
+       ראשונה, כי היא מוסיפה טקסט: הפנייה, האורך, הבטיחות והעובדות נבדקים על הנוסח שאחריה. best-effort. */
+    const tPlain = Date.now()
+    const plainStats = await fixHardWords(gameData, { level: resolveDifficultyLevels(params.difficultySettings).readingLevel })
+    info(`[gen] מילים לא מוכרות: ${plainStats.changed} מקטעים תוקנו, ${plainStats.rejected} נדחו, ${plainStats.left.length} נשארו (${secs(tPlain)}ש׳)`)
+    for (const l of plainStats.left) warnings.push(`כדאי לבדוק אם התלמידים יבינו: ${l}`)
 
     /* כלל "פנייה לתלמיד" (CLAUDE.md): בדיקה דטרמיניסטית להפרות (אתה/את, ציווי ביחיד, לוכסן מגדרי…) ובקשת תיקון אחת.
        **לפני** קיצור האורך ובדיקת הבטיחות — הטקסט הסופי הוא שנבדק; העובדות/הדקדוק הרקעיים רצים עליו אחרי. best-effort. */
@@ -1655,7 +1664,7 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
       try {
         const grade = levelToGradeLabel(level)
         const sceneTitles = gameData.scenes.map((s) => s.title).join(' · ')
-        const twPrompt = `כתוב משפט מסכם אחד (או שניים קצרים, 10–26 מילים) בעברית — מוסר השכל מעורר מחשבה למסך הסיום של השיעור "${params.title}" (שכבת ${grade}).
+        const twPrompt = `כתוב משפט מסכם אחד (או שניים קצרים, 10–26 מילים) בעברית פשוטה, במילים שילדים בשכבה אומרים בעצמם — מוסר השכל מעורר מחשבה למסך הסיום של השיעור "${params.title}" (שכבת ${grade}).
 חבר את נושא השיעור למציאות ולחיי היומיום של התלמידים היום, או סכם את התובנה האנושית/המדעית העמוקה של הנושא בצורה שנשארת בראש.
 סצנות השיעור: ${sceneTitles}
 סיכום הסיום: ${gameData.endingGood.narrative}
@@ -1688,6 +1697,8 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
     shuffleAnswerPositions(gameData)
     /* רמת קריאה (1-20) ברמת ה-game_data — קובעת קצב אפקט ההקלדה בקליינט, ניקוד ומשלב */
     ;(gameData as unknown as { readingScale?: number }).readingScale = readingLevel
+    /* שיעור בלי סיפור: מסך הסיום של התלמיד לא אומר "הסיפור נסגר" */
+    if (isClassicLesson(params.questType)) (gameData as unknown as { lessonKind?: 'classic' }).lessonKind = 'classic'
 
     /* יעדי למידה — נשמרים ב-game_data (מקור האמת למיפוי סצנה→יעד באנליטיקה).
        בדיקת כיסוי רכה: יעד שאף אתגר לא מתויג בו → אזהרה למורה, לא כשל. */
@@ -1729,7 +1740,7 @@ async function generateQuestInBackground(questId: string, params: QuestGeneratio
 
     /* מטא ליצירה — הקליינט קורא בעת ה-polling. בדיקת עובדות תרוץ ברקע (pending). */
     ;(gameData as unknown as { factCheck?: FactCheckMeta }).factCheck = { status: 'pending', startedAt: new Date().toISOString() }
-    ;(gameData as unknown as { genMeta?: GenMeta }).genMeta = { warnings, hub: hubInfo ?? null, fit: fitStats, address: addressStats }
+    ;(gameData as unknown as { genMeta?: GenMeta }).genMeta = { warnings, hub: hubInfo ?? null, fit: fitStats, address: addressStats, plain: { changed: plainStats.changed, rejected: plainStats.rejected, left: plainStats.left.length, failed: plainStats.failed } }
 
     /* עדכון השורה (שכבר נוצרה כ-stub) עם ה-game_data המוכן */
     const { error } = await supabaseAdmin.from('quests').update({ game_data: gameData }).eq('id', questId)

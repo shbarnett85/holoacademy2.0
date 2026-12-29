@@ -113,6 +113,8 @@ export interface GeneratedQuest {
     }[]
     entrySceneId: string
     isHistorical?: boolean
+    /* 'classic': שיעור קלאסי, בלי סיפור */
+    lessonKind?: 'classic'
     /* יעדי הלמידה של ההדמיה — האתגרים מתויגים בהם דרך puzzle.objectiveId */
     objectives?: { id: string; text: string }[]
     /* תמונת העטיפה של השיעור: נוצרת עם שאר התמונות (server/src/lib/lessonCover.ts) */

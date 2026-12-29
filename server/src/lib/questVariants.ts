@@ -7,6 +7,7 @@ import { extractJson, puzzleObjectSchema, shuffleAnswerPositions, type GameData,
 import { nakdan } from './dicta.js'
 import { clampLevel, scaleHangman, scaleFinalQuiz, narrativeStyleSpec, maxSentenceWords } from '../../../src/shared/lib/difficultyScaling.js'
 import { levelToGradeLabel } from '../../../src/shared/lib/difficultyCalibration.js'
+import { hardWordsRule, realStudent } from '../../../src/shared/lib/realLevel.js'
 import { STUDENT_ADDRESS_RULE, puzzleDataSpec, difficultyHeader, type FormOfAddress } from '../prompts/questPrompt.js'
 import { debug, error as logError } from './log.js'
 
@@ -197,14 +198,14 @@ function applyDifficultyOverrides(gd: GameData, perPuzzleLevel: Record<string, n
    הקונקרטי המשותף (narrativeStyleSpec), הכל על אותה סקאלת 20. */
 function readingLevelDescriptor(level: number): string {
   const l = clampLevel(level) /* 1-20 */
-  return `שכבת ${levelToGradeLabel(l)} (רמה ${l}/20). ${narrativeStyleSpec(l)}`
+  return `שכבת ${levelToGradeLabel(l)} (רמה ${l}/20), תלמיד טיפוסי בישראל של 2026 ולא מצטיין: ${realStudent(l).reads} ${narrativeStyleSpec(l)}`
 }
 
 /* מפרט קושי לסוג אתגר יחיד (puzzleDataSpec + finalQuiz שמטופל בנפרד בפרומפט הראשי) */
 function specForPuzzle(type: string, level: number, finalQuizCount: number): string {
   if (type === 'finalQuiz') {
     const { optionCount, guidance } = scaleFinalQuiz(level)
-    return `"type":"finalQuiz" — "question" (כותרת קצרה) + "questions": מערך של **בדיוק ${finalQuizCount}** שאלות אינטגרטיביות, כל אחת { "question", "options":[**בדיוק ${optionCount} מחרוזות**], "correctIndex" (0-based), "explanationCorrect", "explanationIncorrect" }. **קושי: ${guidance}**`
+    return `"type":"finalQuiz" — "question" (כותרת קצרה) + "questions": מערך של **בדיוק ${finalQuizCount}** שאלות על הרעיונות המרכזיים של השיעור, כל אחת { "question", "options":[**בדיוק ${optionCount} מחרוזות**], "correctIndex" (0-based), "explanationCorrect", "explanationIncorrect" }. **קושי: ${guidance}**`
   }
   return puzzleDataSpec(type, level)
 }
@@ -378,8 +379,8 @@ export function withPuzzleProofText(puzzle: PuzzlePart, fix: Record<string, stri
 
 export interface PuzzleJob { sceneId: string; type: string; level: number; fqCount: number }
 
-const LOW_ANCHOR = `• **אתגר שרמת היעד שלו 3 ומטה — קריטי**: שאל על **הרעיון הכי בסיסי בתוך הנושא**, לא על אותו רעיון מתוחכם עם מסיחים מטופשים. רמה 1 = עובדה/הגדרה יסודית יחידה; **אפס הפשטה, אפס ניואנס**. מוטב פשוט מדי מאשר קשה מדי.`
-const HIGH_ANCHOR = `• **אתגר שרמת היעד שלו 8 ומעלה — קריטי**: הקושי בא מ**עומק מושגי**, לא מאוצר מילים. שאלה שדורשת הסקה רב-שלבית/הפשטה/ניואנס/קישור בין רעיונות — לא עובדה ישירה. מסיחים כמעט-נכונים. אם פישוט הניסוח הופך אותה לקלה — העמק את הרעיון במקום.`
+const LOW_ANCHOR = `• **אתגר שרמת היעד שלו 5 ומטה — קריטי**: שאל על **הרעיון הכי בסיסי בתוך הנושא**, לא על אותו רעיון מתוחכם עם מסיחים מטופשים. רמה 1 = עובדה/הגדרה יסודית יחידה; **אפס הפשטה, אפס ניואנס**. מוטב פשוט מדי מאשר קשה מדי.`
+const HIGH_ANCHOR = `• **אתגר שרמת היעד שלו 17 ומעלה (מעל בית הספר) — קריטי**: הקושי בא מ**עומק מושגי**, לא מאוצר מילים. שאלה שדורשת הסקה רב-שלבית/הפשטה/ניואנס/קישור בין רעיונות — לא עובדה ישירה. מסיחים כמעט-נכונים. אם פישוט הניסוח הופך אותה לקלה — העמק את הרעיון במקום.`
 
 /* כתיבה מחדש של אתגרים לרמת היעד של כל אחד (Sonnet, קריאה אחת לכל האתגרים שביקשו).
    שומר על אותו נושא/מושג ותשובה נכונה, אך מתאים מספר מסיחים/זוגות/פריטים/חללים, עומק מושגי ורמת תעתוע
@@ -409,13 +410,15 @@ export async function buildPuzzleParts(base: GameData, jobs: PuzzleJob[]): Promi
 • לאתגרים עם תשובה נכונה — ודא שיש בדיוק תשובה נכונה אחת והיא נכונה עובדתית.
 • **השפה תקנית וזורמת תמיד** — פשוטה כמו ספר ילדים איכותי, אך לעולם לא קטועה/טלגרפית ולא דקדוק משובש.
 • **אסור לעוות מונחים**: מונח מקצועי (פיננסי/מדעי/היסטורי) חייב להישאר מדויק. אל תפשט מונח לג'יבריש (למשל "נייר ערך לטווח ארוך" → לא "נייר לנשום ארוך"). אם מורכב מדי — השאר את המונח הנכון עם הסבר קצר, או החלף במונח פשוט **ונכון**.
+• **שאל רק על מה שהשיעור לימד**: האתגר המקורי וההסברים שלו מראים מה נלמד. אל תשאל על שם, מספר או מונח שלא מופיע בהם.
+• ${hardWordsRule('היעד')}
 
 ## האתגרים המקוריים (לפי אינדקס — שמור על אותו נושא/מושג ועל אותה תשובה נכונה תוכנית):
 ${originalsBlock}`
 
   const avgLevel = Math.round(asked.reduce((a, j) => a + j.level, 0) / asked.length)
   const levels = [...new Set(asked.map((j) => j.level))].sort((a, b) => a - b)
-  const anchors = [asked.some((j) => j.level <= 3) ? LOW_ANCHOR : '', asked.some((j) => j.level >= 8) ? HIGH_ANCHOR : ''].filter(Boolean)
+  const anchors = [asked.some((j) => j.level <= 5) ? LOW_ANCHOR : '', asked.some((j) => j.level >= 17) ? HIGH_ANCHOR : ''].filter(Boolean)
   /* ── user (משתנה): אילו אתגרים, ולאיזו רמה כל אחד ── */
   const user = `${difficultyHeader(avgLevel)}
 ${STUDENT_ADDRESS_RULE}
@@ -491,7 +494,7 @@ export async function enforceNarrativePhrasing(gd: GameData, scaleLevel: number,
   const instruction = `המקטעים הבאים (JSON של key→טקסט) מנוסחים מורכב מדי לרמת הקריאה הנדרשת. פשט **רק את הניסוח** (אורך משפט, תחביר, אוצר מילים):
 ${narrativeStyleSpec(scaleLevel)}
 ${genderLine}
-שמור על אותה משמעות, אותן עובדות ואותו עומק תוכן — אל תשמיט רעיונות, רק פצל ופשט משפטים. עברית תקנית וזורמת (לא קטועה/טלגרפית). אל תעוות מונחים מקצועיים.
+שמור על אותה משמעות, אותן עובדות ואותו עומק תוכן — אל תשמיט רעיונות, רק פצל ופשט משפטים. עברית תקנית וזורמת (לא קטועה/טלגרפית). אל תעוות מונחים מקצועיים, ואל תמחק הסבר של מונח.
 החזר JSON תקין עם אותם keys בדיוק. ללא טקסט נוסף.
 
 ${JSON.stringify(offending, null, 0)}`
@@ -523,7 +526,8 @@ export async function buildTextPart(base: GameData, textLevel: number): Promise<
 ${STUDENT_ADDRESS_RULE}
 
 כללים מחייבים לשכתוב כל ערך ב-JSON:
-• שמור על אותן עובדות, שמות ומשמעות — אל תוסיף, אל תשמיט.
+• שמור על אותן עובדות, שמות ומשמעות — אל תוסיף, אל תשמיט. הסבר קצר של מילה לא מוכרת אינו תוספת: הוא חובה.
+${hardWordsRule('היעד')}
 • **אל תאריך:** מספר המילים של כל ערך לא יעלה על המקור (הטקסט חייב להיכנס במסך אחד של התלמיד, בלי גלילה). אם הניסוח הפשוט יותר ארוך יותר — קצר משפטים ושמור על הרעיון.
 • התאם את מורכבות השפה **בפועל** לרמת הקריאה המבוקשת — ברמה נמוכה מילים יסודיות ומשפטים קצרים, לא רק "ניסוח קל" של טקסט מורכב.
 • **קריטי**: השפה חייבת להישאר עברית **תקנית, זורמת וטבעית** — פשוטה כמו ספר ילדים איכותי, **לא** קטועה, לא "טלגרפית", בלי דקדוק משובש או ניסוח עילג. עדיף משפט שלם ופשוט על פני כמה מילים מקוטעות.

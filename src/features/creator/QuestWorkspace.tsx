@@ -36,6 +36,8 @@ interface Props {
   /* תמונת העטיפה של השיעור, כפי שנשמרה; מה שנוצר במסך הזה מוצג מיד (state מקומי) */
   cover?: { imagePrompt?: string; imageUrl?: string }
   endingGood?: EndingScene
+  /* שיעור קלאסי (game_data.lessonKind): בלי סיפור */
+  classic?: boolean
   endingBad?: EndingScene
   /* מפת הצמתים נשמרת גם בפתיחה חוזרת מהספרייה */
   warnings?: string[]
@@ -109,8 +111,12 @@ const closeBtn: React.CSSProperties = { width: 36, height: 36, padding: 0, displ
 /* המזהה של תמונת העטיפה בנתיבי התמונות של השרת (היא אינה סצנה) */
 const COVER_ID = '__cover__'
 
-function EndingCard({ which, ending, onEdit }: {
-  which: 'good' | 'bad'; ending: EndingScene
+/* הכותרת של מסך סיום לפי סוג השיעור: בשיעור קלאסי (game_data.lessonKind) אין סיפור שנסגר */
+const endingLabel = (good: boolean, classic: boolean): string =>
+  classic ? (good ? 'השיעור הושלם' : 'נשאר עוד מה לגלות') : good ? 'הסיפור נסגר' : 'הסיפור נשאר פתוח'
+
+function EndingCard({ which, ending, classic, onEdit }: {
+  which: 'good' | 'bad'; ending: EndingScene; classic: boolean
   onEdit: () => void
 }) {
   const good = which === 'good'
@@ -125,7 +131,7 @@ function EndingCard({ which, ending, onEdit }: {
     >
       <div style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: 3, background: good ? 'var(--color-human)' : 'var(--color-machine)' }} />
       <div style={{ ...micro, color: good ? 'var(--color-human-deep)' : 'var(--color-muted)', marginBottom: 7 }}>
-        {good ? '🏆 הסיפור נסגר' : <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, verticalAlign: 'middle' }}><DrHoloEmblem size={13} /> הסיפור נשאר פתוח</span>} · {good ? '3 גבישים ומעלה' : 'פחות מ-3 גבישים'}
+        {good ? `🏆 ${endingLabel(true, classic)}` : <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, verticalAlign: 'middle' }}><DrHoloEmblem size={13} /> {endingLabel(false, classic)}</span>} · {good ? '3 גבישים ומעלה' : 'פחות מ-3 גבישים'}
       </div>
       <h3 style={{ margin: '0 0 8px', fontSize: 17, fontWeight: 800, color: 'var(--color-ink)' }}>{ending.title}</h3>
       {ending.narrative && (
@@ -149,8 +155,8 @@ function EndingCard({ which, ending, onEdit }: {
 }
 
 /* מודאל עריכת מסך סיום */
-function EndingEditModal({ questId, which, ending, onClose, onSaved }: {
-  questId: string; which: 'good' | 'bad'; ending: EndingScene
+function EndingEditModal({ questId, which, ending, classic, onClose, onSaved }: {
+  questId: string; which: 'good' | 'bad'; ending: EndingScene; classic: boolean
   onClose: () => void; onSaved: (patch: Partial<EndingScene>) => void
 }) {
   const [title, setTitle] = useState(ending.title ?? '')
@@ -182,7 +188,7 @@ function EndingEditModal({ questId, which, ending, onClose, onSaved }: {
     <div className="fixed inset-0 flex items-center justify-center p-4" style={{ ...modalBackdrop, zIndex: 60 }} onClick={onClose} role="dialog" aria-modal="true" aria-label="עריכת מסך סיום">
       <div className="holo-panel holo-panel--staff w-full" style={{ maxWidth: '40rem', maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-4">
-          <h2 className="holo-text-glow text-xl font-black" style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>✏️ {good ? '🏆 הסיפור נסגר' : <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><DrHoloEmblem size={20} /> הסיפור נשאר פתוח</span>}</h2>
+          <h2 className="holo-text-glow text-xl font-black" style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>✏️ {good ? `🏆 ${endingLabel(true, classic)}` : <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><DrHoloEmblem size={20} /> {endingLabel(false, classic)}</span>}</h2>
           <button className="holo-button holo-button--staff holo-button--sm" onClick={onClose} style={closeBtn}>✕</button>
         </div>
         <div className="mb-4">
@@ -221,7 +227,7 @@ function EndingEditModal({ questId, which, ending, onClose, onSaved }: {
 
 /* סביבת עבודה משותפת על הדמיה — כרטיסי סצנות, יצירה/עריכת תמונות, עריכת סצנה.
    זהה לחלון שלאחר יצירה (QuestPreview) ולמצב טיוטה מהספרייה (QuestView). */
-export default function QuestWorkspace({ questId, title, subtitle, scenes, entrySceneId, cover, endingGood, endingBad, warnings = [], hub, patchScene, patchEnding, workspaceActions, onTitleSave, objectives, readingScale }: Props) {
+export default function QuestWorkspace({ questId, title, subtitle, scenes, entrySceneId, cover, endingGood, endingBad, warnings = [], hub, patchScene, patchEnding, workspaceActions, onTitleSave, objectives, readingScale, classic = false }: Props) {
   const unreachableScenes = useMemo(
     () => (scenes.length > 1 ? analyzeReachability({ entrySceneId: entrySceneId || scenes[0].id, scenes }).unreachable : []),
     [scenes, entrySceneId],
@@ -858,11 +864,11 @@ export default function QuestWorkspace({ questId, title, subtitle, scenes, entry
               </div>
               <div className="qw-endings-grid">
                 {endingGood && (
-                  <EndingCard which="good" ending={endingGood}
+                  <EndingCard which="good" ending={endingGood} classic={classic}
                     onEdit={() => setEditingEnding('good')} />
                 )}
                 {endingBad && (
-                  <EndingCard which="bad" ending={endingBad}
+                  <EndingCard which="bad" ending={endingBad} classic={classic}
                     onEdit={() => setEditingEnding('bad')} />
                 )}
               </div>
@@ -941,6 +947,7 @@ export default function QuestWorkspace({ questId, title, subtitle, scenes, entry
           questId={questId}
           which={editingEnding}
           ending={editingEnding === 'good' ? endingGood! : endingBad!}
+          classic={classic}
           onClose={() => setEditingEnding(null)}
           onSaved={(patch) => { patchEnding?.(editingEnding, patch); flashToast('מסך הסיום עודכן ✓') }}
         />

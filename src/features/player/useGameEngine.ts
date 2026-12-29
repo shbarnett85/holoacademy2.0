@@ -151,6 +151,8 @@ export interface GameData {
   holoMoods?: unknown
   /* רמת קריאה (1-10) שמוזרקת בשרת (יצירה=קושי המורה; וריאציה=רמת התלמיד) — קובעת קצב הקלדה */
   readingScale?: number
+  /* 'classic': שיעור קלאסי, בלי סיפור (נקבע ביצירה). חסר = הרפתקה */
+  lessonKind?: 'classic'
 }
 
 export const TOTAL_CRYSTALS = GEM_TOTAL

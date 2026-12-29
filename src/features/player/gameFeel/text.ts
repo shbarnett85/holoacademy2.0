@@ -127,6 +127,15 @@ export const END_TEXT = {
   kickerClosed: 'הסיפור נסגר',
   kickerOpen: 'הסיפור נשאר פתוח',
   kickerRadiant: 'חמישה גבישים זוהרים',
+  /* שיעור קלאסי (game_data.lessonKind): אין סיפור, ולכן גם לא סיפור שנסגר */
+  classic: {
+    kickerClosed: 'השיעור הושלם',
+    kickerOpen: 'נשאר עוד מה לגלות',
+    chapterEnd: 'סוף השיעור',
+    narrativeClosed: 'אספתם מספיק תובנות, והשיעור הושלם.',
+    narrativeOpen: 'חסרות עוד תובנות כדי להשלים את השיעור. אפשר לעבור עליו שוב ולגלות אותן.',
+    enough: 'אספתם מספיק תובנות כדי להשלים את השיעור',
+  },
   /* הכותרת של מסך הסיום, בשני המצבים */
   chapterEnd: 'סוף הפרק',
   narrativeClosed: 'אספתם מספיק תובנות, והסיפור נסגר.',

@@ -14,7 +14,7 @@ interface QuestDetails {
   title: string
   created_at: string
   status: string
-  game_data: { entrySceneId?: string; genMeta?: { hub?: HubInfo | null; warnings?: string[] }; factCheck?: GeneratedQuest['game_data']['factCheck']; scenes: Scene[]; cover?: { imagePrompt?: string; imageUrl?: string }; endingGood?: EndingScene; endingBad?: EndingScene; objectives?: { id: string; text: string }[]; readingScale?: number } | null
+  game_data: { entrySceneId?: string; genMeta?: { hub?: HubInfo | null; warnings?: string[] }; factCheck?: GeneratedQuest['game_data']['factCheck']; scenes: Scene[]; cover?: { imagePrompt?: string; imageUrl?: string }; endingGood?: EndingScene; endingBad?: EndingScene; objectives?: { id: string; text: string }[]; readingScale?: number; lessonKind?: 'classic' } | null
 }
 
 /* מצב טיוטה מהספרייה — אותה סביבת עבודה כמו החלון שאחרי יצירה (QuestWorkspace) */
@@ -201,6 +201,7 @@ export default function QuestView() {
       subtitle={`${new Date(quest.created_at).toLocaleDateString('he-IL')} · ${scenes.length} סצנות · ${statusLabel}`}
       scenes={scenes}
       warnings={warnings}
+      classic={quest.game_data?.lessonKind === 'classic'}
       entrySceneId={quest.game_data?.entrySceneId}
       cover={quest.game_data?.cover}
       hub={quest.game_data?.genMeta?.hub}

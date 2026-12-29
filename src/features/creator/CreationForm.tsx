@@ -31,8 +31,8 @@ function gradeText(level: number): string {
 }
 
 const SIM_TYPES = [
-  { key: 'adventure', label: 'הרפתקה', desc: 'מסע עם אתגרים ומשימות' },
-  { key: 'tour', label: 'סיור', desc: 'חקירה חופשית ולמידה' },
+  { key: 'adventure', label: 'הרפתקה', desc: 'סיפור שחומר הלימוד מסתתר בו' },
+  { key: 'tour', label: 'שיעור קלאסי', desc: 'הסבר ישיר, בלי סיפור' },
 ] as const
 
 const fieldLabel: React.CSSProperties = { fontSize: 12, color: 'var(--color-muted)', fontWeight: 500, marginBottom: 6, display: 'block' }
@@ -204,7 +204,7 @@ function Studio() {
       const res = await apiFetch('/api/ai/extract-objectives', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: s.title, curriculum: s.curriculum }),
+        body: JSON.stringify({ title: s.title, curriculum: s.curriculum, writingLevel: s.writingLevel }),
       })
       const body = await res.json().catch(() => null)
       if (!res.ok) throw new Error(body?.error)
@@ -644,12 +644,14 @@ export default function CreationForm() {
   const genStage = useCreatorStore((st) => st.genStage)
   const imageProgress = useCreatorStore((st) => st.imageProgress)
   const title = useCreatorStore((st) => st.title)
+  const classic = useCreatorStore((st) => st.questType === 'tour')
   const result = useCreatorStore((st) => st.result)
 
   if (status === 'generating') {
     return (
       <GeneratingScreen
         title={title}
+        classic={classic}
         stage={genStage}
         imageProgress={imageProgress}
         onCancel={useCreatorStore.getState().cancelGeneration}

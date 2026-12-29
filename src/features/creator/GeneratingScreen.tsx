@@ -14,6 +14,25 @@ const MESSAGES = [
   'עוד רגע קט…',
 ]
 
+/* שיעור קלאסי: אין סיפור ואין דמויות, ולכן גם ההודעות אחרות */
+const CLASSIC_MESSAGES = [
+  'ד״ר הולו מסדר את חומר הלימוד…',
+  'בוחר את הרעיונות החשובים…',
+  'כותב הסברים פשוטים…',
+  'מוצא דוגמאות מהחיים…',
+  'מכייל את רמת הקושי…',
+  'כותב שאלות על מה שהוסבר…',
+  'עוד רגע קט…',
+]
+
+const CLASSIC_IMAGE_MESSAGES = [
+  'מצייר את עמודי השיעור…',
+  'מעצב את עטיפת השיעור…',
+  'מוסיף צבע, אור ופרטים…',
+  'מתאים את התמונות להסברים…',
+  'עוד רגע והכול מוכן…',
+]
+
 const IMAGE_MESSAGES = [
   'מצייר את סצנות ההרפתקה…',
   'מעצב את עטיפת השיעור…',
@@ -21,6 +40,9 @@ const IMAGE_MESSAGES = [
   'מתאים את התמונות לעלילה…',
   'עוד רגע והכול מוכן לשחק…',
 ]
+
+const messagesFor = (classic: boolean, stage: 'story' | 'images'): string[] =>
+  stage === 'images' ? (classic ? CLASSIC_IMAGE_MESSAGES : IMAGE_MESSAGES) : (classic ? CLASSIC_MESSAGES : MESSAGES)
 
 /* mm:ss */
 function formatElapsed(sec: number): string {
@@ -160,11 +182,14 @@ function useParticleCanvas(canvasRef: React.RefObject<HTMLCanvasElement | null>)
    פעיל לכל אורך יצירת הסיפור והתמונות; ההורה מחליף ל-QuestPreview כשהכול מוכן. */
 export default function GeneratingScreen({
   title,
+  classic = false,
   stage = 'story',
   imageProgress = null,
   onCancel,
 }: {
   title?: string
+  /* שיעור קלאסי (בלי סיפור) */
+  classic?: boolean
   stage?: 'story' | 'images'
   imageProgress?: { completed: number; total: number } | null
   onCancel?: () => void
@@ -190,10 +215,10 @@ export default function GeneratingScreen({
   /* החלפת הודעות — ממשיכה ללא הגבלה כל עוד היצירה רצה */
   useEffect(() => {
     setIdx(0)
-    const list = stage === 'images' ? IMAGE_MESSAGES : MESSAGES
+    const list = messagesFor(classic, stage)
     const timer = setInterval(() => setIdx((i) => (i + 1) % list.length), 3500)
     return () => clearInterval(timer)
-  }, [stage])
+  }, [stage, classic])
 
   /* מונה זמן — מראה שהמערכת עובדת */
   useEffect(() => {
@@ -201,7 +226,7 @@ export default function GeneratingScreen({
     return () => clearInterval(timer)
   }, [])
 
-  const messages = stage === 'images' ? IMAGE_MESSAGES : MESSAGES
+  const messages = messagesFor(classic, stage)
   const hasImgPct = stage === 'images' && !!imageProgress && imageProgress.total > 0
   const imgPct = hasImgPct ? Math.min(100, Math.round((imageProgress!.completed / imageProgress!.total) * 100)) : 0
 
@@ -300,8 +325,8 @@ export default function GeneratingScreen({
         </div>
         <p style={{ fontSize: 12, color: 'var(--color-muted)', marginTop: 8, textAlign: 'center' }}>
           {stage === 'images'
-            ? 'הסיפור מוכן! עכשיו מציירים את כל העמודים כדי שאפשר יהיה לשחק מיד ✨'
-            : 'בונים עלילה, חידות ותמונות מותאמות — עוד רגע מוכן ✨'}
+            ? `${classic ? 'השיעור כתוב' : 'הסיפור מוכן'}! עכשיו מציירים את כל העמודים כדי שאפשר יהיה לשחק מיד ✨`
+            : classic ? 'כותבים הסברים, דוגמאות ושאלות. עוד רגע מוכן ✨' : 'בונים עלילה, חידות ותמונות מותאמות — עוד רגע מוכן ✨'}
         </p>
       </div>
     </div>

@@ -126,9 +126,11 @@ export default function EndScreen({ gameData, questId, questTitle, results, gemP
   const showClass = classGems?.available === true && (classGems.target ?? 0) > 0
   const showJourney = !!currentLesson
 
-  const kicker = state === 'radiant' ? END_TEXT.kickerRadiant : state === 'closed' ? END_TEXT.kickerClosed : END_TEXT.kickerOpen
+  /* שיעור קלאסי הוא שיעור בלי סיפור, ולכן גם הניסוחים של הסיום שלו */
+  const T = gameData.lessonKind === 'classic' ? { ...END_TEXT, ...END_TEXT.classic } : END_TEXT
+  const kicker = state === 'radiant' ? T.kickerRadiant : state === 'closed' ? T.kickerClosed : T.kickerOpen
   const goHome = onHome ?? onExit
-  const narrative = ending?.narrative ?? (closed ? END_TEXT.narrativeClosed : END_TEXT.narrativeOpen)
+  const narrative = ending?.narrative ?? (closed ? T.narrativeClosed : T.narrativeOpen)
 
   return (
     <div data-end-screen={state} data-end-go={go ? '' : undefined} className="relative" style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', padding: 'clamp(12px, 2.5vh, 24px)', overflow: 'auto' }}>
@@ -187,7 +189,7 @@ export default function EndScreen({ gameData, questId, questTitle, results, gemP
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, width: '100%', justifyContent: 'center' }}>
           <div data-end-head style={{ minWidth: 0, textAlign: 'start' }}>
             <div data-end-kicker style={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: '.06em', color: state === 'open' ? 'var(--color-human-deep)' : 'var(--color-machine-deep)' }}>{kicker}</div>
-            <h1 className={`holo-text-glow${popIn && closed && go ? ' end-title-pop' : ''}`} data-end-heading style={{ margin: 0, fontSize: '1.35rem', fontWeight: 900, lineHeight: 1.2 }}>{END_TEXT.chapterEnd}</h1>
+            <h1 className={`holo-text-glow${popIn && closed && go ? ' end-title-pop' : ''}`} data-end-heading style={{ margin: 0, fontSize: '1.35rem', fontWeight: 900, lineHeight: 1.2 }}>{T.chapterEnd}</h1>
             {/* הכותרת שהשיעור נתן לסיום שלו */}
             {ending?.title && <h2 data-end-title style={{ margin: '2px 0 0', fontSize: '1rem', fontWeight: 800, lineHeight: 1.25, color: 'var(--color-ink)', textWrap: 'balance' }}><MathText text={ending.title} /></h2>}
           </div>
@@ -234,7 +236,7 @@ export default function EndScreen({ gameData, questId, questTitle, results, gemP
             <ul data-growth style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 3, fontSize: '0.82rem' }}>
               {firstTry > 0 && <li>{END_TEXT.firstTry(firstTry)}</li>}
               {retried > 0 && <li>{END_TEXT.retried(retried)}</li>}
-              <li style={{ color: closed ? undefined : 'var(--color-human-deep)' }}>{closed ? END_TEXT.enough : END_TEXT.needMore}</li>
+              <li style={{ color: closed ? undefined : 'var(--color-human-deep)' }}>{closed ? T.enough : END_TEXT.needMore}</li>
             </ul>
           </>
         )}

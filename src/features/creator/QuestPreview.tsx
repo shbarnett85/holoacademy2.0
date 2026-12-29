@@ -139,6 +139,7 @@ export default function QuestPreview() {
       scenes={scenes}
       cover={result.game_data?.cover}
       endingGood={endingGood}
+      classic={result.game_data?.lessonKind === 'classic'}
       endingBad={endingBad}
       warnings={[...correctedNote, ...shownWarnings]}
       hub={hub}

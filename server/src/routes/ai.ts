@@ -16,6 +16,7 @@ import { assertCanCreate } from '../lib/billing/subscriptions.js'
 import { LESSON_TITLE_MAX, LESSON_CONTENT_MAX, TITLE_TOO_LONG, CONTENT_TOO_LONG } from '../../../src/shared/lib/lessonLimits.js'
 import { levelToGradeLabel } from '../../../src/shared/lib/difficultyCalibration.js'
 import { clampLevel, narrativeStyleSpec } from '../../../src/shared/lib/difficultyScaling.js'
+import { hardWordsRule, realStudent } from '../../../src/shared/lib/realLevel.js'
 
 /* שדה ארוך מדי מקבל הודעה למורה; כל שגיאה אחרת בגוף הבקשה היא שגיאת לקוח */
 function badRequest(error: z.ZodError): AppError {
@@ -37,14 +38,17 @@ function ageTierGuidance(level: number): string {
   const clamped = clampLevel(level)
   const grade = levelToGradeLabel(clamped)
   const style = narrativeStyleSpec(clamped)
-  return `${grade} (רמה ${clamped}/20): ${style}`
+  const student = realStudent(clamped)
+  return `${grade} (רמה ${clamped}/20). תלמיד טיפוסי בישראל של 2026, לא מצטיין: ${student.reads}
+${style}
+${hardWordsRule(grade)}`
 }
 
 /* הנחיית זווית ההעשרה לפי סוג ההדמיה */
 function questTypeGuidance(type?: string): string {
   if (type === 'tour')
-    return 'סוג השיעור הוא **סיור** (tour): הדגש נקודות עניין, פלא וגילוי, תופעות מסקרנות וזוויות חזותיות שמזמינות חקירה חופשית — ללא בעיה מרכזית לפתרון.'
-  return 'סוג השיעור הוא **הרפתקה** (adventure): הדגש זוויות דרמטיות, מתחים, קונפליקטים ודילמות — חומר שיכול להפוך למשימה מרכזית עם מתח עלילתי ורגע הכרעה.'
+    return 'סוג השיעור הוא **שיעור קלאסי**: הצגה ישירה של חומר הלימוד בלי סיפור. סדר את הרעיונות מהפשוט למורכב, ולכל רעיון תן הסבר קצר ודוגמה אחת מחיי היום-יום של התלמידים. בלי עלילה, בלי דמויות ובלי משימה.'
+  return 'סוג השיעור הוא **הרפתקה** (adventure): בחר את הרעיונות שאפשר להסתיר בתוך סיפור אחד: מי רוצה מה, מה מפריע לו, ומה צריך להבין כדי לעזור לו.'
 }
 
 function buildEnhancePrompt(p: { title?: string; content: string; writingLevel?: number; questType?: string }): string {
@@ -66,9 +70,9 @@ ${questTypeGuidance(p.questType)}
 אם הנושא הוא דמות, מקום או אירוע היסטורי/אמיתי ספציפי — השתמש **אך ורק בעובדות שאתה בטוח בהן**. אם אינך מכיר בוודאות את הדמות/הנושא הספציפי הזה — **אל תמציא ביוגרפיה, דמות, תאריכים, מקומות או סיפור**. במקרה כזה העשר בזהירות רק במה שבטוח, או הישאר כללי — **עדיף העשרה דלה ונכונה מאשר סיפור מומצא**. לעולם אל תבדה שמות, שנים, מקצועות, מקומות או אירועים כדי "למלא" תוכן, וזאת גם כשמבוקש להדגיש דרמה ומתח. **אל תשנה את תחום העיסוק/הפעילות המרכזי של הדמות** (פעיל שוק-חופשי אינו פעיל סביבתי; כלכלן אינו אמן) — הצג אותה בעיסוקה האמיתי גם אם תחום אחר "דרמטי" יותר.
 
 ## הפלט — בעברית בלבד, בדיוק במבנה הבא וללא שום הקדמה או טקסט נוסף:
-1. שורה ראשונה: 5-8 מילות מפתח / מושגי ליבה שהשיעור צריך לכסות, מופרדות בפסיקים (רק המילים, בשורה אחת, ללא כותרת).
+1. שורה ראשונה: עד ${realStudent(level).newTerms + 1} מילות מפתח / מושגי ליבה שהשיעור צריך לכסות, רק כאלה שתלמידים בשכבה יכולים להבין בשיעור אחד, מופרדות בפסיקים (רק המילים, בשורה אחת, ללא כותרת).
 2. שורה ריקה.
-3. פסקה לימודית מפורטת שמרחיבה את הנושא — הקשר רחב, נקודות עניין, עובדות מסקרנות וזוויות פדגוגיות — **מותאמת לרמת הכתיבה ולסוג השיעור שלמעלה** (גם בעומק וגם באוצר המילים).
+3. פסקה לימודית שמסבירה את הנושא: ${realStudent(level).ideas}, כל רעיון עם הסבר פשוט ודוגמה, ועובדה מסקרנת אחת או שתיים. כל מונח מוסבר כשהוא מופיע — **מותאמת לרמת הכתיבה ולסוג השיעור שלמעלה** (גם בעומק וגם באוצר המילים).
 אל תוסיף כותרות, מספור, סימני רשימה או טקסט מעבר לשני החלקים האלה.`
 }
 
@@ -114,13 +118,14 @@ aiRouter.post('/enhance-content', requireCreator, rateLimitByUser('enhance-conte
 const extractObjectivesSchema = z.object({
   title: z.string().max(LESSON_TITLE_MAX, TITLE_TOO_LONG).optional(),
   curriculum: z.string().max(LESSON_CONTENT_MAX, CONTENT_TOO_LONG).default(''),
+  writingLevel: z.number().int().min(1).max(20).optional(),
 })
 
 aiRouter.post('/extract-objectives', requireStaff, rateLimitByUser('extract-objectives', 10), async (req, res, next) => {
   try {
     const parsed = extractObjectivesSchema.safeParse(req.body)
     if (!parsed.success) throw badRequest(parsed.error)
-    const { title, curriculum } = parsed.data
+    const { title, curriculum, writingLevel } = parsed.data
     if (!title?.trim() && !curriculum.trim()) throw new AppError(400, 'נדרש נושא או תוכן לימוד')
     await assertCanCreate(req)
     await chargePaid(req, 'objectives')
@@ -130,7 +135,8 @@ aiRouter.post('/extract-objectives', requireStaff, rateLimitByUser('extract-obje
 כללים:
 - כל יעד במשפט אחד קצר בעברית, מנוסח כיכולת של התלמיד ("התלמיד יסביר/יזהה/ישווה/ימיין...").
 - יעדים נבדלים זה מזה — לא ניסוחים שונים של אותו רעיון.
-- ברמת הליבה של החומר (לא טריוויה שולית).
+- ברמת הליבה של החומר (לא טריוויה שולית).${writingLevel ? `
+- מותאמים לתלמידים אמיתיים בשכבת ${levelToGradeLabel(writingLevel)}: ${realStudent(writingLevel).reads} יעד שרוב התלמידים בשכבה יכולים להגיע אליו בשיעור אחד, במילים פשוטות.` : ''}
 - החזר JSON תקין בלבד: { "objectives": ["יעד 1", "יעד 2", ...] } — ללא טקסט נוסף.
 
 נושא: ${title?.trim() || '(לא סופק)'}
