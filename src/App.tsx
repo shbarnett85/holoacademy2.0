@@ -4,6 +4,7 @@ import Splash from './features/home/Splash'
 import StaffLogin from './features/auth/StaffLogin'
 import { HomeBgContext } from './shared/ui/EntryShell'
 import LeaveTransition from './shared/ui/LeaveTransition'
+import LoadingQuest from './features/player/LoadingQuest'
 import { loadPlayer, loadedPlayer } from './shared/lib/playerChunk'
 import ErrorBoundary from './shared/ui/ErrorBoundary'
 import { HoloDialogHost } from './shared/ui/dialog'
@@ -56,6 +57,8 @@ function Loader() {
       </div>
     )
   }
+  /* כניסה לשיעור: אותו מסך טעינה כבר מהרגע הראשון, כדי שהעיגול לא יזוז כשהקוד של הנגן נטען */
+  if (pathname.startsWith('/play/')) return <LoadingQuest />
   return (
     <div style={{ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 22, background: 'var(--page-background)', fontFamily: 'var(--font-display)' }}>
       <div style={{ position: 'relative', width: 64, height: 64 }}>

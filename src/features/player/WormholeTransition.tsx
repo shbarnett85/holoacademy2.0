@@ -22,8 +22,9 @@ export default function WormholeTransition({ trigger, onComplete }: { trigger: n
 
     const mobileLite = document.documentElement.dataset.mobileMode === 'mobile-landscape'
     const backing = mobileLite ? 0.72 : 1
-    const w = (canvas.width = Math.round(window.innerWidth * backing))
-    const h = (canvas.height = Math.round(window.innerHeight * backing))
+    /* לפי הגודל שהקנבס תופס בפועל (ולא innerWidth, שכולל פס גלילה): המרכז הוא מרכז המסך, אותה נקודה של טבעת הטעינה */
+    const w = (canvas.width = Math.round(canvas.clientWidth * backing))
+    const h = (canvas.height = Math.round(canvas.clientHeight * backing))
     const cx = w / 2
     const cy = h / 2
 
@@ -129,7 +130,8 @@ export default function WormholeTransition({ trigger, onComplete }: { trigger: n
     <>
       <canvas
         ref={canvasRef}
-        style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 80 }}
+        /* 100%: בלי זה, במובייל הקנבס מוצג בגודל המוקטן שלו (backing) ולא על כל המסך */
+        style={{ position: 'fixed', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 80 }}
       />
       {/* כיסוי מלא בצבע רקע הממשק ברגע ה"קפיצה" — מסונכרן לשיא (~0.8s מתוך 1.1s), מעל החלקיקים.
           key={trigger} מאתחל את האנימציה בכל מעבר. */}
